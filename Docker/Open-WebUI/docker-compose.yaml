@@ -76,8 +76,9 @@ services:
       ENABLE_FOLLOW_UP_GENERATION: "false"
       ENABLE_SEARCH_QUERY_GENERATION: "false"
       ENABLE_RETRIEVAL_QUERY_GENERATION: "false"
-      DEFAULT_MODEL_METADATA: '{"builtinTools":{"knowledge":false,"chats":false,"users":false,"notes":false,"skills":false,"tools":false,"models":false,"todos":false,"user_input":false,"automations":false,"calendar":false,"tasks":false,"notifications":false,"memory":false,"code_interpreter":false,"image_generation":false,"channels":false,"files":false,"subagents":false,"time":false,"video_generation":false,"visualizations":false,"web_search":false}}'
-      # Web search through Docker/Web-VPN (gluetun tunnel, fail closed); only the uncensored model has the capability (model meta).
+      DEFAULT_MODEL_METADATA: '{"builtinTools":{"knowledge":false,"chats":false,"users":false,"notes":false,"skills":false,"tools":false,"models":false,"todos":false,"user_input":false,"automations":false,"calendar":false,"tasks":false,"notifications":false,"memory":false,"code_interpreter":false,"image_generation":false,"channels":false,"files":false,"subagents":false,"time":false,"video_generation":false,"visualizations":false,"web_search":false},"capabilities":{"web_search":true,"builtin_tools":false}}'
+      DEFAULT_MODEL_PARAMS: '{"function_calling":"legacy"}'
+      # Web search through Docker/Web-VPN (gluetun tunnel, fail closed) for every model: default metadata and params (legacy function calling, builtin tools off so native fetch_url never runs) are the seed for new models.
       # Engine "external" = web-fetch: it asks SearXNG and loads the pages itself, so Open WebUI never resolves or fetches a result URL (bypass loader).
       ENABLE_WEB_SEARCH: "true"
       WEB_SEARCH_ENGINE: external
