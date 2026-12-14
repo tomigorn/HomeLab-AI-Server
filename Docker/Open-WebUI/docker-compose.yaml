@@ -49,7 +49,7 @@ services:
       ENABLE_USER_STATUS: "false"
       GLOBAL_LOG_LEVEL: INFO
       AUDIT_LOG_LEVEL: NONE
-      WEBUI_BANNERS: '[{"id":"uncensored-7d-pin","type":"error","title":"UNCENSORED MODEL","content":"**⚠️ Chats with Qwen4 35B uncensored are deleted permanently 7 days after their last message.** Pin 📌 a chat to keep it; unpin it to let it be deleted. Deleting is final.","dismissible":false,"timestamp":1797250897}]'
+      WEBUI_BANNERS: '[{"id":"uncensored-7d-pin","type":"warning","title":"UNCENSORED MODEL","content":"**⚠️ Chats with the UNCENSORED Qwen4 35B model are deleted permanently 7 days after their last message.** Pin 📌 a chat to keep it; unpin it to let it be deleted. Deleting is final.","dismissible":false,"timestamp":1797250897}]'
       ENABLE_CODE_EXECUTION: "false"
       ENABLE_CODE_INTERPRETER: "false"
       ENABLE_MEMORIES: "false"
@@ -83,6 +83,11 @@ services:
         target: /app/backend/data
         bind:
           create_host_path: false
+      # Hides the banner close X and the start-page Activity feed (README "Customizations"); verify with post-update-check.sh
+      - type: bind
+        source: ./custom.css
+        target: /app/build/static/custom.css
+        read_only: true
     ports:
       - ${WEBUI_PORT}:8080
     logging:
