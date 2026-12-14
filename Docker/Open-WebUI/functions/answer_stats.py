@@ -1,7 +1,7 @@
 """
 title: Answer stats
-description: One readable speed line at the bottom of each answer (tok/s, tokens, prompt speed, draft acceptance, cache) from llama.cpp timings. The inlet strips it from the chat history again, so the model never sees it.
-version: 1.2.0
+description: One readable speed line at the bottom of each answer (tok/s, tokens, prompt speed, draft acceptance, cache) from llama.cpp timings. Answers from the uncensored model also get a deletion warning line. The inlet strips both from the chat history again, so the model never sees them.
+version: 1.4.0
 """
 
 import re
@@ -16,8 +16,14 @@ FOOTER_END = "*"
 FOOTER = re.compile(r"\n\n---\n\*(?:⏱|⚡) [^\n]*\*\s*$")
 
 
+UNCENSORED_MODEL = "qwen4-35b-a3b-uncensored"
+WARNING_LINE = "⚠️ UNCENSORED: this chat is deleted 7 days after the last message unless pinned 📌. Deleting is final."
+WARNING = "\n\n> [!CAUTION]\n> **" + WARNING_LINE + "**"
+WARNING_RE = re.compile(r"\n\n> \[!CAUTION\]\n> \*\*⚠️ UNCENSORED:[^\n]*\*\*\s*$")
+
+
 def strip_footer(text: str) -> str:
-    return FOOTER.sub("", text)
+    return FOOTER.sub("", WARNING_RE.sub("", text))
 
 
 def _n(value) -> str:
@@ -86,10 +92,14 @@ class Filter:
         messages = body.get("messages") or []
         last = messages[-1] if messages else {}
         usage = last.get("usage") or (last.get("info") or {}).get("usage")
+        footer = ""
         line = format_stats(usage, wall)
-        if not line:
+        if line:
+            footer = FOOTER_START + line + FOOTER_END
+        if UNCENSORED_MODEL in (body.get("model"), last.get("model")):
+            footer += WARNING
+        if not footer:
             return body
-        footer = FOOTER_START + line + FOOTER_END
         if isinstance(last.get("content"), str):
             last["content"] = strip_footer(last["content"]) + footer
         output_texts = [

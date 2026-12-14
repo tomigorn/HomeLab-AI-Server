@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from answer_stats import FOOTER_END, FOOTER_START, Filter, format_stats, strip_footer
+from answer_stats import UNCENSORED_MODEL, WARNING, FOOTER_END, FOOTER_START, Filter, format_stats, strip_footer
 
 TIMINGS = {
     "cache_n": 0,
@@ -123,6 +123,31 @@ class Inlet(unittest.TestCase):
     def test_strip_footer(self):
         self.assertEqual(strip_footer("a" + FOOTER_START + LINE + FOOTER_END), "a")
         self.assertEqual(strip_footer("a --- ⚡ not a footer"), "a --- ⚡ not a footer")
+
+
+class Uncensored(unittest.TestCase):
+    def test_warning_only_for_uncensored_model(self):
+        for model, expect in ((UNCENSORED_MODEL, True), ("other-model", False)):
+            body = {"model": model, "messages": [{"role": "assistant", "content": "x", "usage": TIMINGS}]}
+            content = asyncio.run(Filter().outlet(body))["messages"][-1]["content"]
+            self.assertEqual(content, "x" + FOOTER_START + LINE + FOOTER_END + (WARNING if expect else ""))
+
+    def test_warning_without_timings_and_in_output_items(self):
+        output = [{"type": "message", "content": [{"type": "output_text", "text": "hi"}]}]
+        body = {"model": UNCENSORED_MODEL, "messages": [{"role": "assistant", "content": "hi", "output": output}]}
+        last = asyncio.run(Filter().outlet(body))["messages"][-1]
+        self.assertEqual(last["content"], "hi" + WARNING)
+        self.assertEqual(last["output"][0]["content"][0]["text"], "hi" + WARNING)
+
+    def test_message_model_field_also_counts(self):
+        body = {"messages": [{"role": "assistant", "model": UNCENSORED_MODEL, "content": "x"}]}
+        self.assertTrue(asyncio.run(Filter().outlet(body))["messages"][-1]["content"].endswith(WARNING))
+
+    def test_no_stacking_and_stripped_from_history(self):
+        body = {"model": UNCENSORED_MODEL, "messages": [{"role": "assistant", "content": "x" + FOOTER_START + "⚡ old" + FOOTER_END + WARNING, "usage": TIMINGS}]}
+        self.assertEqual(asyncio.run(Filter().outlet(body))["messages"][-1]["content"], "x" + FOOTER_START + LINE + FOOTER_END + WARNING)
+        hist = {"messages": [{"role": "assistant", "content": "x" + FOOTER_START + LINE + FOOTER_END + WARNING}, {"role": "assistant", "content": "y" + WARNING}]}
+        self.assertEqual([m["content"] for m in asyncio.run(Filter().inlet(hist))["messages"]], ["x", "y"])
 
 
 if __name__ == "__main__":
