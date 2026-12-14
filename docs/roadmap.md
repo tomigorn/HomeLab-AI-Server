@@ -8,7 +8,7 @@
 - ✅ WD Black 2 TB as `/srv/bulk`: SMART long test passed, ext4 `bulk`, fstab UUID `nofail` (2026-12-14; reboot test after the benchmarks)
 - 📋 Port allow-list on ai-server: Open WebUI only from fastpi, API only from LAN + VPN
 - 📋 Privacy options: private chats off the public path, web search via self-hosted SearXNG, RAM-only incognito instance, disk encryption (details in the private notes)
-- 📋 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (not written yet)
+- 🔨 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (2026-12-14: idle watcher `scripts/idle-watcher/` live in dry-run with `/etc/ai-keep-awake`; next: arm it after the benchmarks, real cold wake)
 
 ## Benchmarks and comparison
 - ✅ Speed: llama-bench Q4 / Q6 (Q6 −21 % generation, Q4 stays default) (2026-12-14)
