@@ -18,7 +18,7 @@ FASTPI=192.168.1.2/32      # Traefik, waker, ai-stats
 TLS_PORTS="3443 8443 9443 9444"
 PUBLISHED6=3000,8080,9400,9401,3443,8443,9443,9444
 WEBUI=172.30.10.11/32      # open-webui
-GLUETUN=172.30.10.20/32    # web-vpn-gluetun (Proton WireGuard)
+GLUETUN=172.30.10.20/32    # web-vpn-gluetun (WireGuard to the VPN provider)
 WG_PORT=51820
 LOG="-m limit --limit 6/min --limit-burst 10 -j LOG --log-prefix"
 

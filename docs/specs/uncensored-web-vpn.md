@@ -4,7 +4,7 @@
 Every model (main, uncensored, future ones) can search the web and read pages, and every request it causes leaves the house only through a VPN tunnel (gluetun, same provider as the mouse stack). No VPN → no web access (fail closed).
 
 ## What it does (2026-12-14)
-- `Docker/Web-VPN` on ai-server ([README](../../Docker/Web-VPN/README.md)): gluetun (ProtonVPN WireGuard, kill switch, DNS through the tunnel), SearXNG (`127.0.0.1` only) and web-fetch (Rust) in gluetun's netns.
+- `Docker/Web-VPN` on ai-server ([README](../../Docker/Web-VPN/README.md)): gluetun (WireGuard to the VPN provider, kill switch, DNS through the tunnel), SearXNG (`127.0.0.1` only) and web-fetch (Rust) in gluetun's netns.
 - Open WebUI search engine `external` → web-fetch `/search`: SearXNG results plus the text of the top pages, loaded by web-fetch through the tunnel. Open WebUI never resolves or opens a result URL (loader bypassed). Pasted URLs: loader `external` → web-fetch `/load`.
 - web-fetch: http/https only, no credentials, no local names, every DNS answer and redirect target must be a public address; 12 s, 2 MiB, 6000 characters per page.
 - Only Open WebUI reaches web-fetch; SearXNG, DNS and the control server are not reachable from outside the netns; web-fetch and SearXNG cannot open connections over `eth0`.
@@ -13,7 +13,7 @@ Every model (main, uncensored, future ones) can search the web and read pages, a
 ## Done-list
 | # | Item | Verified by | State |
 |---|---|---|---|
-| 1 | `Docker/Web-VPN` on ai-server: gluetun (pinned, ProtonVPN WireGuard, own key file in `secrets/`), kill switch, DNS through the tunnel | exit IP `79.135.104.15` ≠ home; `eno2` capture: only VPN endpoint traffic, no DNS; no handshake → only handshake packets | ✅ with mouse's key for the test; own key: By hand |
+| 1 | `Docker/Web-VPN` on ai-server: gluetun (pinned, VPN WireGuard, own key file in `secrets/`), kill switch, DNS through the tunnel | exit IP ≠ home; `eno2` capture: only VPN endpoint traffic, no DNS; no handshake → only handshake packets | ✅ with mouse's key for the test; own key: By hand |
 | 2 | SearXNG (pinned) and a page loader (own Rust web-fetch instead of Playwright) in gluetun's netns; only Open WebUI may reach them (`gluetun/post-rules.txt`) | Open WebUI → 8088 works; host, llama-server, 8080/8000/53 dropped | ✅ |
 | 3 | Open WebUI: search through web-fetch (SearXNG) in the netns; web search for every model (capability on both models and in the defaults) | config and model meta via API; stub chat: uncensored with web search tried the tunnel and failed closed | ✅ config; real search end-to-end after the key (verifier) |
 | 4 | Checks like mouse: container health (eth0), netns watch timer, fastpi `ai-stats` status pull, alerts `AiWebVpnExitIsHome` / `AiWebVpnDown` / `AiWebVpnPaused`, smoke-test entry | unit + promtool tests; netns watch drill; smoke entry shows `paused` | ✅ |

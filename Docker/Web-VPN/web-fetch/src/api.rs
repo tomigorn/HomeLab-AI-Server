@@ -49,7 +49,9 @@ pub fn parse_searxng(body: &[u8], count: usize) -> Option<Vec<Hit>> {
     let mut hits: Vec<Hit> = Vec::new();
     for r in json.get("results")?.as_array()? {
         let Some(url) = r.get("url").and_then(|u| u.as_str()) else { continue };
-        if !(url.starts_with("http://") || url.starts_with("https://")) || hits.iter().any(|h| h.url == url) {
+        // check_url also drops engine redirect paths that come back without a host (Brave's cloaked `http:///go/v1/…`)
+        let hostless = url.split_once("://").is_none_or(|(_, rest)| rest.starts_with('/'));
+        if hostless || crate::guard::check_url(url).is_err() || hits.iter().any(|h| h.url == url) {
             continue;
         }
         let text = |k: &str| r.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -95,6 +97,19 @@ mod tests {
                 Hit { url: "https://a.example/1".into(), title: "A".into(), content: "first".into() },
                 Hit { url: "http://c.example/".into(), title: "C".into(), content: String::new() },
             ]
+        );
+    }
+
+    #[test]
+    fn searxng_links_without_a_public_host_are_dropped() {
+        let body = br#"{"query":"q","results":[
+            {"url":"http:///go/v1/AeduSj5abc","title":"Brave cloaked","content":"x"},
+            {"url":"http://go/v1/AeduSj5abc","title":"bare name","content":"x"},
+            {"url":"https://192.168.1.2/","title":"LAN","content":"x"},
+            {"url":"https://www.estv.admin.ch/estv/en/home.html","title":"ESTV","content":"tax"}]}"#;
+        assert_eq!(
+            parse_searxng(body, 3).unwrap(),
+            vec![Hit { url: "https://www.estv.admin.ch/estv/en/home.html".into(), title: "ESTV".into(), content: "tax".into() }]
         );
     }
 

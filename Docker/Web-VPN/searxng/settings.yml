@@ -1,11 +1,15 @@
 # Metasearch only for web-fetch inside gluetun's netns; listens on 127.0.0.1 (GRANIAN_HOST), secret from SEARXNG_SECRET.
-# Engines: our own YaCy index (local only, never the YaCy P2P network) plus only privacy-respecting ones (no Google, Bing, Yandex, …): DuckDuckGo, Brave, Qwant (FR). Startpage and Mojeek are `inactive` upstream in this version (captcha / blocked); Wikipedia needs a contact URL in every request (identifies us), so not listed.
+# Engines checked from the VPN exit 2026-12-14 (Web-VPN README, Search engines): answer: Mojeek (own index, sometimes 403), Yahoo (Bing index), Mwmbl (own index); refuse: DuckDuckGo, Qwant, Google (403), Startpage (bot wall); Bing answers with unrelated pages; Brave web gives only cloaked `/go/v1/` links (searxng#6967). No engine with an account or API key.
+# DuckDuckGo and Qwant stay in: they answer again once this exit is off their block list (suspended 180 s after each refusal, SearXNG default).
+# Uncensored: safe_search 0 here and per engine default; web-fetch sends only q and format.
 use_default_settings:
   engines:
     keep_only:
+      - mojeek
+      - yahoo
       - duckduckgo
-      - brave
       - qwant
+      - mwmbl
       - yacy
 
 general:
@@ -30,15 +34,21 @@ outgoing:
   max_request_timeout: 8.0
 
 engines:
-  - name: brave
+  # inactive upstream (blocked for many instances); answers from our exit
+  - name: mojeek
+    inactive: false
+    disabled: false
+  - name: mwmbl
+    disabled: false
+  - name: yahoo
     disabled: false
   - name: qwant
     disabled: false
-  # Own index in the same netns; weight 0.8: its top hit ranks below the big engines' top hits, above their second ones
+  # Own index in the same netns, still small and matches single words: weight 0.3 keeps it below the web engines' hits
   - name: yacy
     disabled: false
     base_url: http://127.0.0.1:8090
     search_mode: local
     enable_http: true
     timeout: 3.0
-    weight: 0.8
+    weight: 0.3

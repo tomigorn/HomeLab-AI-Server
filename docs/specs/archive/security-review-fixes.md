@@ -14,7 +14,7 @@ Fixes from the private security/privacy review (notes, 2026-12-14) that need no 
 ## Done-list
 - [x] Open WebUI resolves `sso.holy-grail.ch` to 192.168.1.2; discovery, JWKS (200), token (400 invalid_client) and userinfo (401) reached with valid TLS; login redirect 302 to the authorize URL
 - [x] Host DNS 192.168.1.2 only; apt update, NTP, fresh SSH work after the change
-- [x] From beefy (LAN): `:3000` and `:9400` blocked, `:8080` answers; from fastpi all answer; IPv6 link-local `:3000` blocked
+- [x] From beefy (LAN): `<port>` and `<port>` blocked, `<port>` answers; from fastpi all answer; IPv6 link-local `<port>` blocked
 - [x] Inside containers: Open WebUI reaches only Traefik :443 and llama; llama-server, dcgm, aider-proxy no internet; aider-proxy → llama 401 (bench path intact)
 - [x] Drops logged (`ai-fw-drop-in/out`), rules in `/etc/iptables/rules.v4/v6`
 - [x] `privacy_check.py` green incl. voice permissions and banner

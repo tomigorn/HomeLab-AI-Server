@@ -37,7 +37,7 @@
 - ✋ Create the GitHub repo `tomigorn/HomeLab-AI-Server`, then the push, why: no `gh` on fastpi.
 - ✋ AI stats for `ai-users`: Grafana → Administration → Organizations → new org `AI` (id 2), then say yes to the staged Grafana patch (org mapping, datasource + dashboard for org 2) and to binding `ai-users` to the Authentik app `grafana`, why: org creation needs a Grafana admin login, SSO bindings need your yes. Grafana stays LAN + VPN only.
 
-- ✋ Web-VPN key: Proton account → new WireGuard configuration only for ai-server's web search (not mouse's), then `install -m 600 /dev/stdin Docker/Web-VPN/secrets/wireguard_private_key` on fastpi (paste, Ctrl-D) and tell Claude to deploy and start it, why: mouse's key in a second tunnel knocks mouse (tested 2026-12-14); key creation needs your Proton login. Steps: `Docker/Web-VPN/README.md`, section Key.
+- ✋ Web-VPN key: VPN provider account → new WireGuard configuration only for ai-server's web search (not mouse's), then `install -m 600 /dev/stdin Docker/Web-VPN/secrets/wireguard_private_key` on fastpi (paste, Ctrl-D) and tell Claude to deploy and start it, why: mouse's key in a second tunnel knocks mouse (tested 2026-12-14); key creation needs your VPN provider login. Steps: `Docker/Web-VPN/README.md`, section Key.
 
 ## Done
 - ✅ Backend TLS: no plaintext HTTP between fastpi and ai-server or from LAN/VPN clients; TLS proxy with client certificates (own CA on fastpi), coding API at `https://ai-api.holy-grail.ch/v1`, plaintext ports closed → README Backend TLS (2026-12-14)

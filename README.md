@@ -19,9 +19,9 @@ Local LLM box for chat and coding: llama.cpp + Open WebUI on `ai-server` (192.16
 | Docker | Docker CE + Compose plugin (download.docker.com), NVIDIA Container Toolkit (nvidia.github.io) |
 | `Docker/Llama-Cpp` | `llama.cpp:server-cuda-v1.1.1` in router mode, two models (see [Models](#models)) |
 | `Docker/Open-WebUI` | Open WebUI 0.14.0, filter function `answer_stats` (`functions/`) |
-| `Docker/GPU-Exporter` | NVIDIA `dcgm-exporter` 4.8.0-4.10.0 (`:9400`, GPU fields from `counters.csv`) |
+| `Docker/GPU-Exporter` | NVIDIA `dcgm-exporter` 4.8.0-4.10.0 (`<port>`, GPU fields from `counters.csv`) |
 | `Docker/TLS-Proxy` | nginx 1.31.7 (unprivileged): TLS 1.3 + client certificate in front of every port fastpi uses, see [Backend TLS](#backend-tls) |
-| `Docker/Web-VPN` | web search of the uncensored model only through a ProtonVPN tunnel: gluetun v3.41.3, SearXNG, own `web-fetch` (Rust); status `:9401`. Paused until its own key ([README](Docker/Web-VPN/README.md)) |
+| `Docker/Web-VPN` | web search of the uncensored model only through a VPN tunnel: gluetun v3.41.3, SearXNG, own `web-fetch` (Rust); status `<port>`. Paused until its own key ([README](Docker/Web-VPN/README.md)) |
 
 ## Access
 | What | Where | Who |
@@ -36,7 +36,7 @@ Authentik setup: fastpi repo `Docker/Authentik/scripts/provision-ai-sso.py`.
 |---|---|
 | DNS | AdGuard on fastpi `192.168.1.2` only (netplan `nameservers`, DHCP/RA DNS ignored), no router fallback: a fallback would send lookups to the router's upstream and resolved stays on it. fastpi down = no DNS, but Tang, Traefik and the waker are on fastpi too |
 | OIDC back-channel | Open WebUI `extra_hosts: sso.holy-grail.ch:192.168.1.2`: discovery, token and userinfo go straight to Traefik (valid certificate on the LAN), never via Cloudflare |
-| Ingress (`DOCKER-USER`, by original port) | only the TLS proxy, only from fastpi: `:3443`, `:8443`, `:9443`, `:9444`; everything else from `eno+` dropped, also plaintext `:8080` (llama, still published on `0.0.0.0` until its next planned recreate; then `API_PORT=127.0.0.1:8080`). `:3000`, `:9400`, `:9401` are bound to `127.0.0.1`. IPv6: `HOST-GUARD6` drops all these ports (docker-proxy listens on `[::]`) |
+| Ingress (`DOCKER-USER`, by original port) | only the TLS proxy, only from fastpi; everything else from `eno+` dropped, also plaintext. The other published ports are bound to `127.0.0.1`; the rest only on internal networks. IPv6: `HOST-GUARD6` drops all these ports. Port list and map: private (not in git) |
 | Egress from containers | Open WebUI only `192.168.1.2:443`, web-vpn gluetun only udp/51820 (WireGuard; its own kill switch does the rest); llama-server, dcgm, the bench/replay proxies and every other container: nothing. Between containers and on the internal bench/replay networks nothing changes (no `br_netfilter`, only `eno+` is matched) |
 | Drops | journal, rate-limited: `journalctl -k | grep ai-fw-drop` |
 | Persist | `netfilter-persistent` restores `/etc/iptables/rules.v4/v6` (only `DOCKER-USER`, `HOST-GUARD6`) at boot before Docker; Docker keeps `DOCKER-USER` on restarts. Never `netfilter-persistent save` or `reload` |
@@ -54,10 +54,7 @@ No plaintext HTTP between fastpi and ai-server (2026-12-14). `Docker/TLS-Proxy` 
 
 | Port | Backend | Client certificate (CN) |
 |---|---|---|
-| `:3443` | Open WebUI | `traefik` (all), `waker` (`/health` only) |
-| `:8443` | llama router | `traefik` (all; bearer key still checked), `waker` + `ai-stats` (`/v1/models`, `/models`, `/metrics` only) |
-| `:9443` | dcgm-exporter | `ai-stats` |
-| `:9444` | Web-VPN status | `ai-stats` |
+| `<tls-port-1>` | `<service>` | `<client-cn>` (all), `<other-cn>` (one path only) |
 
 | Part | Where |
 |---|---|
@@ -244,7 +241,7 @@ Grafana dashboard **AI** (`https://grafana.holy-grail.ch/d/ai-stats`, LAN + VPN)
 | Part | What |
 |---|---|
 | llama.cpp | `metrics = true` in `models.ini` `[*]`; router `/metrics?model=<id>` per loaded model (key needed), `/models` for loaded/unloaded |
-| GPU | `dcgm-exporter` `:9400` (no `SYS_ADMIN`: only `DCGM_FI_PROF_*` needs it, not on GeForce) |
+| GPU | `dcgm-exporter` `<port>` (no `SYS_ADMIN`: only `DCGM_FI_PROF_*` needs it, not on GeForce) |
 | Pull | fastpi user service `ai-stats` (fastpi repo `Docker/grafana/ai-stats`, Rust) every 15 s → `ai_stats.prom` for node-exporter, label `scope="ai"`; wall power from Home Assistant's `sensor.ai_power` (InfluxDB). Never wakes ai-server; no firewall opening needed |
 | Access | Grafana datasource `prometheus-ai` goes through `ai-prom-proxy` (prom-label-proxy, only `scope="ai"`) |
 
