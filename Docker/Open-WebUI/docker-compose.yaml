@@ -19,7 +19,7 @@ services:
       ENABLE_LOGIN_FORM: "false"
       ENABLE_PASSWORD_AUTH: "false"
       ENABLE_OAUTH_SIGNUP: "true"
-      OAUTH_MERGE_ACCOUNTS_BY_EMAIL: "true"
+      OAUTH_MERGE_ACCOUNTS_BY_EMAIL: "false"
       OAUTH_PROVIDER_NAME: ${OAUTH_PROVIDER_NAME}
       OPENID_PROVIDER_URL: ${OPENID_PROVIDER_URL}
       OAUTH_SCOPES: openid email profile
@@ -35,6 +35,8 @@ services:
       OFFLINE_MODE: "true"
       ENABLE_COMMUNITY_SHARING: "false"
       USER_PERMISSIONS_CHAT_SHARE: "false"
+      ENABLE_ADMIN_CHAT_ACCESS: "false"
+      ENABLE_ADMIN_EXPORT: "false"
     volumes:
       - open-webui-data:/app/backend/data
     ports:
