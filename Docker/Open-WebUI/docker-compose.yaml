@@ -65,7 +65,17 @@ services:
       ENABLE_FOLLOW_UP_GENERATION: "false"
       ENABLE_SEARCH_QUERY_GENERATION: "false"
       ENABLE_RETRIEVAL_QUERY_GENERATION: "false"
-      DEFAULT_MODEL_METADATA: '{"builtinTools":{"knowledge":false,"chats":false,"users":false,"notes":false,"skills":false,"tools":false,"models":false,"todos":false,"user_input":false,"automations":false,"calendar":false,"tasks":false,"notifications":false,"memory":false,"code_interpreter":false,"image_generation":false}}'
+      DEFAULT_MODEL_METADATA: '{"builtinTools":{"knowledge":false,"chats":false,"users":false,"notes":false,"skills":false,"tools":false,"models":false,"todos":false,"user_input":false,"automations":false,"calendar":false,"tasks":false,"notifications":false,"memory":false,"code_interpreter":false,"image_generation":false,"channels":false,"files":false,"subagents":false,"time":false,"video_generation":false,"visualizations":false,"web_search":false}}'
+      # Web search through Docker/Web-VPN (gluetun tunnel, fail closed); only the uncensored model has the capability (model meta).
+      # Engine "external" = web-fetch: it asks SearXNG and loads the pages itself, so Open WebUI never resolves or fetches a result URL (bypass loader).
+      ENABLE_WEB_SEARCH: "true"
+      WEB_SEARCH_ENGINE: external
+      EXTERNAL_WEB_SEARCH_URL: http://172.30.10.20:8088/search
+      WEB_SEARCH_RESULT_COUNT: "3"
+      BYPASS_WEB_SEARCH_WEB_LOADER: "true"
+      BYPASS_WEB_SEARCH_EMBEDDING_AND_RETRIEVAL: "true"
+      WEB_LOADER_ENGINE: external
+      EXTERNAL_WEB_LOADER_URL: http://172.30.10.20:8088/load
     volumes:
       - open-webui-data:/app/backend/data
     ports:
