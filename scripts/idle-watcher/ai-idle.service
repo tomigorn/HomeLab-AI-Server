@@ -1,0 +1,8 @@
+[Unit]
+Description=ai-server idle check (powers off after IDLE_MINUTES idle, /etc/ai-idle.conf)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ai-idle
+TimeoutStartSec=50
