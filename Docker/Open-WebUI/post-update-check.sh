@@ -19,6 +19,11 @@ check activity.heading-id "$([ "$n" -ge 1 ] && echo 1 || echo 0)" "no built file
 served=$(dk exec $C python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/static/custom.css').read().decode(),end='')" 2>/dev/null)
 repo=$(cat "$(dirname "$0")/custom.css")
 check css.served "$([ "$served" = "$repo" ] && echo 1 || echo 0)" "/static/custom.css differs from the repo file (mount missing? container not recreated?)"
+# Cloudflare caches custom.css (no Cache-Control from Open WebUI) and hands the old copy to outside browsers even after a hard reload; public DNS reaches the edge
+edge=$(curl -sS -m 15 --doh-url https://1.1.1.1/dns-query -D - -o /dev/null https://ai.holy-grail.ch/static/custom.css 2>/dev/null | grep -i '^cf-cache-status:' | tr -d '\r')
+body=$(curl -sS -m 15 --doh-url https://1.1.1.1/dns-query https://ai.holy-grail.ch/static/custom.css 2>/dev/null)
+case "$edge" in *HIT*) ok=$([ "$body" = "$repo" ] && echo 1 || echo 0);; *) ok=1;; esac
+check css.edge "$ok" "Cloudflare edge still serves an old custom.css: purge https://ai.holy-grail.ch/static/custom.css (Cloudflare → Caching → Configuration → Custom Purge) or wait for the edge TTL; a hard reload does not help"
 b=$(dk exec $C python -c "import sqlite3;print(sqlite3.connect('file:/app/backend/data/webui.db?mode=ro',uri=True).execute(\"select value from config where key='ui.banners'\").fetchone()[0])" 2>/dev/null)
 case "$b" in *'"type":"warning"'*'"dismissible":false'*) ok=1;; *) ok=0;; esac
 check banner.config "$ok" "ui.banners is not type warning + dismissible false"
