@@ -6,8 +6,8 @@ Web search for the uncensored model. Every request it causes (search, page, DNS)
 ## How it works
 | Part | What |
 |---|---|
-| `gluetun` (`web-vpn-gluetun`, `172.30.10.20`) | tunnel, kill switch, DNS (`127.0.0.1:53`, upstream through the tunnel); server `VPN_SERVER_HOSTNAMES` in `.env` |
-| `searxng` (`web-vpn-searxng`) | metasearch, in gluetun's netns, listens on `127.0.0.1:8080` only; no query logging, no limiter, JSON on |
+| `gluetun` (`web-vpn-gluetun`, `172.30.10.20`) | tunnel, kill switch, DNS (`127.0.0.1:53`, upstream through the tunnel); server `VPN_SERVER_HOSTNAMES` in `.env`. Host firewall: out only udp/51820 (README Network and firewall) |
+| `searxng` (`web-vpn-searxng`) | metasearch, in gluetun's netns, listens on `127.0.0.1:8080` only; no query logging, no limiter, JSON on. Engines (2026-12-14): only DuckDuckGo, Brave, Qwant (`keep_only` in `searxng/settings.yml`); no Google or Bing. Startpage and Mojeek are inactive upstream, Wikipedia needs a contact URL in every request |
 | `web-fetch` (`web-vpn-fetch`, Rust, `web-fetch/`) | in gluetun's netns. `:8088` API for Open WebUI (bearer key): `POST /search` asks SearXNG and loads the top pages, `POST /load` loads given URLs. `:8089` `GET /status` (tunnel, exit IP, SearXNG), published as host `:9401` |
 | Open WebUI | `WEB_SEARCH_ENGINE=external` → web-fetch `/search`, page text comes back as the result (`BYPASS_WEB_SEARCH_WEB_LOADER`), so Open WebUI never resolves or opens a result URL itself. URLs pasted into a chat: `WEB_LOADER_ENGINE=external` → `/load` |
 

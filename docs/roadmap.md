@@ -7,7 +7,6 @@
 - ✅ Power tracking: plug in Home Assistant, wall power per AI activity → [power and speed](power-and-speed.md) (2026-12-14)
 - ✅ WD Black 2 TB as `/srv/bulk`: SMART long test passed, ext4 `bulk`, fstab UUID `nofail` (2026-12-14; reboot test after the benchmarks)
 - 🔨 AI stats: readable speed line per answer (Open WebUI filter), Grafana dashboard AI (tok/s, tokens, model switches, VRAM, power, Wh/1k tokens), per-user counts in Open WebUI Analytics → [spec](specs/ai-stats.md) (2026-12-14: live for admins + homelab-users; open: ai-users access, see By hand)
-- 📋 Port allow-list on ai-server: Open WebUI only from fastpi, API only from LAN + VPN
 - ✅ Open WebUI privacy: both models for all `ai-users`, nobody (admins included) reaches other people's chats, files, notes or ratings; uncensored chats destroyed 7 days after last activity (`purge/`, daily timer) → README Open WebUI (2026-12-14)
 - 📋 Privacy options: private chats off the public path, web search via self-hosted SearXNG, RAM-only incognito instance, disk encryption (details in the private notes)
 - ⏸️ Web search for the uncensored model only through VPN: gluetun + SearXNG + own Rust web-fetch, fail closed, checks and alerts → [spec](specs/uncensored-web-vpn.md) (2026-12-14: built and tested; paused until the tunnel has its own WireGuard key, see By hand; then the verifier's end-to-end search)
@@ -27,6 +26,7 @@
 
 ## Open questions
 - Which privacy options (private notes page `ai-server-privacy`)? Each has its own trade-off; the review marks a ⭐ per option.
+- Security review, owner part (Cloudflare route vs WireGuard for friends, Claude access rule, log retention, Tuya plug, router DNS): options with ⭐ in the private notes (reminders, review page "Fix status").
 
 ## By hand
 - ✋ Run OpenCode on Bazzite against the API (done-list 10).
@@ -36,3 +36,4 @@
 - ✋ Web-VPN key: Proton account → new WireGuard configuration only for ai-server's web search (not mouse's), then `install -m 600 /dev/stdin Docker/Web-VPN/secrets/wireguard_private_key` on fastpi (paste, Ctrl-D) and tell Claude to deploy and start it, why: mouse's key in a second tunnel knocks mouse (tested 2026-12-14); key creation needs your Proton login. Steps: `Docker/Web-VPN/README.md`, section Key.
 
 ## Done
+- ✅ AI stack: port allow-list and egress firewall, OIDC over the LAN, voice off, discards in the encrypted volume, SearXNG privacy engines, host hardening (security review, no-owner part) → [spec](specs/archive/security-review-fixes.md) (2026-12-14)
