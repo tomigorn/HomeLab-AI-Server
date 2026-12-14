@@ -3,4 +3,5 @@ iptables -I OUTPUT 1 -o eth0 -m owner --uid-owner 977 -m conntrack --ctstate NEW
 iptables -I OUTPUT 1 -o eth0 -m owner --uid-owner 65060 -m conntrack --ctstate NEW -j REJECT
 iptables -I INPUT 1 -d 172.30.10.20 -m conntrack --ctstate NEW -j DROP
 iptables -I INPUT 1 -d 172.30.10.20 -s 172.30.10.1 -p tcp --dport 8089 -j ACCEPT
+iptables -I INPUT 1 -d 172.30.10.20 -s 172.30.10.30 -p tcp --dport 8089 -j ACCEPT
 iptables -I INPUT 1 -d 172.30.10.20 -s 172.30.10.11 -p tcp --dport 8088 -j ACCEPT
