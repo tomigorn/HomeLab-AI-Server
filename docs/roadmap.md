@@ -5,7 +5,7 @@
 - ✅ Speed tuning: n-cpu-moe 38, batch 4096, MTP draft → prompt 199 → 792–1160 tok/s, generation 32 → 41 tok/s (2026-12-14)
 - ✅ Second model: uncensored Qwen4 (Heretic v3), GPU switching via llama.cpp router, ~7 s per switch (2026-12-14)
 - ✅ Power tracking: plug in Home Assistant, wall power per AI activity → [power and speed](power-and-speed.md) (2026-12-14)
-- ⏸️ WD Black 2 TB as `/srv/bulk`: SMART long test passed 2026-12-14; wipe waits for the owner's word
+- ✅ WD Black 2 TB as `/srv/bulk`: SMART long test passed, ext4 `bulk`, fstab UUID `nofail` (2026-12-14; reboot test after the benchmarks)
 - 📋 Port allow-list on ai-server: Open WebUI only from fastpi, API only from LAN + VPN
 - 📋 Privacy options: private chats off the public path, web search via self-hosted SearXNG, RAM-only incognito instance, disk encryption (details in the private notes)
 - 📋 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (not written yet)
@@ -21,7 +21,6 @@
 - 📋 Comparison with a Mac (unified memory): tok/s and watts
 
 ## Open questions
-- Format the WD Black 2 TB (wipes the old exFAT content)? SMART long test passed; the script is ready. Reply "wipe WD".
 - Which privacy options (private notes page `ai-server-privacy`)? Each has its own trade-off; the review marks a ⭐ per option.
 
 ## By hand
