@@ -1,0 +1,16 @@
+# HomeLab-AI-Server
+Local LLM box `ai-server`: llama.cpp (Qwen4) and Open WebUI under `Docker/`, measuring scripts under `scripts/`, docs under `docs/`. The repo is public: no secrets, no mail addresses, no real names, no open weaknesses (those go to the private notes).
+
+## Git commits
+- `Project Name: short description`, the project is the folder changed: `Llama-Cpp: …`, `Open-WebUI: …`, `Docs: …`, `Scripts: …`.
+
+## Code
+- Everything self-written is Rust by default (beyond a few lines of shell).
+
+## Docs
+- Roadmap `docs/roadmap.md`, specs `docs/specs/`, measurements `docs/power-and-speed.md`. `docs/working/` stays uncommitted.
+
+## Docker projects (`Docker/`)
+- Same template as the fastpi repo (`tomigorn/HomeLab-FastPi`): sectioned compose with banners, `.env.example` identical to `.env` minus secret values, per-project `.gitignore`, fixed container IPs on network `ai` (172.30.10.0/24).
+- Source of truth is this repo on fastpi; deploy by `rsync` (no `--delete`) to `ai@ai-server:HomeLab-AI-Server/`, then `sudo docker compose up -d` there.
+- Secrets live in `Docker/*/secrets/` (gitignored, mode 600).

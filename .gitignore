@@ -1,0 +1,23 @@
+# Secrets: never commit real values
+.env
+.env.*
+!.env.example
+**/secrets/
+*.key
+*.pem
+
+# Models and firmware dumps
+*.gguf
+*.rom
+
+# Local noise
+*.log
+*.swp
+*.tmp
+.DS_Store
+
+# AI working files
+docs/working/
+.claude/settings.local.json
+CLAUDE.local.md
+AGENTS.md
