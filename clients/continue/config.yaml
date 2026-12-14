@@ -1,0 +1,24 @@
+name: ai-server
+version: 1.0.0
+schema: v1
+models:
+  # clarify and plan: thinking capped at 8k tokens per request (llama.cpp reasoning_budget_tokens)
+  - name: Qwen4 plan
+    provider: openai
+    model: qwen4-35b-a3b
+    apiBase: http://192.168.1.196:8080/v1
+    apiKey: ${{ secrets.LLAMA_API_KEY }}
+    roles: [chat]
+    defaultCompletionOptions: {contextLength: 65536, maxTokens: 16384}  # leak-check: ok
+    requestOptions:
+      extraBodyProperties: {reasoning_budget_tokens: 8192}
+  # build: short thinking, so code goes into files instead of the reasoning
+  - name: Qwen4 build
+    provider: openai
+    model: qwen4-35b-a3b
+    apiBase: http://192.168.1.196:8080/v1
+    apiKey: ${{ secrets.LLAMA_API_KEY }}
+    roles: [chat, edit, apply]
+    defaultCompletionOptions: {contextLength: 65536, maxTokens: 16384}  # leak-check: ok
+    requestOptions:
+      extraBodyProperties: {reasoning_budget_tokens: 1024}

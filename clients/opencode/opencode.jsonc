@@ -1,0 +1,38 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "share": "disabled",
+  "enabled_providers": ["llama"],
+  "model": "llama/qwen4-35b-a3b",
+  "small_model": "llama/qwen4-35b-a3b",
+  "providers": {
+    "llama": {
+      "name": "llama.cpp on ai-server",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "env": ["LLAMA_API_KEY"],
+      "settings": {
+        "baseURL": "http://192.168.1.196:8080/v1",
+        "apiKey": "{env:LLAMA_API_KEY}", // leak-check: ok
+        "timeout": false,
+        "chunkTimeout": 600000
+      },
+      "models": {
+        "qwen4-35b-a3b": {
+          "modelID": "qwen4-35b-a3b",
+          "name": "Qwen4 35B A3B (llama.cpp)",
+          "capabilities": { "tools": true, "temperature": true },
+          // context = ctx-size in Docker/Llama-Cpp/models.ini; output = a quarter of it
+          "limit": { "context": 65536, "output": 16384 },
+          // llama.cpp caps thinking per request with reasoning_budget_tokens
+          "variants": [
+            { "id": "think8k", "body": { "reasoning_budget_tokens": 8192 } },
+            { "id": "think1k", "body": { "reasoning_budget_tokens": 1024 } },
+            { "id": "nothink", "body": { "chat_template_kwargs": { "enable_thinking": false } } }
+          ]
+        }
+      }
+    }
+  },
+  "permissions": [
+    { "action": "shell", "resource": "git push *", "effect": "deny" }
+  ]
+}
