@@ -10,6 +10,7 @@
 - 📋 Port allow-list on ai-server: Open WebUI only from fastpi, API only from LAN + VPN
 - ✅ Open WebUI privacy: both models for all `ai-users`, nobody (admins included) reaches other people's chats, files, notes or ratings; uncensored chats destroyed 7 days after last activity (`purge/`, daily timer) → README Open WebUI (2026-12-14)
 - 📋 Privacy options: private chats off the public path, web search via self-hosted SearXNG, RAM-only incognito instance, disk encryption (details in the private notes)
+- ⏸️ Web search for the uncensored model only through VPN: gluetun + SearXNG + own Rust web-fetch, fail closed, checks and alerts → [spec](specs/uncensored-web-vpn.md) (2026-12-14: built and tested; paused until the tunnel has its own WireGuard key, see By hand; then the verifier's end-to-end search)
 - 🔨 Disk encryption for Open WebUI data: LUKS2 file + Clevis/Tang (fastpi), boot unlock tested; next: filesystem (owner), data move, plaintext cleanup, reboot test → README Encryption
 - 🔨 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (2026-12-14: idle watcher `scripts/idle-watcher/` live in dry-run with `/etc/ai-keep-awake`; next: arm it after the benchmarks, real cold wake)
 
@@ -31,5 +32,7 @@
 - ✋ Run OpenCode on Bazzite against the API (done-list 10).
 - ✋ Create the GitHub repo `tomigorn/HomeLab-AI-Server`, then the push, why: no `gh` on fastpi.
 - ✋ AI stats for `ai-users`: Grafana → Administration → Organizations → new org `AI` (id 2), then say yes to the staged Grafana patch (org mapping, datasource + dashboard for org 2) and to binding `ai-users` to the Authentik app `grafana`, why: org creation needs a Grafana admin login, SSO bindings need your yes. Grafana stays LAN + VPN only.
+
+- ✋ Web-VPN key: Proton account → new WireGuard configuration only for ai-server's web search (not mouse's), then `install -m 600 /dev/stdin Docker/Web-VPN/secrets/wireguard_private_key` on fastpi (paste, Ctrl-D) and tell Claude to deploy and start it, why: mouse's key in a second tunnel knocks mouse (tested 2026-12-14); key creation needs your Proton login. Steps: `Docker/Web-VPN/README.md`, section Key.
 
 ## Done
