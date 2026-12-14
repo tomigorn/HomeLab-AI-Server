@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from answer_stats import UNCENSORED_MODEL, WARNING, FOOTER_END, FOOTER_START, Filter, format_stats, strip_footer
+from answer_stats import UNCENSORED_MODEL, KEPT, WARNING, FOOTER_END, FOOTER_START, Filter, format_stats, strip_footer
 
 TIMINGS = {
     "cache_n": 0,
@@ -148,6 +148,33 @@ class Uncensored(unittest.TestCase):
         self.assertEqual(asyncio.run(Filter().outlet(body))["messages"][-1]["content"], "x" + FOOTER_START + LINE + FOOTER_END + WARNING)
         hist = {"messages": [{"role": "assistant", "content": "x" + FOOTER_START + LINE + FOOTER_END + WARNING}, {"role": "assistant", "content": "y" + WARNING}]}
         self.assertEqual([m["content"] for m in asyncio.run(Filter().inlet(hist))["messages"]], ["x", "y"])
+
+
+    def test_pinned_chat_gets_amber_box_unpinned_gets_red(self):
+        import answer_stats
+
+        real = answer_stats.is_pinned
+        self.addCleanup(setattr, answer_stats, "is_pinned", real)
+        for pinned, box in ((True, KEPT), (False, WARNING)):
+            async def fake(_m, p=pinned):
+                return p
+
+            answer_stats.is_pinned = fake
+            body = {"model": UNCENSORED_MODEL, "messages": [{"role": "assistant", "content": "x"}]}
+            self.assertEqual(asyncio.run(Filter().outlet(body, {"chat_id": "c"}))["messages"][-1]["content"], "x" + box)
+        self.assertIn("[!WARNING]", KEPT)
+        self.assertIn("[!CAUTION]", WARNING)
+
+    def test_pinned_lookup_failure_means_red_box(self):
+        import answer_stats
+
+        self.assertFalse(asyncio.run(answer_stats.is_pinned({"chat_id": "c"})))
+        self.assertFalse(asyncio.run(answer_stats.is_pinned({"chat_id": "local:x"})))
+
+    def test_both_boxes_stripped_from_history_and_no_stacking(self):
+        hist = {"messages": [{"role": "assistant", "content": "a" + KEPT}, {"role": "assistant", "content": "b" + FOOTER_START + LINE + FOOTER_END + WARNING}]}
+        self.assertEqual([m["content"] for m in asyncio.run(Filter().inlet(hist))["messages"]], ["a", "b"])
+        self.assertEqual(strip_footer("c" + KEPT), "c")
 
 
 if __name__ == "__main__":

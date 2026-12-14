@@ -1,7 +1,7 @@
 """
 title: Answer stats
-description: One readable speed line at the bottom of each answer (tok/s, tokens, prompt speed, draft acceptance, cache) from llama.cpp timings. Answers from the uncensored model also get a deletion warning line. The inlet strips both from the chat history again, so the model never sees them.
-version: 1.5.0
+description: One readable speed line at the bottom of each answer (tok/s, tokens, prompt speed, draft acceptance, cache) from llama.cpp timings. Answers from the uncensored model also get a box: red (deleted after 7 days) or amber (pinned, kept forever), matching the chat's pinned state. The inlet strips all of it from the chat history again, so the model never sees them.
+version: 1.6.0
 """
 
 import re
@@ -17,9 +17,24 @@ FOOTER = re.compile(r"\n\n---\n\*(?:⏱|⚡) [^\n]*\*\s*$")
 
 
 UNCENSORED_MODEL = "qwen4-35b-a3b-uncensored"
-WARNING_LINE = "⚠️ UNCENSORED: this chat is deleted 7 days after the last message unless you press 📌 Keep (button below this answer). Deleting is final."
+WARNING_LINE = "⚠️ UNCENSORED: this chat is deleted 7 days after the last message unless you press 📌 Keep. Deleting is final."
+KEPT_LINE = "📌 KEPT FOREVER: this uncensored chat is pinned and will NOT be deleted automatically. Press 📌 again to unpin; it will then be deleted 7 days after the last message."
 WARNING = "\n\n> [!CAUTION]\n> **" + WARNING_LINE + "**"
-WARNING_RE = re.compile(r"\n\n> \[!CAUTION\]\n> \*\*⚠️ UNCENSORED:[^\n]*\*\*\s*$")
+KEPT = "\n\n> [!WARNING]\n> **" + KEPT_LINE + "**"
+WARNING_RE = re.compile(r"\n\n> \[!(?:CAUTION|WARNING)\]\n> \*\*(?:⚠️ UNCENSORED|📌 KEPT FOREVER):[^\n]*\*\*\s*$")
+
+
+async def is_pinned(metadata) -> bool:
+    chat_id = (metadata or {}).get("chat_id") or ""
+    if not chat_id or chat_id.startswith("local:"):
+        return False
+    try:
+        from open_webui.models.chats import Chats
+
+        chat = await Chats.get_chat_by_id(chat_id)
+        return bool(chat and chat.pinned)
+    except Exception:
+        return False
 
 
 def strip_footer(text: str) -> str:
@@ -97,7 +112,7 @@ class Filter:
         if line:
             footer = FOOTER_START + line + FOOTER_END
         if UNCENSORED_MODEL in (body.get("model"), last.get("model")):
-            footer += WARNING
+            footer += KEPT if await is_pinned(__metadata__) else WARNING
         if not footer:
             return body
         if isinstance(last.get("content"), str):
