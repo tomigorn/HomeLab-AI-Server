@@ -9,8 +9,8 @@
 - 🔨 AI stats: readable speed line per answer (Open WebUI filter), Grafana dashboard AI (tok/s, tokens, model switches, VRAM, power, Wh/1k tokens), per-user counts in Open WebUI Analytics → [spec](specs/ai-stats.md) (2026-12-14: live for admins + homelab-users; open: ai-users access, see By hand)
 - ✅ Open WebUI privacy: both models for all `ai-users`, nobody (admins included) reaches other people's chats, files, notes or ratings; uncensored chats destroyed 7 days after last activity (`purge/`, daily timer) → README Open WebUI (2026-12-14)
 - 📋 Privacy options: private chats off the public path, web search via self-hosted SearXNG, RAM-only incognito instance, disk encryption (details in the private notes)
-- ⏸️ Web search for the uncensored model only through VPN: gluetun + SearXNG + own Rust web-fetch, fail closed, checks and alerts → [spec](specs/uncensored-web-vpn.md) (2026-12-14: built and tested; paused until the tunnel has its own WireGuard key, see By hand; then the verifier's end-to-end search)
-- ⏸️ Own search index: YaCy private Robinson peer in the Web-VPN netns, crawls only through the tunnel, index on the encrypted WD, extra SearXNG engine → [spec](specs/yacy-index.md) (2026-12-14: built and tested fail-closed; crawler idle until the tunnel has its own key, then `systemctl enable --now web-vpn-yacy-crawl.timer`)
+- ✅ Web search for every model only through VPN: gluetun + SearXNG + own Rust web-fetch, fail closed, exit check (VPN provider, not home), checks and alerts → [spec](specs/uncensored-web-vpn.md) (live 2026-12-14 with its own key; engines from the VPN exit: Yahoo, Mwmbl, Mojeek at times)
+- ✅ Own search index: YaCy private Robinson peer in the Web-VPN netns, crawls only through the tunnel, index on the encrypted WD, extra SearXNG engine → [spec](specs/yacy-index.md) (crawling since 2026-12-14, monthly timer)
 - 🔨 Disk encryption for Open WebUI data: LUKS2 file + Clevis/Tang (fastpi), data moved, plaintext shredded, unlock chain tested without reboot; open: reboot test, then delete the in-volume backup → README Encryption
 - 🔨 WD Black encrypted (whole partition LUKS2 + Clevis/Tang) and non-public data moved onto it (`scripts/bulk-luks/`) → README Encryption, Data classes (2026-12-14: scripts ready and checked; open: owner's format step, move after the benchmark chains, reboot test)
 - 🔨 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (2026-12-14: idle watcher `scripts/idle-watcher/` live in dry-run with `/etc/ai-keep-awake`; next: arm it after the benchmarks, real cold wake)
@@ -30,6 +30,7 @@
 
 ## Open questions
 - Which privacy options (private notes page `ai-server-privacy`)? Each has its own trade-off; the review marks a ⭐ per option.
+- Web search engines (2026-12-14): from the VPN exit only Yahoo (Bing's index) and Mwmbl answer reliably; Startpage, Google, DuckDuckGo, Qwant refuse, Brave gives cloaked links. Options: ⭐ keep as is and recheck monthly (works now, no new trust); another VPN server (may unblock Startpage/DDG, the key is bound to its config, may change again); wait for SearXNG's Brave link fix (searxng#7035); Yandex (your call). [README](../Docker/Web-VPN/README.md)
 - Security review, owner part (Cloudflare route vs WireGuard for friends, Claude access rule, log retention, Tuya plug, router DNS): options with ⭐ in the private notes (reminders, review page "Fix status").
 
 ## By hand
@@ -37,7 +38,6 @@
 - ✋ Create the GitHub repo `tomigorn/HomeLab-AI-Server`, then the push, why: no `gh` on fastpi.
 - ✋ AI stats for `ai-users`: Grafana → Administration → Organizations → new org `AI` (id 2), then say yes to the staged Grafana patch (org mapping, datasource + dashboard for org 2) and to binding `ai-users` to the Authentik app `grafana`, why: org creation needs a Grafana admin login, SSO bindings need your yes. Grafana stays LAN + VPN only.
 
-- ✋ Web-VPN key: VPN provider account → new WireGuard configuration only for ai-server's web search (not mouse's), then `install -m 600 /dev/stdin Docker/Web-VPN/secrets/wireguard_private_key` on fastpi (paste, Ctrl-D) and tell Claude to deploy and start it, why: mouse's key in a second tunnel knocks mouse (tested 2026-12-14); key creation needs your VPN provider login. Steps: `Docker/Web-VPN/README.md`, section Key.
 
 ## Done
 - ✅ Backend TLS: no plaintext HTTP between fastpi and ai-server or from LAN/VPN clients; TLS proxy with client certificates (own CA on fastpi), coding API at `https://ai-api.holy-grail.ch/v1`, plaintext ports closed → README Backend TLS (2026-12-14)

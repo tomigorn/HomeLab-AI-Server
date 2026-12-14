@@ -9,14 +9,14 @@ Our own private search index for niche results (Swiss law, tax and government; h
 - Data `/srv/bulk/yacy` (LUKS WD); WD locked = container fails (bind without `create_host_path`); started by `web-vpn-yacy-start.service` after the mount. Query log and logs in RAM, Docker logging off.
 - Crawls from `Docker/Web-VPN/yacy/seeds.txt` via `web-fetch yacy-crawl` (monthly timer): stays under the seed path, robots.txt, 60 pages/min, 2 per host, 30-day recrawl; refuses while the tunnel has no working exit.
 - SearXNG engine `yacy` (`search_mode: local`, weight 0.8). Status `/status` → `yacy` → fastpi `ai-stats` `ai_webvpn_yacy_*`, smoke test.
-- **Idle**: crawler waits for the tunnel's own key (Web-VPN paused).
+- **Crawling since 2026-12-14** (own key; monthly timer on). `50_localcrawl_loadprereq=40`: YaCy's default 8 paused the crawler under llama.cpp's load (~17).
 
 ## Done-list
 | # | Item | Verified by | State |
 |---|---|---|---|
 | 1 | YaCy in gluetun's netns, pinned, read-only, memory/CPU limits, data on `/srv/bulk/yacy`, never the plain disk | compose up; missing bind source → not created, no dir made | ✅ |
 | 2 | Robinson: no DHT, no remote search, no index distribution, no seed upload, random peer name; admin password from `secrets/yacy.env`, no host port, localhost no admin | `yacy.conf` after YaCy's rewrite; netns SYN capture: no peer contact; `test_setup.sh` | ✅ |
-| 3 | Crawl only through the tunnel, polite policy, seeds file, recrawl | forced crawl with a dead tunnel: `eno2` only WireGuard; `yacy-crawl` refuses while paused; unit tests for the crawl form | ✅ (real crawl after the key) |
+| 3 | Crawl only through the tunnel, polite policy, seeds file, recrawl | forced crawl with a dead tunnel: `eno2` only WireGuard; `yacy-crawl` refuses while paused; unit tests for the crawl form | ✅ first real crawl 2026-12-14: 13 seeds, robots.txt, ~60 pages/min, `eno2` only the endpoint |
 | 4 | Only SearXNG/web-fetch reach YaCy | host, Open WebUI → `<port>` blocked; YaCy → LAN blocked | ✅ |
 | 5 | SearXNG `yacy` engine, JSON results include it | pushed test doc found via SearXNG JSON (engine `yacy`), deleted after | ✅ |
 | 6 | Monitoring: `/status` YaCy fields, ai-stats metrics, smoke entry | unit tests (web-fetch, ai-stats); live `/status` | ✅ code; live pull via TLS proxy blocked by post-rules (see Limits) |
