@@ -6,6 +6,7 @@
 - ✅ Second model: uncensored Qwen4 (Heretic v3), GPU switching via llama.cpp router, ~7 s per switch (2026-12-14)
 - ✅ Power tracking: plug in Home Assistant, wall power per AI activity → [power and speed](power-and-speed.md) (2026-12-14)
 - ✅ WD Black 2 TB as `/srv/bulk`: SMART long test passed, ext4 `bulk`, fstab UUID `nofail` (2026-12-14; reboot test after the benchmarks)
+- 🔨 AI stats: readable speed line per answer (Open WebUI filter), Grafana dashboard AI (tok/s, tokens, model switches, VRAM, power, Wh/1k tokens), per-user counts in Open WebUI Analytics → [spec](specs/ai-stats.md) (2026-12-14: live for admins + homelab-users; open: ai-users access, see By hand)
 - 📋 Port allow-list on ai-server: Open WebUI only from fastpi, API only from LAN + VPN
 - 📋 Privacy options: private chats off the public path, web search via self-hosted SearXNG, RAM-only incognito instance, disk encryption (details in the private notes)
 - 🔨 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (2026-12-14: idle watcher `scripts/idle-watcher/` live in dry-run with `/etc/ai-keep-awake`; next: arm it after the benchmarks, real cold wake)
@@ -27,5 +28,6 @@
 - ✋ Open WebUI, Admin Panel → Settings → Models: main model visibility Public (or group `ai-users`), uncensored model stays Private, why: users see no model until an admin releases it.
 - ✋ Run OpenCode on Bazzite against the API (done-list 10).
 - ✋ Create the GitHub repo `tomigorn/HomeLab-AI-Server`, then the push, why: no `gh` on fastpi.
+- ✋ AI stats for `ai-users`: Grafana → Administration → Organizations → new org `AI` (id 2), then say yes to the staged Grafana patch (org mapping, datasource + dashboard for org 2) and to binding `ai-users` to the Authentik app `grafana`, why: org creation needs a Grafana admin login, SSO bindings need your yes. Grafana stays LAN + VPN only.
 
 ## Done

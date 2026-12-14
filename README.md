@@ -1,0 +1,164 @@
+# HomeLab-AI-Server
+Local LLM box for chat and coding: llama.cpp + Open WebUI on `ai-server` (192.168.1.196). Worked on from fastpi; files are copied over with rsync.
+
+## Hardware
+| Part | Value |
+|---|---|
+| Board / CPU / RAM | Supermicro X10SRA-F, Xeon E5-2673 v4 (20 cores), 256 GB DDR4-2133 |
+| GPU | RTX 3060 12 GB, EVGA `3842:3657`, device `2503`, vBIOS `94.06.14.40.45` |
+| Boot | Samsung 850 EVO 500 GB, `/` |
+| Models | Crucial MX300 1 TB, ext4 `/srv/models` (fstab by UUID, `nofail`) |
+| Bulk | WD Black 2 TB, ext4 `/srv/bulk` (old drive: never the only copy) |
+| Power | Tuya plug "ai" in Home Assistant (`switch.ai_socket`); BIOS powers on after AC loss |
+
+## Software
+| Layer | Version / source |
+|---|---|
+| OS | Ubuntu Server 26.04 LTS |
+| NVIDIA driver | 595-server-open (`ubuntu-drivers install --gpgpu`) + `nvidia-utils-595-server` |
+| Docker | Docker CE + Compose plugin (download.docker.com), NVIDIA Container Toolkit (nvidia.github.io) |
+| `Docker/Llama-Cpp` | `llama.cpp:server-cuda-v1.1.1` in router mode, two models (see [Models](#models)) |
+| `Docker/Open-WebUI` | Open WebUI 0.14.0, filter function `answer_stats` (`functions/`) |
+| `Docker/GPU-Exporter` | NVIDIA `dcgm-exporter` 4.8.0-4.10.0 (`:9400`, GPU fields from `counters.csv`) |
+
+## Access
+| What | Where | Who |
+|---|---|---|
+| Chat | `https://ai.holy-grail.ch` (fastpi Traefik `ai.yml`, Authentik forward auth + OIDC `ai-login`) | Authentik group `ai-users` |
+| API (OpenAI-compatible) | `http://192.168.1.196:8080/v1`, header `Authorization: Bearer <key>` | LAN + VPN, key in `Docker/Llama-Cpp/secrets/api-keys` |
+
+Authentik setup: fastpi repo `Docker/Authentik/scripts/provision-ai-sso.py`.
+
+## Deploy
+```sh
+# fastpi, ~/HomeLab-AI-Server:
+rsync -a Docker/ ai-server-direct:HomeLab-AI-Server/Docker/
+ssh ai-server-direct 'cd ~/HomeLab-AI-Server/Docker && sudo docker compose --project-directory Llama-Cpp up -d && sudo docker compose --project-directory Open-WebUI up -d && sudo docker compose --project-directory GPU-Exporter up -d'
+```
+- `ai` is not in the `docker` group: always `sudo docker`.
+- Llama-Cpp creates the network `ai` (172.30.10.0/24); Open-WebUI and GPU-Exporter join it. Fixed IPs: llama-server `.10`, open-webui `.11`, dcgm-exporter `.12`.
+- Secrets (gitignored): `Llama-Cpp/secrets/api-keys`, `Open-WebUI/secrets/open-webui.env` (`WEBUI_SECRET_KEY`, `OPENAI_API_KEY`, `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `WEBUI_ADMIN_EMAIL`, `WEBUI_ADMIN_NAME`, `WEBUI_ADMIN_PASSWORD`).
+
+## Idle off and wake
+ai-server powers itself off after **30 min** idle and AI-Server-Waker on fastpi wakes it when a signed-in user opens `https://ai.holy-grail.ch` (about 4 min to the chat). Waker: fastpi repo `Docker/AI-Server-Waker` ([spec](https://github.com/tomigorn/HomeLab-FastPi/blob/main/docs/specs/ai-server-waker.md)).
+
+| Part | What |
+|---|---|
+| `ai-idle` (`scripts/idle-watcher/`, Rust, static x86_64) | systemd timer every minute; config `/etc/ai-idle.conf` (`DRY_RUN=1` = log only), state `/run/ai-idle/state`, verdict `/run/ai-idle.prom` |
+| Busy | llama request in flight or tokens since the last check (`/metrics?model=` of each loaded model), Open WebUI requests (not `/health` or an open tab's polling), interactive SSH (`@pts`), any container besides `llama-server` / `open-webui` / `dcgm-exporter`, `/etc/ai-keep-awake`, a failed probe |
+| Keep awake | `sudo touch /etc/ai-keep-awake` (survives reboots), `sudo rm /etc/ai-keep-awake` to release |
+| Wake | WoL; no ssh after 180 s → Home Assistant cuts `switch.ai_socket` 60 s (BIOS powers on after AC) |
+
+```sh
+# fastpi, ~/HomeLab-AI-Server:
+bash scripts/idle-watcher/deploy.sh                           # unit tests, x86_64 build, install on ai-server
+ssh ai-server-direct 'journalctl -u ai-idle -n 5 -o cat'       # verdict per minute ("WOULD power off" in dry-run)
+```
+
+Wall power vs speed log and the scripts to measure it: [docs/power-and-speed.md](docs/power-and-speed.md)
+
+## Models
+| Model id (API `model`, Open WebUI) | Files under `/srv/models` | Source |
+|---|---|---|
+| `qwen4-35b-a3b` (default, loaded at start) | `qwen4-35b-a3b/` UD-Q4_K_XL + mmproj-F16 + `MTP/` draft | [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) |
+| `qwen4-35b-a3b-uncensored` | `qwen4-35b-a3b-uncensored/` Heretic-v3 UD-Q4_K_XL (shard 2 and mmproj are hardlinks to the main's, same sha256) | [OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF](https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF) @ `a31d288` |
+| `qwen4-35b-a3b-nothink` | alias of `qwen4-35b-a3b` (same instance, no switch); client sends `chat_template_kwargs: {"enable_thinking": false}` | – |
+| `qwen3.8-flash-next` (evaluation) | `qwen3.8-flash-next/` UD-Q4_K_XL, 4 shards, 111.3 GB on disk, no MTP | [unsloth/Qwen3.8-Flash-Next-GGUF](https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF) |
+| `laguna-s-2.1` (evaluation) | `laguna-s-2.1/` UD-Q4_K_XL, 3 shards, 73.4 GB on disk | [unsloth/Laguna-S-2.1-GGUF](https://huggingface.co/unsloth/Laguna-S-2.1-GGUF) |
+
+Uncensored pick: same unsloth UD-Q4_K_XL format, only 44 dense tensors edited (routed experts and MTP untouched), so the main's flags and MTP draft fit; card: refusals 206/208 → 2/208, MMLU −0.07 pt, KL ~0.05 vs the original quant.
+
+### Planner/worker
+A stronger planner writes the plan, Qwen4 with thinking off applies it (Aider architect mode). Analysis and eval plan: notes page `ai-server-planner-worker`.
+```sh
+# any LAN box, key from Docker/Llama-Cpp/secrets/api-keys:
+export OPENAI_API_BASE=http://192.168.1.196:8080/v1 OPENAI_API_KEY=<key>
+aider --architect --model openai/qwen3.8-flash-next --editor-model openai/qwen4-35b-a3b-nothink --editor-edit-format editor-diff --model-settings-file architect.yml
+```
+- `architect.yml`: ai-server `/home/ai/bench/aider/settings/architect.yml` (editor: thinking off via `extra_body`; planners: 1800 s timeout).
+- One GPU: the router switches planner ↔ worker (2 switches per Aider turn). Planner `n-cpu-moe` set by `/home/ai/bench/compat/tune.py` (VRAM peak ≤ 11.3 GB).
+
+### Switching
+- One model on the GPU at a time: `--models-max 1` (`MODELS_MAX` in `.env`). A request for the other model waits until the current one is idle, unloads it, then loads the requested one. A running request is never cut off.
+- Switch takes ~7 s while the files sit in the page cache (256 GB RAM); first load after a boot reads from SSD and takes longer.
+- Per-model flags: `Docker/Llama-Cpp/models.ini` (section = model id, keys = llama-server flags without dashes, `[*]` = shared). Docs: [llama.cpp router mode](https://github.com/ggml-org/llama.cpp/blob/v1.1.1/tools/server/README.md#using-multiple-models).
+- State and manual load/unload (API key needed): `GET /models`, `POST /models/load`, `POST /models/unload` with `{"model": "<id>"}`.
+
+### Add a model
+1. Download into `/srv/models/<id>/` (transient unit, `curl -C -`), compare size and sha256 with the HF file list.
+2. Add a `[<id>]` section to `models.ini` (`model` = first shard, `mmproj`, flags; tune `n-cpu-moe` for ~11 GB VRAM peak).
+3. rsync, `sudo docker compose up -d --force-recreate` in `Llama-Cpp`; the model shows in `/v1/models` and Open WebUI.
+
+## Open WebUI
+| What | How |
+|---|---|
+| Login | Authentik OIDC only (password login off); new accounts by OIDC signup |
+| Roles | Authentik `groups` claim: `ai-users` -> user, `ai-admins` -> admin, others refused (`OAUTH_*_ROLES` in `.env`) |
+| First admin | `WEBUI_ADMIN_*` in `secrets/open-webui.env` seeded the owner as admin; the first OIDC login merged into it by email, then `OAUTH_MERGE_ACCOUNTS_BY_EMAIL` was switched off (2026-12-14) |
+| Model access | main model: read for every user (`user:*`; only `ai-users` reach Open WebUI); uncensored model: no grants = admins only |
+| Admin privacy | `ENABLE_ADMIN_CHAT_ACCESS=false`, `ENABLE_ADMIN_EXPORT=false`: admins manage users and models but can't read or export users' chats |
+| Default model | `DEFAULT_MODELS` in `.env` only seeds a fresh DB; change it later in Admin Settings > Models |
+| Speed per answer | global filter `answer_stats`: a marked footer at the bottom of each answer (`---` + italic line), e.g. `⏱ 82.4 s total (waited 3.1 s) · ⚡ 32.0 tok/s · 2,183 tokens in 68.2 s · prompt 10,154 tokens at 717 tok/s (14.2 s) · draft 49 % accepted · cache 3,157`. Total = wall time inlet → outlet; "waited" = total minus prompt + generation when > 1 s (queue, model switch). Its inlet strips the footer from earlier answers before each request, so the model never sees it. Raw llama.cpp `timings`: the ⓘ under the answer (built in) |
+| Usage per user | Admin Panel → Analytics (built in, admins only): messages and tokens per user and model, no chat text while admin chat access is off |
+
+```sh
+# fastpi, ~/HomeLab-AI-Server/Docker/Open-WebUI:
+python3 -m unittest discover -s functions -t functions   # filter tests
+bash functions/install.sh                                # create/update via Open WebUI's API, active + global
+```
+
+## Stats
+Grafana dashboard **AI** (`https://grafana.holy-grail.ch/d/ai-stats`, LAN + VPN): tok/s per model, tokens per hour/day, model on the GPU and switches, busy/queue, VRAM, GPU load, wall power, Wh per 1,000 tokens. Counts only, no chat text, no user names.
+
+| Part | What |
+|---|---|
+| llama.cpp | `metrics = true` in `models.ini` `[*]`; router `/metrics?model=<id>` per loaded model (key needed), `/models` for loaded/unloaded |
+| GPU | `dcgm-exporter` `:9400` (no `SYS_ADMIN`: only `DCGM_FI_PROF_*` needs it, not on GeForce) |
+| Pull | fastpi user service `ai-stats` (fastpi repo `Docker/grafana/ai-stats`, Rust) every 15 s → `ai_stats.prom` for node-exporter, label `scope="ai"`; wall power from Home Assistant's `sensor.ai_power` (InfluxDB). Never wakes ai-server; no firewall opening needed |
+| Access | Grafana datasource `prometheus-ai` goes through `ai-prom-proxy` (prom-label-proxy, only `scope="ai"`) |
+
+llama.cpp has no request counter: usage is in tokens. Requests per user and model: Open WebUI Analytics.
+
+## Tuning
+`Docker/Llama-Cpp/models.ini`, per model: `n-cpu-moe` (expert layers kept in RAM; lower = faster until the 12 GB card is full), `ctx-size`, `threads`, `threads-batch`, `batch-size`, `ubatch-size`, `spec-draft-model`, `spec-draft-n-max`.
+
+Measured with a ~10k-token coding prompt (explain + refactor, no prompt cache), 300 generated tokens, 64k context, GPU memory = peak:
+
+| N_CPU_MOE | ubatch/batch | threads/-tb | MTP | prompt tok/s | gen tok/s | GPU memory |
+|---|---|---|---|---|---|---|
+| 40 | 512/2048 | 20/20 | - | 199 | 32.0 | 5.0 GB |
+| 34 | 512/2048 | 20/20 | - | 227 | 34.1 | 8.4 GB |
+| 30 | 512/2048 | 20/20 | - | 260 | 36.2 | 10.6 GB |
+| 30 | 2048/2048 | 20/20 | - | 653 | 35.6 | 11.3 GB |
+| 32 | 4096/4096 | 20/20 | - | 918 | 34.0 | 10.8 GB |
+| 32 | 4096/4096 | 16/16 | - | 922 | 34.2 | 10.8 GB |
+| 32 | 4096/4096 | 20/40 | - | 900 | 34.6 | 10.8 GB |
+| 32 | 4096/4096 | 10/20 | - | 921 | 31.3 | 10.8 GB |
+| 36 | 4096/4096 | 20/20 | n=2 | out of memory | - | - |
+| 38 | 2048/2048 | 20/20 | n=2 | 519 | 41.4 | 9.7 GB |
+| **38** | **4096/4096** | **20/20** | **n=2** | **792** | **41.2** | **11.1 GB** |
+
+Chosen: last row. Large ubatch quadruples prompt speed, MTP draft adds ~20 % generation speed (about 70 % of drafts accepted), threads barely matter. A 52k-token prompt runs at 828 tok/s with 11.1 GB used (1.1 GB free).
+
+Uncensored model, same flags (router mode, prose prompts, thinking off): 9k-token prompt 970 tok/s, gen 33–34 tok/s (main 31 on the same short prompt), MTP drafts 41–52 % accepted, GPU memory peak 11.1 GB.
+
+## Resource split
+Where each model's parts live (measured live 2026-12-14 on the loaded `qwen4-35b-a3b`; the other models were not loaded, a benchmark was running; their rows come from `models.ini` and the tuning runs).
+
+| | `qwen4-35b-a3b` (main) | `qwen4-35b-a3b-uncensored` | `qwen3.8-flash-next` | `laguna-s-2.1` |
+|---|---|---|---|---|
+| Disk `/srv/models` (SSD) | 36.2 GB weights (24.7 + 11.5 GB) + mmproj 0.9 GB + MTP draft 2.0 GB; folder 37 GB | 36.2 GB weights; shard 2 and mmproj hardlinked to the main's (folder 24 GB unique); shares the MTP draft | 111.3 GB, 4 shards (folder 104 GiB), no MTP | 73.4 GB, 3 shards (folder 69 GiB), no MTP |
+| GPU VRAM (12 GB card) | attention, shared experts, routed experts of 10 of 48 layers, KV cache q8_0 at 64k ctx, MTP draft, 4096-token compute buffers; peak 11.1 GB (nvidia-smi 11,098 MiB of 12,288 MiB) | same layout, peak 11.1 GB | attention + shared experts + KV cache, all routed experts in RAM (`n-cpu-moe = 48`); peak ≤ 11.3 GB when tuned | same, `n-cpu-moe = 48` |
+| System RAM (256 GB) | routed experts of 38 layers (`n-cpu-moe = 38`), memory-mapped: process 33.8 GB RSS (31.6 GB mapped weights, 1.4 GB anonymous); the box shows 7 GB used, 236 GB page cache (all model files stay cached) | same layout (not loaded now) | nearly all of its weights (about 100 GB) | nearly all of its weights (about 70 GB) |
+| CPU threads | 20 generation + 20 batch, of 20 cores / 40 threads (10/20 was 8 % slower for generation, 16 or 40 no gain) | same | same | same |
+| Measured speed | prompt 792 tok/s at 10k tokens (up to 1160 on other prompts), 828 at 52k; generation 41 tok/s with MTP (35.8 without) | prompt 970, generation 33-34 tok/s | evaluation, not benchmarked here yet | evaluation, not benchmarked here yet |
+
+The Q6 variant (`/srv/models/qwen4-35b-a3b-q6`, 49 GB on disk) is not in `models.ini`: not live.
+
+| GPU / memory | Value |
+|---|---|
+| Card | RTX 3060 12 GB, GA106: 3584 CUDA cores (28 SMs x 128), 112 Tensor cores (3rd gen, 4 per SM), 28 RT cores (2nd gen, 1 per SM). Source: NVIDIA RTX 3060 page (CUDA cores, core generations); per-SM counts from the GA10x architecture |
+| What inference uses | CUDA cores and Tensor cores (cuBLAS matrix multiplies, FlashAttention). **RT cores are not used** (ray tracing hardware, no role in LLMs) |
+| GPU memory bandwidth | 360 GB/s (192-bit GDDR6) |
+| System memory bandwidth | DDR4-2133, 4 channels x 8 B x 2133 MT/s = 68 GB/s theoretical |
+| Consequence | Generation is bound by memory bandwidth: the experts in RAM are read at most at 68 GB/s (and shared with the other threads), the GPU part at 360 GB/s. Fewer experts in RAM (lower `n-cpu-moe`) = faster, until the 12 GB card is full |
