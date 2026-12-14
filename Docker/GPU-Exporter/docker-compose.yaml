@@ -1,0 +1,44 @@
+# =========================================================
+# Services ================================================
+# =========================================================
+services:
+# #########################################################
+# DCGM-EXPORTER ###########################################
+# #########################################################
+  dcgm-exporter:
+    # NVIDIA's official GPU exporter; no SYS_ADMIN: only needed for DCGM_FI_PROF_* fields
+    image: nvcr.io/nvidia/k8s/dcgm-exporter:4.8.0-4.10.0-distroless@sha256:6cb85cec88759cd5c71565db2dc9b77588ab3a43981bdc87ac5258589bdee1ed
+    container_name: dcgm-exporter
+    restart: unless-stopped
+    command: ["-f", "/etc/dcgm-exporter/ai-counters.csv"]
+    volumes:
+      - ./counters.csv:/etc/dcgm-exporter/ai-counters.csv:ro
+    ports:
+      - ${EXPORTER_PORT}:9400
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    networks:
+      ai:
+        ipv4_address: 172.30.10.12
+
+# =========================================================
+# Networks ================================================
+# =========================================================
+networks:
+  ai:
+    external: true
