@@ -11,6 +11,7 @@
 - 📋 Privacy options: private chats off the public path, web search via self-hosted SearXNG, RAM-only incognito instance, disk encryption (details in the private notes)
 - ⏸️ Web search for the uncensored model only through VPN: gluetun + SearXNG + own Rust web-fetch, fail closed, checks and alerts → [spec](specs/uncensored-web-vpn.md) (2026-12-14: built and tested; paused until the tunnel has its own WireGuard key, see By hand; then the verifier's end-to-end search)
 - 🔨 Disk encryption for Open WebUI data: LUKS2 file + Clevis/Tang (fastpi), data moved, plaintext shredded, unlock chain tested without reboot; open: reboot test, then delete the in-volume backup → README Encryption
+- 🔨 WD Black encrypted (whole partition LUKS2 + Clevis/Tang) and non-public data moved onto it (`scripts/bulk-luks/`) → README Encryption, Data classes (2026-12-14: scripts ready and checked; open: owner's format step, move after the benchmark chains, reboot test)
 - 🔨 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (2026-12-14: idle watcher `scripts/idle-watcher/` live in dry-run with `/etc/ai-keep-awake`; next: arm it after the benchmarks, real cold wake)
 
 - 📋 Physical-access protection: TPM 2.0 module (board header) + Secure Boot + full-disk LUKS (in place via cryptsetup reencrypt after a full backup, no reinstall), unlock only with Tang AND TPM (unattended wake keeps working); later (owner 2026-12-14). Until then Tang-only: protects against a stolen box, not against tampering at home

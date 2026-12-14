@@ -8,7 +8,7 @@ Local LLM box for chat and coding: llama.cpp + Open WebUI on `ai-server` (192.16
 | GPU | RTX 3060 12 GB, EVGA `3842:3657`, device `2503`, vBIOS `94.06.14.40.45` |
 | Boot | Samsung 850 EVO 500 GB, `/` |
 | Models | Crucial MX300 1 TB, ext4 `/srv/models` (fstab by UUID, `nofail`) |
-| Bulk | WD Black 2 TB, ext4 `/srv/bulk` (old drive: never the only copy) |
+| Bulk | WD Black 2 TB, `/srv/bulk`: ext4, LUKS2 planned (see Encryption; old drive: never the only copy) |
 | Power | Tuya plug "ai" in Home Assistant (`switch.ai_socket`); BIOS powers on after AC loss |
 
 ## Software
@@ -171,6 +171,39 @@ sudo systemctl stop 'systemd-cryptsetup@open\x2dwebui.service'     # locked
 sudo systemctl start 'systemd-cryptsetup@open\x2dwebui.service'    # Clevis answers via Tang; mount + open-webui-start follow
 sudo clevis luks list -d /srv/open-webui.luks
 ```
+
+### WD Black 2 TB (`/srv/bulk`)
+Whole partition LUKS2 (planned 2026-12-14, waits for the owner's format step). Same unlock chain as Open WebUI, without the loop device.
+
+| Part | What |
+|---|---|
+| Volume | `ata-WDC_WD2002FAEX-…-part1`, LUKS2 label `bulk` (argon2id, aes-xts 512), mapper `bulk`, ext4 `bulk-data` (`-m 0`) at `/srv/bulk`, mountpoint `chattr +i` while locked |
+| Boot unlock | crypttab `bulk UUID=… none luks,discard,_netdev,nofail` → Clevis/Tang (thp pinned) → fstab `nofail,_netdev,noatime` → `remote-fs.target`. `discard` is a no-op on this hard disk |
+| Slots | 0 = recovery passphrase (its own, not the Open WebUI one), 1 = Clevis/Tang |
+| Scripts | `scripts/bulk-luks/`: `setup-bulk.sh` (`--check`, then format: drive serial as confirmation, passphrase on stdin, empty check), `finish-bulk.sh` (bind, crypttab, fstab, mount; idempotent), `move-ai-data.sh` (`--check`/`--move`) |
+| Services on it | unit: `RequiresMountsFor=/srv/bulk`; container: no restart policy + a start unit `WantedBy=srv-bulk.mount` (like `open-webui-start.service`); while locked, bind mounts fail (immutable mountpoint) |
+| Old drive | UDMA CRC errors from an old cable; never the only copy of anything that matters |
+
+```bash
+# fastpi, ~: format (owner), passphrase piped, never shown
+sudo cat /root/ai-server-bulk-luks-recovery.txt | ssh ai-server 'sudo bash /home/ai/HomeLab-AI-Server/scripts/bulk-luks/setup-bulk.sh WD-WMAY00946629'
+# ai-server: after all benchmark chains ended
+sudo bash /home/ai/HomeLab-AI-Server/scripts/bulk-luks/move-ai-data.sh --check
+```
+
+## Data classes and where they live
+Rule: public model files may stay unencrypted; everything else we download or produce goes to an encrypted volume or RAM.
+
+| Class | Where | Encrypted |
+|---|---|---|
+| Model files (public downloads) | `/srv/models` | no |
+| Chats, uploads, vector DB | `/srv/webui` | LUKS (file on the boot SSD) |
+| Benchmark results with model answers, aider logs, replay transcripts and session DBs | `/home/ai/bench`, `/home/ai/replay` → `/srv/bulk/ai/` (symlinks, `move-ai-data.sh` after the chains) | LUKS (WD) once moved |
+| Search index (YaCy, planned: `/srv/bulk/yacy`), crawls, downloaded documents | `/srv/bulk/…` | LUKS (WD) |
+| Web-VPN pages and searches | RAM only: SearXNG cache tmpfs, `web-fetch` read-only, no volume | n/a |
+| Scratch | `/tmp` (tmpfs) | RAM |
+| Secrets (`Docker/*/secrets/`: API key, OIDC secret, TLS key, VPN env) | boot SSD, 600 | no: needed before Tang (llama-server, Web-VPN, TLS); rotate all on disk loss or disposal |
+| Docker logs (`json-file`, 3 × 10 MB), journald | boot SSD | no: timings and counts only, no chat or prompt text (checked 2026-12-14) |
 
 ## Stats
 Grafana dashboard **AI** (`https://grafana.holy-grail.ch/d/ai-stats`, LAN + VPN): tok/s per model, tokens per hour/day, model on the GPU and switches, busy/queue, VRAM, GPU load, wall power, Wh per 1,000 tokens. Counts only, no chat text, no user names.
