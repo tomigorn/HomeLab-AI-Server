@@ -1,0 +1,70 @@
+# =========================================================
+# Services ================================================
+# =========================================================
+services:
+# #########################################################
+# LLAMA-SERVER ############################################
+# #########################################################
+  llama-server:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.1@sha256:e401af28fa80f68225d6190cec7e7d4c2743bb14cbfa0ec201a36abf12a4a620
+    container_name: llama-server
+    restart: unless-stopped
+    # Router mode: no model on the command line; per-model flags live in models.ini
+    command:
+      - --models-preset
+      - /config/models.ini
+      - --models-max
+      - "${MODELS_MAX}"
+      - --no-webui
+      - --api-key-file
+      - /run/secrets/api-keys
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+    volumes:
+      - /srv/models:/models:ro
+      - ./secrets/api-keys:/run/secrets/api-keys:ro # leak-check: ok
+      - ./models.ini:/config/models.ini:ro
+    ports:
+      - ${API_PORT}:8080
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 300s
+      retries: 3
+    networks:
+      ai:
+        ipv4_address: 172.30.10.10
+
+# =========================================================
+# Networks ================================================
+# =========================================================
+networks:
+  ai:
+    name: ai
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+
+# =========================================================
+# Volumes =================================================
+# =========================================================
