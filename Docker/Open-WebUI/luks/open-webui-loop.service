@@ -1,0 +1,17 @@
+[Unit]
+Description=Loop device for the encrypted Open WebUI volume
+DefaultDependencies=no
+RequiresMountsFor=/srv/open-webui.luks
+Wants=modprobe@loop.service
+After=modprobe@loop.service
+Before=remote-cryptsetup.target umount.target
+Conflicts=umount.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# --nooverlap reuses the loop device if the file is already attached
+ExecStart=/usr/sbin/losetup --find --nooverlap /srv/open-webui.luks
+
+[Install]
+WantedBy=remote-cryptsetup.target

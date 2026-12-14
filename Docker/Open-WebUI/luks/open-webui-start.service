@@ -1,0 +1,13 @@
+[Unit]
+Description=Start Open WebUI once its encrypted volume is mounted
+Requires=docker.service
+After=docker.service
+RequiresMountsFor=/srv/webui
+ConditionPathIsDirectory=/srv/webui/data
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker start open-webui
+
+[Install]
+WantedBy=srv-webui.mount
