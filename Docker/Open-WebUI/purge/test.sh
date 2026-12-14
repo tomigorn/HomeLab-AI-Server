@@ -22,3 +22,9 @@ until [ "$(hits "delmark-7f3a9c")" -eq 0 ]; do
 done
 echo "marker gone from the whole data volume after $(( $(date +%s) - start )) s"
 run "'$d'" < "$here/test_check.py"
+
+echo "== free blocks of the encrypted volume (discard → fstrim after each cleaner run)"
+ssh ai-server-direct 'sudo systemctl start ai-purge-deleted.service'
+ssh ai-server-direct 'sudo python3 - purgemark-7f3a9c delmark-7f3a9c' < "$here/raw_scan.py" | while read -r m _ out _ jn _ bak; do
+    echo "raw volume blocks holding $m: $out in files or free space, $jn in the ext4 journal (file names, overwritten in turn), $bak in *.bak* copies"; [ "$out" -eq 0 ] || exit 1
+done

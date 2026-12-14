@@ -8,5 +8,7 @@ Type=oneshot
 ExecCondition=/bin/sh -c 'docker inspect -f "{{.State.Health.Status}}" open-webui 2>/dev/null | grep -qx healthy'
 ExecStart=/usr/bin/docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - --deleted
 StandardInput=file:/home/ai/HomeLab-AI-Server/Docker/Open-WebUI/purge/purge.py
+# Freed blocks become holes in the LUKS file (luks/discard.sh), so deleted data is gone from free space too
+ExecStartPost=-/usr/sbin/fstrim /srv/webui
 TimeoutStartSec=10min
 LogLevelMax=notice
