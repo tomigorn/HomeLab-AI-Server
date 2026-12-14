@@ -1,0 +1,61 @@
+# =========================================================
+# Services ================================================
+# =========================================================
+services:
+# #########################################################
+# TLS-PROXY ###############################################
+# #########################################################
+  tls-proxy:
+    # TLS + client certificates in front of every port fastpi uses (README "Backend TLS"); nginx's own unprivileged image (uid 101)
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    container_name: tls-proxy
+    restart: unless-stopped
+    environment:
+      NGINX_ENTRYPOINT_QUIET_LOGS: "1"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      # Server cert from the CA on fastpi (scripts/tls/ai-tls-ca.sh); key owned by 101, mode 400
+      - ./secrets/server.crt:/tls/server.crt:ro
+      - ./secrets/server.key:/tls/server.key:ro # leak-check: ok
+      - ./secrets/ca.crt:/tls/ca.crt:ro
+    ports:
+      - ${WEBUI_TLS_PORT}:3443
+      - ${LLAMA_TLS_PORT}:8443
+      - ${GPU_TLS_PORT}:9443
+      - ${WEBVPN_TLS_PORT}:9444
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    networks:
+      ai:
+        ipv4_address: 172.30.10.30
+
+# =========================================================
+# Networks ================================================
+# =========================================================
+networks:
+  ai:
+    external: true
+
+# =========================================================
+# Volumes =================================================
+# =========================================================
+# (none)
