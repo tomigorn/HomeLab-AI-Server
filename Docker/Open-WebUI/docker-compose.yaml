@@ -53,7 +53,7 @@ services:
       ENABLE_USER_STATUS: "false"
       GLOBAL_LOG_LEVEL: INFO
       AUDIT_LOG_LEVEL: NONE
-      WEBUI_BANNERS: '[{"id":"uncensored-7d-pin","type":"warning","title":"UNCENSORED MODEL","content":"**⚠️ Chats with the UNCENSORED Qwen4 35B model are deleted permanently 7 days after their last message.** Pin 📌 a chat to keep it; unpin it to let it be deleted. Deleting is final.","dismissible":false,"timestamp":1797250897}]'
+      WEBUI_BANNERS: '[{"id":"uncensored-7d-pin","type":"warning","title":"UNCENSORED MODEL","content":"**⚠️ Chats with the UNCENSORED Qwen4 35B model are deleted permanently 7 days after their last message.** Press 📌 Keep under an answer to keep a chat; 🗑️ Release lets it be deleted again. Deleting is final.","dismissible":false,"timestamp":1797250897}]'
       ENABLE_CODE_EXECUTION: "false"
       ENABLE_CODE_INTERPRETER: "false"
       ENABLE_MEMORIES: "false"
