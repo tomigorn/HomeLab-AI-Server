@@ -2,7 +2,7 @@
 # Services ================================================
 # =========================================================
 # Web search for the uncensored model: every request (search, page, DNS) leaves only through gluetun's tunnel; no tunnel, no web (fail closed).
-# Only Open WebUI (172.30.10.11) reaches web-fetch :8088; SearXNG listens on 127.0.0.1 inside the netns (gluetun/post-rules.txt).
+# Only Open WebUI (172.30.10.11) reaches web-fetch :8088; SearXNG and YaCy listen on 127.0.0.1 inside the netns (gluetun/post-rules.txt).
 services:
 # #########################################################
 # GLUETUN #################################################
@@ -117,11 +117,13 @@ services:
         condition: service_started
     env_file:
       - ./secrets/web-fetch.env
+      - ./secrets/yacy.env   # YaCy admin password: index size and crawler state for /status, crawl starts (yacy-crawl)
     environment:
       VPN_INTERFACE: tun0
       MAX_PAGE_CHARS: "6000"
     volumes:
       - ./resolv.conf:/etc/resolv.conf:ro
+      - ./yacy/seeds.txt:/seeds.txt:ro
     read_only: true
     cap_drop:
       - ALL
@@ -138,6 +140,47 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+# #########################################################
+# YACY ####################################################
+# #########################################################
+  # Own search index, private Robinson peer (no P2P); crawls only through the tunnel. Data on the encrypted WD, no restart policy:
+  # web-vpn-yacy-start.service starts it once /srv/bulk is mounted; while the WD is locked /srv/bulk/yacy is missing and the bind fails (never the plain disk).
+  yacy:
+    image: yacy/yacy_search_server:latest@sha256:0c54225442367074a239a4188c955975552154844563a75d0cde011d1e59ea56   # 1.942 (2026-12-11)
+    container_name: web-vpn-yacy
+    restart: "no"
+    mem_limit: 12g
+    cpus: 4
+    user: "100:101"
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_started
+    volumes:
+      - type: bind
+        source: /srv/bulk/yacy
+        target: /opt/yacy_search_server/DATA
+        bind:
+          create_host_path: false
+      - ./yacy/yacy.network.private.unit:/opt/yacy_search_server/defaults/yacy.network.private.unit:ro
+      - ./resolv.conf:/etc/resolv.conf:ro
+    tmpfs:
+      - /opt/yacy_search_server/DATA/LOG:uid=100,gid=101,mode=0700   # logs and YaCy's query log (queries.log) stay in RAM
+      - /tmp:uid=100,gid=101
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q 'eth0:' /proc/net/dev && wget -q -O /dev/null http://127.0.0.1:8090/api/version.xml"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+    logging:
+      driver: none   # YaCy logs every search query; its own log stays in RAM (DATA/LOG tmpfs)
 
 # =========================================================
 # Secrets ================================================= leak-check: ok

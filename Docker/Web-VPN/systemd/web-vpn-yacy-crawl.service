@@ -1,0 +1,8 @@
+[Unit]
+Description=Web-VPN: start or refresh the YaCy crawls from yacy/seeds.txt (refuses while the tunnel has no working exit)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker exec web-vpn-fetch /web-fetch yacy-crawl /seeds.txt

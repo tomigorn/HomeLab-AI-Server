@@ -1,11 +1,12 @@
 # Metasearch only for web-fetch inside gluetun's netns; listens on 127.0.0.1 (GRANIAN_HOST), secret from SEARXNG_SECRET.
-# Engines: only privacy-respecting ones (no Google, Bing, Yandex, …): DuckDuckGo, Brave, Qwant (FR). Startpage and Mojeek are `inactive` upstream in this version (captcha / blocked); Wikipedia needs a contact URL in every request (identifies us), so not listed.
+# Engines: our own YaCy index (local only, never the YaCy P2P network) plus only privacy-respecting ones (no Google, Bing, Yandex, …): DuckDuckGo, Brave, Qwant (FR). Startpage and Mojeek are `inactive` upstream in this version (captcha / blocked); Wikipedia needs a contact URL in every request (identifies us), so not listed.
 use_default_settings:
   engines:
     keep_only:
       - duckduckgo
       - brave
       - qwant
+      - yacy
 
 general:
   instance_name: "ai-search"
@@ -33,3 +34,11 @@ engines:
     disabled: false
   - name: qwant
     disabled: false
+  # Own index in the same netns; weight 0.8: its top hit ranks below the big engines' top hits, above their second ones
+  - name: yacy
+    disabled: false
+    base_url: http://127.0.0.1:8090
+    search_mode: local
+    enable_http: true
+    timeout: 3.0
+    weight: 0.8

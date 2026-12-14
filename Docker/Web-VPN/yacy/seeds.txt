@@ -1,0 +1,20 @@
+# Start URLs for our private YaCy index. One per line: URL [depth 0-5, default 2] [max pages per host, default 2000]
+# The crawl stays under each URL's path, obeys robots.txt, skips URLs with "?" and reloads pages older than 30 days.
+# Add a line, then (ai-server): sudo systemctl start web-vpn-yacy-crawl.service
+
+# Swiss law, tax, government
+https://www.fedlex.admin.ch/de/ 2 3000
+https://www.estv.admin.ch/estv/de/home.html 3 2000
+https://www.ch.ch/de/ 3 2000
+https://www.admin.ch/gov/de/start.html 2 1000
+
+# Homelab and AI docs
+https://docs.docker.com/ 3 3000
+https://github.com/ggml-org/llama.cpp/tree/master/docs 2 300
+https://docs.openwebui.com/ 3 1500
+https://wiki.archlinux.org/title/Systemd 1 200
+https://wiki.archlinux.org/title/Iptables 1 200
+https://wiki.archlinux.org/title/Dm-crypt 1 300
+https://wiki.archlinux.org/title/WireGuard 1 200
+https://pve.proxmox.com/pve-docs/ 2 1500
+https://documentation.ubuntu.com/server/ 3 2000

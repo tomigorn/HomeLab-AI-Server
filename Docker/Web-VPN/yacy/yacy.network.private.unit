@@ -1,0 +1,16 @@
+# Network definition for our private index: no DHT, no seed-list bootstrap, no update servers (YaCy reads them only from this file)
+network.unit.name = private
+network.unit.description = Private index (Robinson)
+network.unit.domain = global
+network.unit.dht = false
+network.unit.dhtredundancy.junior = 1
+network.unit.dhtredundancy.senior = 1
+network.unit.dht.partitionExponent = 0
+network.unit.remotesearch.maxtime = 0
+network.unit.remotesearch.maxcount = 0
+network.unit.inspection.searchverify = false
+network.unit.remotecrawl.speed = 300
+network.unit.protocol.control = uncontrolled
+network.unit.access.whitelist = 10\..*,127\..*,172\.(1[6-9]|2[0-9]|3[0-1])\..*,169\.254\..*,192\.168\..*,localhost
+network.unit.access.blacklist =
+greedylearning.enabled = false

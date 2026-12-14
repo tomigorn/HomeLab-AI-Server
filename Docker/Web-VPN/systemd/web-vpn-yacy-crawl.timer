@@ -1,0 +1,10 @@
+[Unit]
+Description=Web-VPN: YaCy recrawl every month (pages older than 30 days are reloaded)
+
+[Timer]
+OnCalendar=monthly
+RandomizedDelaySec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

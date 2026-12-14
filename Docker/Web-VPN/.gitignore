@@ -26,3 +26,6 @@ auth.json
 # Project data/config dirs that may hold secrets — uncomment as needed
 # data/
 # config/
+
+# Build output
+web-fetch/target/
