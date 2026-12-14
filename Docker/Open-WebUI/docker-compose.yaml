@@ -18,6 +18,13 @@ services:
       ENABLE_SIGNUP: "false"
       ENABLE_LOGIN_FORM: "false"
       ENABLE_PASSWORD_AUTH: "false"
+      # Sign-in lasts 12 h (default 4 weeks); seed only, the live value is auth.jwt_expiry in the DB, set by session_ttl.py
+      JWT_EXPIRES_IN: 12h
+      # Cookies only over HTTPS, not sent on cross-site requests; the token cookie stays readable by the page (Open WebUI's frontend reads it), so it has no HttpOnly
+      WEBUI_SESSION_COOKIE_SECURE: "true"
+      WEBUI_SESSION_COOKIE_SAME_SITE: lax
+      WEBUI_AUTH_COOKIE_SECURE: "true"
+      WEBUI_AUTH_COOKIE_SAME_SITE: lax
       ENABLE_OAUTH_SIGNUP: "true"
       OAUTH_MERGE_ACCOUNTS_BY_EMAIL: "false"
       OAUTH_PROVIDER_NAME: ${OAUTH_PROVIDER_NAME}
