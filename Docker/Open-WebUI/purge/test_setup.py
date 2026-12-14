@@ -1,4 +1,4 @@
-# Test data for purge.py, run inside the open-webui container: a throwaway user with an uncensored chat aged 8 days (file, tag, feedback), a fresh uncensored chat and an old main-model chat, which must both survive.
+# Test data for purge.py, run inside the open-webui container: a throwaway user with uncensored chats aged 8 days (one with file, tag, feedback; one archived; one pinned; one pinned then unpinned), a fresh uncensored chat and an old main-model chat. The pinned, fresh and main ones must survive.
 import asyncio
 import json
 import sqlite3
@@ -15,6 +15,7 @@ from open_webui.utils.auth import create_token, get_password_hash
 API = "http://127.0.0.1:8080/api/v1"
 EMAIL = "purge-test@example.invalid"
 MARK = "PURGEMARK" + "-7f3a9c"
+KEEP = "KEEPMARK" + "-7f3a9c"
 UNCENSORED = "qwen4-35b-a3b-uncensored"
 
 
@@ -55,14 +56,21 @@ async def main():
                                                    "meta": {"chat_id": old["id"], "message_id": u}, "snapshot": {"chat": {"note": MARK + " snapshot"}}})
     fresh = call(token, "POST", "/chats/new", chat_form(UNCENSORED, "fresh uncensored")[0])
     main_chat = call(token, "POST", "/chats/new", chat_form("qwen4-35b-a3b", "old main")[0])
+    archived = call(token, "POST", "/chats/new", chat_form(UNCENSORED, MARK + " old archived")[0])
+    call(token, "POST", f"/chats/{archived['id']}/archive")
+    pinned = call(token, "POST", "/chats/new", chat_form(UNCENSORED, KEEP + " old pinned")[0])
+    call(token, "POST", f"/chats/{pinned['id']}/pin")
+    unpinned = call(token, "POST", "/chats/new", chat_form(UNCENSORED, MARK + " old unpinned")[0])
+    call(token, "POST", f"/chats/{unpinned['id']}/pin")
+    call(token, "POST", f"/chats/{unpinned['id']}/pin")
 
     aged = int(time.time()) - 8 * 86400
     db = sqlite3.connect("/app/backend/data/webui.db", timeout=60)
-    for cid in (old["id"], main_chat["id"]):
+    for cid in (old["id"], main_chat["id"], archived["id"], pinned["id"], unpinned["id"]):
         db.execute("update chat set created_at = ?, updated_at = ? where id = ?", (aged, aged, cid))
         db.execute("update chat_message set created_at = ?, updated_at = ? where chat_id = ?", (aged, aged, cid))
     db.commit()
-    print(json.dumps({"user": user.id, "old": old["id"], "fresh": fresh["id"], "main": main_chat["id"], "file": f["id"], "path": f.get("path"), "mark": MARK}))
+    print(json.dumps({"user": user.id, "old": old["id"], "fresh": fresh["id"], "main": main_chat["id"], "archived": archived["id"], "pinned": pinned["id"], "unpinned": unpinned["id"], "file": f["id"], "path": f.get("path"), "mark": MARK}))
 
 
 asyncio.run(main())

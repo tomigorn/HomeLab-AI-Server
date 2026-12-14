@@ -1,0 +1,12 @@
+[Unit]
+Description=Remove what Open WebUI leaves after a delete and rewrite its database files (purge.py --deleted)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecCondition=/bin/sh -c 'docker inspect -f "{{.State.Health.Status}}" open-webui 2>/dev/null | grep -qx healthy'
+ExecStart=/usr/bin/docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - --deleted
+StandardInput=file:/home/ai/HomeLab-AI-Server/Docker/Open-WebUI/purge/purge.py
+TimeoutStartSec=10min
+LogLevelMax=notice

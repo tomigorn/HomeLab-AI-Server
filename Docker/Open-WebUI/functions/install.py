@@ -2,6 +2,7 @@
 # Usage: python install.py <id> <file>
 import asyncio
 import json
+import re
 import sys
 import urllib.request
 from datetime import timedelta
@@ -34,7 +35,8 @@ async def main(fid, path):
     auth, _, _ = await Auths.get_auth_user_session(admin.id, None)
     token = create_token({"id": admin.id, "typ": "session", "session_stamp": auth.session_stamp}, timedelta(minutes=5))  # leak-check: ok
     content = open(path).read()
-    form = {"id": fid, "name": "Answer stats", "content": content, "meta": {"description": "tok/s line above each answer"}}
+    meta = dict(re.findall(r"^(title|description): (.+)$", content.split('"""')[1], re.M))
+    form = {"id": fid, "name": meta["title"], "content": content, "meta": {"description": meta["description"]}}
     if call(token, "GET", f"/id/{fid}") is None:
         call(token, "POST", "/create", form)
         print("created", fid)

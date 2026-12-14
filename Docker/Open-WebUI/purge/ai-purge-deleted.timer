@@ -1,0 +1,9 @@
+[Unit]
+Description=Every minute: clean up after deleted Open WebUI chats, messages, files and users
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
