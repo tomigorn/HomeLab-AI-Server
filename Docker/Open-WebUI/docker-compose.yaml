@@ -97,6 +97,7 @@ services:
     # OIDC back-channel (discovery, token, userinfo) straight to Traefik on fastpi, never via Cloudflare; Traefik serves the valid certificate on the LAN
     extra_hosts:
       - sso.holy-grail.ch:192.168.1.2
+      - auth.holy-grail.ch:192.168.1.2
     logging:
       driver: json-file
       options:
