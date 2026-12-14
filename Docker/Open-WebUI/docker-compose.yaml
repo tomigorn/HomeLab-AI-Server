@@ -37,6 +37,22 @@ services:
       USER_PERMISSIONS_CHAT_SHARE: "false"
       ENABLE_ADMIN_CHAT_ACCESS: "false"
       ENABLE_ADMIN_EXPORT: "false"
+      ENABLE_CODE_EXECUTION: "false"
+      ENABLE_CODE_INTERPRETER: "false"
+      ENABLE_MEMORIES: "false"
+      ENABLE_MEMORY_SYSTEM_CONTEXT: "false"
+      ENABLE_IMAGE_PROMPT_GENERATION: "false"
+      ENABLE_CALENDAR: "false"
+      ENABLE_CALENDAR_SUBSCRIPTIONS: "false"
+      ENABLE_CALENDAR_PUBLISHING: "false"
+      ENABLE_CALENDAR_CALDAV: "false"
+      ENABLE_AUTOMATIONS: "false"
+      ENABLE_AUTOMATION_WEBHOOKS: "false"
+      ENABLE_TAGS_GENERATION: "false"
+      ENABLE_FOLLOW_UP_GENERATION: "false"
+      ENABLE_SEARCH_QUERY_GENERATION: "false"
+      ENABLE_RETRIEVAL_QUERY_GENERATION: "false"
+      DEFAULT_MODEL_METADATA: '{"builtinTools":{"knowledge":false,"chats":false,"users":false,"notes":false,"skills":false,"tools":false,"models":false,"todos":false,"user_input":false,"automations":false,"calendar":false,"tasks":false,"notifications":false,"memory":false,"code_interpreter":false,"image_generation":false}}'
     volumes:
       - open-webui-data:/app/backend/data
     ports:
