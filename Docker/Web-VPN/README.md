@@ -22,7 +22,7 @@ Checked from the VPN exit with 5–6 real queries each. No engine with an accoun
 | Yahoo | Bing's | answers, relevant | ✅ |
 | Mwmbl | own (open) | answers, mostly relevant, some noise | ✅ |
 | YaCy | ours (13 seeds) | answers, matches single words → weight 0.3 | ✅ |
-| Mojeek | own (UK) | answered 2 queries, then `403` | ✅ (recovers on its own) |
+| Mojeek | own (UK) | answered 2 queries, then `403` | ⚠️ kept, mostly suspended (403 from the VPN exit) |
 | DuckDuckGo | Bing's + own | `403` on its search form | ✅ (in case it lifts) |
 | Qwant | Bing's + own | `403` bot wall | ✅ (in case it lifts) |
 | Startpage | Google's | bot wall (Anubis) → parse error on 5 of 5 | ❌ |
@@ -103,7 +103,7 @@ Needs its own WireGuard config from the VPN provider: **never mouse's key**. One
 | Check | Result |
 |---|---|
 | Broken links | root cause: Brave web's cloaked `/go/v1/…` URLs (SearXNG made them `http:///go/v1/…`); Brave removed, web-fetch drops host-less links (test) |
-| Engines (SearXNG, 6 queries: stocks, Bern weather, Swiss VAT, llama.cpp, Gotthard news, MDMA harm reduction) | every query: Yahoo + Mwmbl + YaCy; e.g. VAT → `estv.admin.ch/en/vat-rates-switzerland`, harm reduction → `thresholdsafe.com`, `knowyouroptions.me` (safe search off) |
+| Engines (SearXNG, 6 queries: stocks, Bern weather, Swiss VAT, llama.cpp, Gotthard news, MDMA harm reduction) | each query 2–3 of Yahoo, Mwmbl, YaCy (verifier 2026-12-14: Mwmbl or Yahoo missing on some, ranking Mwmbl-heavy, some pages only a 154-character snippet); e.g. VAT → `estv.admin.ch/en/vat-rates-switzerland`, harm reduction → `thresholdsafe.com`, `knowyouroptions.me` (safe search off) |
 | Search from Open WebUI (general) | stocks → `investorplace.com`, `optionspilot.app`, `finance.yahoo.com` (6002 chars each); VAT → `estv.admin.ch` 2525, `klearconseils.ch` 3884, `vatcalc.com` 154; Gotthard → `gotthardtunnel.ch` 3746 |
 | Search from Open WebUI (YaCy only, before the engine change) | `Mehrwertsteuer Schweiz` → 3 `https://www.ch.ch/…` pages, 4063–6002 chars; `docker compose healthcheck` → 3 `https://docs.docker.com/…`, 1884–3791 chars; `WireGuard configuration` → `wiki.archlinux.org`, `docs.openwebui.com`, 6002 chars each; 1.5 s |
 | Leak capture `eno2` (searches, crawl, kill-switch test, 15 min) | outside the LAN only the VPN server's WireGuard endpoint (+ host NTP to Canonical); DNS only the host's own the home DDNS name lookup (exit watch), no search or crawl name; no IPv6 |
