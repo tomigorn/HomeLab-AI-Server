@@ -1,0 +1,13 @@
+[Unit]
+Description=Web-VPN: stop SearXNG, web-fetch and YaCy while the exit is not the VPN provider's (or is the home IP, or unknown); start them again once it is
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/web-fetch exit-watch
+StateDirectory=web-vpn-exit-watch
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

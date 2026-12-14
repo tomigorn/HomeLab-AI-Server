@@ -9,9 +9,10 @@ use serde::de::DeserializeOwned;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::{Command, ExitCode};
-use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use web_fetch::api::{self, LoadItem, LoadMeta, LoadRequest, SearchItem, SearchRequest};
+use web_fetch::exit::{self, ExitRefusal, PublicIp, WatchAction};
 use web_fetch::fetch::Fetcher;
 use web_fetch::watch::{self, Action, Container, History};
 use web_fetch::yacy;
@@ -34,6 +35,57 @@ struct State {
     yacy: Yacy,
     fetcher: Fetcher,
     local: reqwest::Client,
+    exit: ExitGuard,
+}
+
+const EXIT_CHECK_SECS: u64 = 60;
+const EXIT_REFUSED: &str = r#"{"error":"VPN exit check failed"}"#;
+
+/// Home address to compare the exit with: `HOME_IP`, else `HOME_IP_HOST` resolved (inside the netns: through the tunnel's DNS); the last known value is kept when a lookup fails.
+async fn home_ip(last: Option<String>) -> Option<String> {
+    let fixed = env("HOME_IP", "");
+    if !fixed.trim().is_empty() {
+        return Some(fixed.trim().to_string());
+    }
+    let host = env("HOME_IP_HOST", "");
+    let found = tokio::net::lookup_host((host.as_str(), 0)).await.ok().and_then(|mut a| a.next()).map(|a| a.ip().to_string());
+    found.or(last)
+}
+
+async fn public_ip(client: &reqwest::Client, gluetun: &str) -> PublicIp {
+    match client.get(format!("{gluetun}/v1/publicip/ip")).send().await {
+        Ok(r) if r.status().is_success() => exit::parse_public_ip(&r.bytes().await.unwrap_or_default()),
+        _ => PublicIp::default(),
+    }
+}
+
+async fn exit_verdict(client: &reqwest::Client, gluetun: &str, last_home: Option<String>) -> (Result<(), ExitRefusal>, PublicIp, Option<String>) {
+    let ip = public_ip(client, gluetun).await;
+    let home = home_ip(last_home).await;
+    (exit::verdict(&ip, home.as_deref(), &exit::allowed_orgs(&env("VPN_EXIT_ORGS", exit::DEFAULT_ORGS))), ip, home)
+}
+
+/// Exit check for /search and /load: a pass is trusted for `EXIT_CHECK_SECS`, a refusal is checked again on the next request.
+#[derive(Default)]
+struct ExitGuard {
+    state: Mutex<(Option<Instant>, Option<String>)>,
+}
+
+impl ExitGuard {
+    async fn ok(&self, st: &State) -> bool {
+        let (passed, home) = self.state.lock().map(|g| g.clone()).unwrap_or_default();
+        if passed.is_some_and(|t| t.elapsed() < Duration::from_secs(EXIT_CHECK_SECS)) {
+            return true;
+        }
+        let (v, _, home) = exit_verdict(&st.local, &st.gluetun, home).await;
+        if let Err(e) = &v {
+            eprintln!("exit check failed: {e:?}");
+        }
+        if let Ok(mut g) = self.state.lock() {
+            *g = (v.is_ok().then(Instant::now), home);
+        }
+        v.is_ok()
+    }
 }
 
 struct Yacy {
@@ -107,6 +159,9 @@ async fn read_json<T: DeserializeOwned>(req: Request<Incoming>) -> Option<T> {
 }
 
 async fn search(st: &State, req: SearchRequest) -> Reply {
+    if !st.exit.ok(st).await {
+        return reply(StatusCode::SERVICE_UNAVAILABLE, EXIT_REFUSED);
+    }
     let count = api::result_count(req.count);
     let Ok(mut url) = reqwest::Url::parse(&format!("{}/search", st.searxng)) else {
         return reply(StatusCode::INTERNAL_SERVER_ERROR, "{}");
@@ -134,6 +189,9 @@ async fn search(st: &State, req: SearchRequest) -> Reply {
 }
 
 async fn load(st: &State, req: LoadRequest) -> Reply {
+    if !st.exit.ok(st).await {
+        return reply(StatusCode::SERVICE_UNAVAILABLE, EXIT_REFUSED);
+    }
     let urls: Vec<String> = req.urls.into_iter().take(api::MAX_URLS).collect();
     let pages = join_all(urls.iter().map(|u| st.fetcher.page(u))).await;
     let items: Vec<LoadItem> = urls
@@ -151,13 +209,15 @@ async fn load(st: &State, req: LoadRequest) -> Reply {
 async fn status(st: &State) -> Reply {
     let dev = std::fs::read_to_string("/proc/net/dev").unwrap_or_default();
     let tunnel = dev.contains(&format!("{}:", st.vpn_interface));
-    let exit_ip = match st.local.get(format!("{}/v1/publicip/ip", st.gluetun)).send().await {
-        Ok(r) if r.status().is_success() => r.bytes().await.ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["public_ip"].as_str().map(String::from)),
-        _ => None,
+    let last_home = st.exit.state.lock().ok().and_then(|g| g.1.clone());
+    let (verdict, ip, _) = exit_verdict(&st.local, &st.gluetun, last_home).await;
+    let exit_check = match verdict {
+        Ok(()) => "ok".to_string(),
+        Err(e) => format!("{e:?}"),
     };
     let searxng = matches!(st.local.get(format!("{}/healthz", st.searxng)).send().await, Ok(r) if r.status().is_success());
     let yacy = st.yacy.status(&st.local).await;
-    json(&serde_json::json!({ "tunnel": tunnel, "exit_ip": exit_ip.unwrap_or_default(), "searxng": searxng, "yacy": yacy }))
+    json(&serde_json::json!({ "tunnel": tunnel, "exit_ip": ip.ip.unwrap_or_default(), "exit_check": exit_check, "searxng": searxng, "yacy": yacy }))
 }
 
 async fn handle(st: Arc<State>, status_port: bool, req: Request<Incoming>) -> Result<Reply, hyper::Error> {
@@ -216,6 +276,7 @@ async fn serve() -> ExitCode {
             env_num("MAX_PAGE_CHARS", 6000) as usize,
         ),
         local,
+        exit: ExitGuard::default(),
     });
     let (api_addr, status_addr) = (env("API_ADDR", "0.0.0.0:8088"), env("STATUS_ADDR", "0.0.0.0:8089"));
     eprintln!("web-fetch: api {api_addr}, status {status_addr}");
@@ -290,6 +351,57 @@ fn netns_watch() -> ExitCode {
     if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct ExitWatchState {
+    stopped: Vec<String>,
+    home: Option<String>,
+}
+
+fn running(name: &str) -> bool {
+    inspect(name).running
+}
+
+/// Host side (systemd timer): the exit must be the VPN provider's and not the home address, else SearXNG, web-fetch and YaCy are stopped; they start again only once the check passes.
+#[tokio::main]
+async fn exit_watch() -> ExitCode {
+    let state_file = env("STATE_FILE", "/var/lib/web-vpn-exit-watch/state.json");
+    let mut state: ExitWatchState = std::fs::read(&state_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let gluetun = env("GLUETUN", "web-vpn-gluetun");
+    let body = Command::new("docker")
+        .args(["exec", &gluetun, "wget", "-qO-", "-T", "5", "http://127.0.0.1:8000/v1/publicip/ip"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| o.stdout)
+        .unwrap_or_default();
+    let ip = exit::parse_public_ip(&body);
+    let home = home_ip(state.home.clone()).await;
+    let verdict = exit::verdict(&ip, home.as_deref(), &exit::allowed_orgs(&env("VPN_EXIT_ORGS", exit::DEFAULT_ORGS)));
+    state.home = home;
+    let deps: Vec<(String, bool)> = env("DEPENDENTS", "web-vpn-searxng,web-vpn-fetch,web-vpn-yacy").split(',').map(|n| (n.to_string(), running(n))).collect();
+    let reason = verdict.as_ref().err().map(|e| format!("{e:?}")).unwrap_or_default();
+    let mut ok = verdict.is_ok();
+    match exit::watch_plan(verdict.is_ok(), &deps, &state.stopped) {
+        Some(WatchAction::Stop(names)) => {
+            let done = Command::new("docker").arg("stop").args(&names).status().is_ok_and(|s| s.success());
+            println!("VPN exit check failed ({reason}): stopped {} ({})", names.join(", "), if done { "ok" } else { "failed" });
+            state.stopped.extend(names);
+            state.stopped.sort();
+            state.stopped.dedup();
+        }
+        Some(WatchAction::Start(names)) => {
+            let done = Command::new("docker").arg("start").args(&names).status().is_ok_and(|s| s.success());
+            println!("VPN exit check passes again: started {} ({})", names.join(", "), if done { "ok" } else { "failed" });
+            state.stopped.retain(|n| !names.contains(n));
+            ok &= done;
+        }
+        None if !ok => println!("VPN exit check failed ({reason}): nothing running"),
+        None => state.stopped.clear(),
+    }
+    let _ = std::fs::write(&state_file, serde_json::to_vec(&state).unwrap_or_default());
+    if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
 /// Starts (or refreshes) one YaCy crawl per line of the seed file; only while the tunnel has a working exit, so a paused tunnel never queues crawls.
 #[tokio::main]
 async fn yacy_crawl(path: Option<String>) -> ExitCode {
@@ -308,12 +420,12 @@ async fn yacy_crawl(path: Option<String>) -> ExitCode {
     }
     let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(30)).build().expect("http client");
     let dev = std::fs::read_to_string("/proc/net/dev").unwrap_or_default();
-    let exit_ip = match client.get(format!("{}/v1/publicip/ip", env("GLUETUN_URL", "http://127.0.0.1:8000"))).send().await {
-        Ok(r) if r.status().is_success() => r.bytes().await.ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["public_ip"].as_str().map(String::from)).unwrap_or_default(),
-        _ => String::new(),
-    };
-    if !dev.contains(&format!("{}:", env("VPN_INTERFACE", "tun0"))) || exit_ip.is_empty() {
+    if !dev.contains(&format!("{}:", env("VPN_INTERFACE", "tun0"))) {
         eprintln!("tunnel has no working exit (paused or down): no crawl started");
+        return ExitCode::FAILURE;
+    }
+    if let (Err(e), _, _) = exit_verdict(&client, &env("GLUETUN_URL", "http://127.0.0.1:8000"), None).await {
+        eprintln!("VPN exit check failed ({e:?}): no crawl started");
         return ExitCode::FAILURE;
     }
     let mut started = 0;
@@ -333,9 +445,10 @@ fn main() -> ExitCode {
         None | Some("serve") => serve(),
         Some("health") => health(),
         Some("netns-watch") => netns_watch(),
+        Some("exit-watch") => exit_watch(),
         Some("yacy-crawl") => yacy_crawl(std::env::args().nth(2)),
         Some(other) => {
-            eprintln!("unknown command {other}; use serve, health, netns-watch or yacy-crawl [seeds file]");
+            eprintln!("unknown command {other}; use serve, health, netns-watch, exit-watch or yacy-crawl [seeds file]");
             ExitCode::FAILURE
         }
     }
