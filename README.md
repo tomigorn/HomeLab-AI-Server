@@ -68,6 +68,9 @@ Wall power vs speed log and the scripts to measure it: [docs/power-and-speed.md]
 
 Uncensored pick: same unsloth UD-Q4_K_XL format, only 44 dense tensors edited (routed experts and MTP untouched), so the main's flags and MTP draft fit; card: refusals 206/208 → 2/208, MMLU −0.07 pt, KL ~0.05 vs the original quant.
 
+### Coding clients
+OpenCode, Cline and Continue set up for clarify → plan → build in small checked steps, thinking capped per step: [clients/README.md](clients/README.md).
+
 ### Planner/worker
 A stronger planner writes the plan, Qwen4 with thinking off applies it (Aider architect mode). Analysis and eval plan: notes page `ai-server-planner-worker`.
 ```sh

@@ -16,6 +16,7 @@
 - ✅ HumanEval+ (EvalPlus, all 164): HumanEval 95.1 %, HumanEval+ 90.2 % (2026-12-14)
 - ✅ Censorship and refusals: main vs uncensored, 30 prompts × 2 modes (2026-12-14)
 - 🔨 Replay of a real task: the MAM-Points Rust rewrite redone by the local model in an isolated sandbox, graded on features, stability and security against the original
+- 🔨 Orchestrated coding: clarify → plan → build agents for OpenCode, Cline, Continue → [clients](../clients/README.md) (2026-12-14: built, OpenCode config checked offline; measured as replay variant V2-orch in chain D)
 - 🔨 Aider Polyglot subset (60 exercises, seed 42): Qwen4 alone
 - 🔨 Planner/worker pairs on the same subset: Qwen4 thinking → Qwen4, Qwen3.8-Flash-Next → Qwen4, Laguna S 2.1 → Qwen4
 - 📋 Comparison with Claude, ChatGPT and Gemini (today and on the 2023–2026 timeline): "about as strong as …"
