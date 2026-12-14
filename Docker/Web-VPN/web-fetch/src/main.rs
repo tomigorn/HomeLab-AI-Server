@@ -1,0 +1,247 @@
+use futures_util::future::join_all;
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::body::{Bytes, Incoming};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper::{Method, Request, Response, StatusCode};
+use hyper_util::rt::TokioIo;
+use serde::de::DeserializeOwned;
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::process::{Command, ExitCode};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use web_fetch::api::{self, LoadItem, LoadMeta, LoadRequest, SearchItem, SearchRequest};
+use web_fetch::fetch::Fetcher;
+use web_fetch::watch::{self, Action, Container, History};
+
+const MAX_REQUEST_BYTES: usize = 64 * 1024;
+
+fn env(key: &str, default: &str) -> String {
+    std::env::var(key).unwrap_or_else(|_| default.to_string())
+}
+
+fn env_num(key: &str, default: u64) -> u64 {
+    env(key, "").parse().unwrap_or(default)
+}
+
+struct State {
+    key: String,
+    searxng: String,
+    gluetun: String,
+    vpn_interface: String,
+    fetcher: Fetcher,
+    local: reqwest::Client,
+}
+
+type Reply = Response<Full<Bytes>>;
+
+fn reply(status: StatusCode, body: impl Into<Bytes>) -> Reply {
+    let mut r = Response::new(Full::new(body.into()));
+    *r.status_mut() = status;
+    r.headers_mut().insert("content-type", "application/json".parse().unwrap());
+    r
+}
+
+fn json<T: serde::Serialize>(value: &T) -> Reply {
+    reply(StatusCode::OK, serde_json::to_vec(value).unwrap_or_default())
+}
+
+async fn read_json<T: DeserializeOwned>(req: Request<Incoming>) -> Option<T> {
+    let body = Limited::new(req.into_body(), MAX_REQUEST_BYTES).collect().await.ok()?.to_bytes();
+    serde_json::from_slice(&body).ok()
+}
+
+async fn search(st: &State, req: SearchRequest) -> Reply {
+    let count = api::result_count(req.count);
+    let Ok(mut url) = reqwest::Url::parse(&format!("{}/search", st.searxng)) else {
+        return reply(StatusCode::INTERNAL_SERVER_ERROR, "{}");
+    };
+    url.query_pairs_mut().append_pair("q", &req.query).append_pair("format", "json");
+    let body = match st.local.get(url).send().await {
+        Ok(r) if r.status().is_success() => r.bytes().await.unwrap_or_default(),
+        _ => return reply(StatusCode::BAD_GATEWAY, r#"{"error":"search engine unreachable"}"#),
+    };
+    let Some(hits) = api::parse_searxng(&body, count) else {
+        return reply(StatusCode::BAD_GATEWAY, r#"{"error":"search engine answer unreadable"}"#);
+    };
+    let pages = join_all(hits.iter().map(|h| st.fetcher.page(&h.url))).await;
+    let loaded = pages.iter().filter(|p| p.is_some()).count();
+    let items: Vec<SearchItem> = hits
+        .into_iter()
+        .zip(pages)
+        .map(|(h, p)| {
+            let title = if h.title.is_empty() { p.as_ref().and_then(|p| p.title.clone()).unwrap_or_default() } else { h.title };
+            SearchItem { link: h.url, title, snippet: p.map(|p| p.text).unwrap_or(h.content) }
+        })
+        .collect();
+    eprintln!("search: {} results, {} pages loaded", items.len(), loaded);
+    json(&items)
+}
+
+async fn load(st: &State, req: LoadRequest) -> Reply {
+    let urls: Vec<String> = req.urls.into_iter().take(api::MAX_URLS).collect();
+    let pages = join_all(urls.iter().map(|u| st.fetcher.page(u))).await;
+    let items: Vec<LoadItem> = urls
+        .into_iter()
+        .zip(pages)
+        .filter_map(|(u, p)| {
+            let p = p?;
+            Some(LoadItem { page_content: p.text, metadata: LoadMeta { title: p.title.unwrap_or_else(|| u.clone()), source: u } })
+        })
+        .collect();
+    eprintln!("load: {} pages loaded", items.len());
+    json(&items)
+}
+
+async fn status(st: &State) -> Reply {
+    let dev = std::fs::read_to_string("/proc/net/dev").unwrap_or_default();
+    let tunnel = dev.contains(&format!("{}:", st.vpn_interface));
+    let exit_ip = match st.local.get(format!("{}/v1/publicip/ip", st.gluetun)).send().await {
+        Ok(r) if r.status().is_success() => r.bytes().await.ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["public_ip"].as_str().map(String::from)),
+        _ => None,
+    };
+    let searxng = matches!(st.local.get(format!("{}/healthz", st.searxng)).send().await, Ok(r) if r.status().is_success());
+    json(&serde_json::json!({ "tunnel": tunnel, "exit_ip": exit_ip.unwrap_or_default(), "searxng": searxng }))
+}
+
+async fn handle(st: Arc<State>, status_port: bool, req: Request<Incoming>) -> Result<Reply, hyper::Error> {
+    if status_port {
+        return Ok(match (req.method(), req.uri().path()) {
+            (&Method::GET, "/status") => status(&st).await,
+            _ => reply(StatusCode::NOT_FOUND, "{}"),
+        });
+    }
+    let auth = req.headers().get("authorization").and_then(|v| v.to_str().ok());
+    if !api::authorized(auth, &st.key) {
+        return Ok(reply(StatusCode::UNAUTHORIZED, "{}"));
+    }
+    Ok(match (req.method().clone(), req.uri().path()) {
+        (Method::POST, "/search") => match read_json(req).await {
+            Some(r) => search(&st, r).await,
+            None => reply(StatusCode::BAD_REQUEST, "{}"),
+        },
+        (Method::POST, "/load") => match read_json(req).await {
+            Some(r) => load(&st, r).await,
+            None => reply(StatusCode::BAD_REQUEST, "{}"),
+        },
+        _ => reply(StatusCode::NOT_FOUND, "{}"),
+    })
+}
+
+async fn listen(addr: String, st: Arc<State>, status_port: bool) {
+    let listener = tokio::net::TcpListener::bind(&addr).await.unwrap_or_else(|e| panic!("bind {addr}: {e}"));
+    loop {
+        let Ok((stream, _)) = listener.accept().await else { continue };
+        let st = st.clone();
+        tokio::spawn(async move {
+            let svc = service_fn(move |req| handle(st.clone(), status_port, req));
+            let _ = http1::Builder::new().serve_connection(TokioIo::new(stream), svc).await;
+        });
+    }
+}
+
+#[tokio::main]
+async fn serve() -> ExitCode {
+    let key = env("API_KEY", "").trim().to_string();
+    if key.len() < 32 {
+        eprintln!("API_KEY missing or shorter than 32 characters");
+        return ExitCode::FAILURE;
+    }
+    let local = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().expect("http client");
+    let st = Arc::new(State {
+        key,
+        searxng: env("SEARXNG_URL", "http://127.0.0.1:8080"),
+        gluetun: env("GLUETUN_URL", "http://127.0.0.1:8000"),
+        vpn_interface: env("VPN_INTERFACE", "tun0"),
+        fetcher: Fetcher::new(
+            Duration::from_secs(env_num("PAGE_TIMEOUT_SECS", 12)),
+            env_num("MAX_PAGE_BYTES", 2 * 1024 * 1024) as usize,
+            env_num("MAX_PAGE_CHARS", 6000) as usize,
+        ),
+        local,
+    });
+    let (api_addr, status_addr) = (env("API_ADDR", "0.0.0.0:8088"), env("STATUS_ADDR", "0.0.0.0:8089"));
+    eprintln!("web-fetch: api {api_addr}, status {status_addr}");
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal handler");
+    tokio::select! {
+        _ = listen(api_addr, st.clone(), false) => {}
+        _ = listen(status_addr, st, true) => {}
+        _ = tokio::signal::ctrl_c() => {}
+        _ = term.recv() => {}
+    }
+    ExitCode::SUCCESS
+}
+
+/// Container healthcheck: the status port answers and the netns still has gluetun's eth0 (an old netns after a gluetun restart has only lo).
+fn health() -> ExitCode {
+    let dev = std::fs::read_to_string("/proc/net/dev").unwrap_or_default();
+    let answer = (|| {
+        let mut s = TcpStream::connect_timeout(&"127.0.0.1:8089".parse().ok()?, Duration::from_secs(3)).ok()?;
+        s.set_read_timeout(Some(Duration::from_secs(12))).ok()?;
+        s.write_all(b"GET /status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").ok()?;
+        let mut buf = String::new();
+        s.read_to_string(&mut buf).ok()?;
+        Some(buf)
+    })()
+    .unwrap_or_default();
+    if dev.contains("eth0:") && answer.starts_with("HTTP/1.1 200") { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn inspect(name: &str) -> Container {
+    let format = "{{.State.Running}} {{.State.Pid}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}";
+    let out = Command::new("docker").args(["inspect", "-f", format, name]).output();
+    let text = out.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    let f: Vec<&str> = text.split_whitespace().collect();
+    let running = f.first() == Some(&"true");
+    let netns = f
+        .get(1)
+        .filter(|pid| running && **pid != "0")
+        .and_then(|pid| std::fs::read_link(format!("/proc/{pid}/ns/net")).ok())
+        .map(|p| p.to_string_lossy().into_owned());
+    Container { name: name.to_string(), running, healthy: f.get(2) == Some(&"healthy"), netns }
+}
+
+fn save(path: &str, history: &History) {
+    let _ = std::fs::write(path, serde_json::to_vec(history).unwrap_or_default());
+}
+
+/// Host side (systemd timer): containers left in gluetun's old netns after a gluetun restart get restarted into the new one.
+fn netns_watch() -> ExitCode {
+    let state_file = env("STATE_FILE", "/var/lib/web-vpn-netns-watch/state.json");
+    let gluetun = inspect(&env("GLUETUN", "web-vpn-gluetun"));
+    let deps: Vec<Container> = env("DEPENDENTS", "web-vpn-searxng,web-vpn-fetch").split(',').map(inspect).collect();
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let mut history: History = std::fs::read(&state_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    history.values_mut().for_each(|ts| ts.retain(|&t| t + watch::WINDOW_SECS > now));
+    let mut ok = true;
+    for action in watch::plan(&gluetun, &deps, &history, now) {
+        match action {
+            Action::Restart(name) => {
+                history.entry(name.clone()).or_default().push(now);
+                save(&state_file, &history);
+                let done = Command::new("docker").args(["restart", &name]).status().is_ok_and(|s| s.success());
+                println!("{name}: outside gluetun's netns, restarted ({})", if done { "ok" } else { "failed" });
+                ok &= done;
+            }
+            Action::GiveUp(name) => {
+                println!("{name}: still outside gluetun's netns after {} restarts, giving up (docker compose up -d --force-recreate)", watch::MAX_RESTARTS);
+                ok = false;
+            }
+        }
+    }
+    save(&state_file, &history);
+    if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn main() -> ExitCode {
+    match std::env::args().nth(1).as_deref() {
+        None | Some("serve") => serve(),
+        Some("health") => health(),
+        Some("netns-watch") => netns_watch(),
+        Some(other) => {
+            eprintln!("unknown command {other}; use serve, health or netns-watch");
+            ExitCode::FAILURE
+        }
+    }
+}

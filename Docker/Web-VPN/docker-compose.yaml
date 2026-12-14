@@ -1,0 +1,160 @@
+# =========================================================
+# Services ================================================
+# =========================================================
+# Web search for the uncensored model: every request (search, page, DNS) leaves only through gluetun's tunnel; no tunnel, no web (fail closed).
+# Only Open WebUI (172.30.10.11) reaches web-fetch :8088; SearXNG listens on 127.0.0.1 inside the netns (gluetun/post-rules.txt).
+services:
+# #########################################################
+# GLUETUN #################################################
+# #########################################################
+  gluetun:
+    image: qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
+    container_name: web-vpn-gluetun
+    restart: unless-stopped
+    mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN          # tunnel, routes, firewall
+      - NET_RAW            # iptables
+      - NET_BIND_SERVICE   # internal DNS on :53
+      - DAC_OVERRIDE       # reads the 600 key file, writes /gluetun
+      - CHOWN              # chowns /tmp/gluetun/ip
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      VPN_SERVICE_PROVIDER: protonvpn
+      VPN_TYPE: wireguard
+      WIREGUARD_PRIVATE_KEY_SECRETFILE: /run/secrets/wireguard_private_key   # path only, leak-check: ok
+      SERVER_COUNTRIES: Switzerland
+      SERVER_HOSTNAMES: ${VPN_SERVER_HOSTNAMES}
+      WIREGUARD_PERSISTENT_KEEPALIVE_INTERVAL: 25s
+      TZ: Europe/Zurich
+      HTTP_CONTROL_SERVER_ADDRESS: ":8000"
+    secrets:
+      - wireguard_private_key
+    ports:
+      # status only (no queries, no key); the API port 8088 is never published
+      - ${STATUS_PORT}:8089
+    volumes:
+      - gluetun-data:/gluetun
+      - ./gluetun/auth.toml:/gluetun/auth/config.toml:ro
+      - ./gluetun/post-rules.txt:/iptables/post-rules.txt:ro
+    healthcheck:
+      test: ["CMD", "/gluetun-entrypoint", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      ai:
+        ipv4_address: 172.30.10.20
+
+# #########################################################
+# SEARXNG #################################################
+# #########################################################
+  searxng:
+    image: searxng/searxng:2026.12.12-24d2ed53d@sha256:2c7656ab9a5f6d50783c9345174d126c070de859ac784045b603b90db7effcd0
+    container_name: web-vpn-searxng
+    restart: unless-stopped
+    mem_limit: 512m
+    user: "977:977"
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    env_file:
+      - ./secrets/searxng.env
+    environment:
+      GRANIAN_HOST: 127.0.0.1
+    volumes:
+      - ./searxng:/etc/searxng:ro
+      - ./resolv.conf:/etc/resolv.conf:ro   # gluetun's DNS (through the tunnel), not Docker's
+    tmpfs:
+      - /var/cache/searxng:uid=977,gid=977
+      - /tmp
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # eth0 check: after a gluetun restart this container sits in the old netns (lo only) until the netns watch restarts it
+      test: ["CMD-SHELL", "grep -q 'eth0:' /proc/net/dev && wget -q -O /dev/null http://127.0.0.1:8080/healthz"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# #########################################################
+# WEB-FETCH ###############################################
+# #########################################################
+  web-fetch:
+    build: ./web-fetch
+    image: web-fetch:1.0.0
+    container_name: web-vpn-fetch
+    restart: unless-stopped
+    mem_limit: 256m
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+      searxng:
+        condition: service_started
+    env_file:
+      - ./secrets/web-fetch.env
+    environment:
+      VPN_INTERFACE: tun0
+      MAX_PAGE_CHARS: "6000"
+    volumes:
+      - ./resolv.conf:/etc/resolv.conf:ro
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/web-fetch", "health"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# =========================================================
+# Secrets ================================================= leak-check: ok
+# =========================================================
+secrets:
+  wireguard_private_key:
+    file: ./secrets/wireguard_private_key
+
+# =========================================================
+# Networks ================================================
+# =========================================================
+networks:
+  ai:
+    external: true
+
+# =========================================================
+# Volumes =================================================
+# =========================================================
+volumes:
+  gluetun-data:

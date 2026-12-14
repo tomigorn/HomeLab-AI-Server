@@ -1,0 +1,13 @@
+[Unit]
+Description=Web-VPN: restart SearXNG/web-fetch into gluetun's netns after a gluetun restart
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/web-fetch netns-watch
+StateDirectory=web-vpn-netns-watch
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

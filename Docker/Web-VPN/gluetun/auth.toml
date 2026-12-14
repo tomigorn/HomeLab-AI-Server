@@ -1,0 +1,5 @@
+# Control server (:8000, only inside the netns: post-rules drop it from outside): read-only status routes for web-fetch's /status, nothing else.
+[[roles]]
+name = "status"
+routes = ["GET /v1/publicip/ip", "GET /v1/vpn/status"]
+auth = "none"
