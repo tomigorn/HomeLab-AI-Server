@@ -3,7 +3,7 @@
 set -euo pipefail
 here="$(dirname "$(readlink -f "$0")")"
 run() { ssh ai-server-direct "sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - $*" ; }
-hits() { ssh ai-server-direct "sudo grep -rli $1 /var/lib/docker/volumes/open-webui_open-webui-data/_data --exclude='*.bak*' | wc -l" ; }
+hits() { ssh ai-server-direct "sudo grep -rli $1 /srv/webui/data --exclude='*.bak*' | wc -l" ; }
 trap 'run < "$here/test_cleanup.py" | tail -1' EXIT
 
 echo "== 7-day purge"

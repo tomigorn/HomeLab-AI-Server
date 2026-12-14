@@ -77,7 +77,12 @@ services:
       WEB_LOADER_ENGINE: external
       EXTERNAL_WEB_LOADER_URL: http://172.30.10.20:8088/load
     volumes:
-      - open-webui-data:/app/backend/data
+      # Encrypted LUKS volume (README Encryption); no create_host_path, so the container never starts on an empty plaintext dir while the volume is locked
+      - type: bind
+        source: /srv/webui/data
+        target: /app/backend/data
+        bind:
+          create_host_path: false
     ports:
       - ${WEBUI_PORT}:8080
     logging:
@@ -101,5 +106,4 @@ networks:
 # =========================================================
 # Volumes =================================================
 # =========================================================
-volumes:
-  open-webui-data:
+# (none: data on the LUKS volume, bind mount above)
