@@ -1,13 +1,14 @@
 # Roadmap (ai-server)
 
 ## AI stack
-- 🔨 AI stack: drives, Docker + NVIDIA toolkit, llama.cpp Qwen4-35B-A3B, Open WebUI + API → [spec](specs/ai-stack.md) (live 2026-12-14; open: model visibility for users, WD Black, OpenCode check)
+- 🔨 AI stack: drives, Docker + NVIDIA toolkit, llama.cpp Qwen4-35B-A3B, Open WebUI + API → [spec](specs/ai-stack.md) (live 2026-12-14; open: WD Black, OpenCode check)
 - ✅ Speed tuning: n-cpu-moe 38, batch 4096, MTP draft → prompt 199 → 792–1160 tok/s, generation 32 → 41 tok/s (2026-12-14)
 - ✅ Second model: uncensored Qwen4 (Heretic v3), GPU switching via llama.cpp router, ~7 s per switch (2026-12-14)
 - ✅ Power tracking: plug in Home Assistant, wall power per AI activity → [power and speed](power-and-speed.md) (2026-12-14)
 - ✅ WD Black 2 TB as `/srv/bulk`: SMART long test passed, ext4 `bulk`, fstab UUID `nofail` (2026-12-14; reboot test after the benchmarks)
 - 🔨 AI stats: readable speed line per answer (Open WebUI filter), Grafana dashboard AI (tok/s, tokens, model switches, VRAM, power, Wh/1k tokens), per-user counts in Open WebUI Analytics → [spec](specs/ai-stats.md) (2026-12-14: live for admins + homelab-users; open: ai-users access, see By hand)
 - 📋 Port allow-list on ai-server: Open WebUI only from fastpi, API only from LAN + VPN
+- ✅ Open WebUI privacy: both models for all `ai-users`, nobody (admins included) reaches other people's chats, files, notes or ratings; uncensored chats destroyed 7 days after last activity (`purge/`, daily timer) → README Open WebUI (2026-12-14)
 - 📋 Privacy options: private chats off the public path, web search via self-hosted SearXNG, RAM-only incognito instance, disk encryption (details in the private notes)
 - 🔨 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (2026-12-14: idle watcher `scripts/idle-watcher/` live in dry-run with `/etc/ai-keep-awake`; next: arm it after the benchmarks, real cold wake)
 
@@ -26,7 +27,6 @@
 - Which privacy options (private notes page `ai-server-privacy`)? Each has its own trade-off; the review marks a ⭐ per option.
 
 ## By hand
-- ✋ Open WebUI, Admin Panel → Settings → Models: main model visibility Public (or group `ai-users`), uncensored model stays Private, why: users see no model until an admin releases it.
 - ✋ Run OpenCode on Bazzite against the API (done-list 10).
 - ✋ Create the GitHub repo `tomigorn/HomeLab-AI-Server`, then the push, why: no `gh` on fastpi.
 - ✋ AI stats for `ai-users`: Grafana → Administration → Organizations → new org `AI` (id 2), then say yes to the staged Grafana patch (org mapping, datasource + dashboard for org 2) and to binding `ai-users` to the Authentik app `grafana`, why: org creation needs a Grafana admin login, SSO bindings need your yes. Grafana stays LAN + VPN only.
