@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use web_fetch::api::{self, LoadItem, LoadMeta, LoadRequest, SearchItem, SearchRequest};
 use web_fetch::fetch::Fetcher;
 use web_fetch::watch::{self, Action, Container, History};
+use web_fetch::yacy;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
@@ -30,8 +31,61 @@ struct State {
     searxng: String,
     gluetun: String,
     vpn_interface: String,
+    yacy: Yacy,
     fetcher: Fetcher,
     local: reqwest::Client,
+}
+
+struct Yacy {
+    url: String,
+    password: String, // field name only, leak-check: ok
+}
+
+impl Yacy {
+    fn from_env() -> Yacy {
+        Yacy { url: env("YACY_URL", "http://127.0.0.1:8090"), password: env("YACY_ADMIN_PASSWORD", "").trim().to_string() }
+    }
+
+    /// Admin page call with HTTP digest auth (YaCy's Jetty): unauthenticated try, then once more with the challenge's answer.
+    async fn call(&self, client: &reqwest::Client, path: &str, form: Option<&[(&'static str, String)]>) -> Option<reqwest::Response> {
+        let send = |auth: Option<String>| {
+            let url = format!("{}{path}", self.url);
+            let mut r = match form {
+                Some(f) => {
+                    let body = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(f.iter().map(|(k, v)| (*k, v.as_str()))).finish();
+                    client.post(url).header("content-type", "application/x-www-form-urlencoded").body(body)
+                }
+                None => client.get(url),
+            };
+            if let Some(a) = auth {
+                r = r.header("authorization", a);
+            }
+            r.send()
+        };
+        let first = send(None).await.ok()?;
+        if first.status() != StatusCode::UNAUTHORIZED {
+            return Some(first);
+        }
+        let ch = first.headers().get_all("www-authenticate").iter().filter_map(|h| h.to_str().ok()).find_map(yacy::parse_challenge)?;
+        let cnonce = format!("{:x}", SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        let method = if form.is_some() { "POST" } else { "GET" };
+        send(Some(yacy::authorization(&ch, method, path, "admin", &self.password, &cnonce, 1))).await.ok()
+    }
+
+    async fn status(&self, client: &reqwest::Client) -> serde_json::Value {
+        if self.password.is_empty() {
+            return serde_json::Value::Null;
+        }
+        let up = matches!(client.get(format!("{}/api/version.xml", self.url)).send().await, Ok(r) if r.status().is_success());
+        let st = match self.call(client, "/api/status_p.xml", None).await {
+            Some(r) if r.status().is_success() => r.text().await.ok().and_then(|t| yacy::parse_status(&t)),
+            _ => None,
+        };
+        match st {
+            Some(s) => serde_json::json!({ "up": up, "docs": s.docs, "crawl_queue": s.crawl_queue, "crawl_paused": s.crawl_paused }),
+            None => serde_json::json!({ "up": up }),
+        }
+    }
 }
 
 type Reply = Response<Full<Bytes>>;
@@ -102,7 +156,8 @@ async fn status(st: &State) -> Reply {
         _ => None,
     };
     let searxng = matches!(st.local.get(format!("{}/healthz", st.searxng)).send().await, Ok(r) if r.status().is_success());
-    json(&serde_json::json!({ "tunnel": tunnel, "exit_ip": exit_ip.unwrap_or_default(), "searxng": searxng }))
+    let yacy = st.yacy.status(&st.local).await;
+    json(&serde_json::json!({ "tunnel": tunnel, "exit_ip": exit_ip.unwrap_or_default(), "searxng": searxng, "yacy": yacy }))
 }
 
 async fn handle(st: Arc<State>, status_port: bool, req: Request<Incoming>) -> Result<Reply, hyper::Error> {
@@ -154,6 +209,7 @@ async fn serve() -> ExitCode {
         searxng: env("SEARXNG_URL", "http://127.0.0.1:8080"),
         gluetun: env("GLUETUN_URL", "http://127.0.0.1:8000"),
         vpn_interface: env("VPN_INTERFACE", "tun0"),
+        yacy: Yacy::from_env(),
         fetcher: Fetcher::new(
             Duration::from_secs(env_num("PAGE_TIMEOUT_SECS", 12)),
             env_num("MAX_PAGE_BYTES", 2 * 1024 * 1024) as usize,
@@ -210,7 +266,7 @@ fn save(path: &str, history: &History) {
 fn netns_watch() -> ExitCode {
     let state_file = env("STATE_FILE", "/var/lib/web-vpn-netns-watch/state.json");
     let gluetun = inspect(&env("GLUETUN", "web-vpn-gluetun"));
-    let deps: Vec<Container> = env("DEPENDENTS", "web-vpn-searxng,web-vpn-fetch").split(',').map(inspect).collect();
+    let deps: Vec<Container> = env("DEPENDENTS", "web-vpn-searxng,web-vpn-fetch,web-vpn-yacy").split(',').map(inspect).collect();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let mut history: History = std::fs::read(&state_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     history.values_mut().for_each(|ts| ts.retain(|&t| t + watch::WINDOW_SECS > now));
@@ -234,13 +290,52 @@ fn netns_watch() -> ExitCode {
     if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
+/// Starts (or refreshes) one YaCy crawl per line of the seed file; only while the tunnel has a working exit, so a paused tunnel never queues crawls.
+#[tokio::main]
+async fn yacy_crawl(path: Option<String>) -> ExitCode {
+    let path = path.unwrap_or_else(|| env("YACY_SEEDS", "/seeds.txt"));
+    let seeds = match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| yacy::parse_seeds(&t)) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{path}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let y = Yacy::from_env();
+    if y.password.is_empty() {
+        eprintln!("YACY_ADMIN_PASSWORD missing");
+        return ExitCode::FAILURE;
+    }
+    let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(30)).build().expect("http client");
+    let dev = std::fs::read_to_string("/proc/net/dev").unwrap_or_default();
+    let exit_ip = match client.get(format!("{}/v1/publicip/ip", env("GLUETUN_URL", "http://127.0.0.1:8000"))).send().await {
+        Ok(r) if r.status().is_success() => r.bytes().await.ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["public_ip"].as_str().map(String::from)).unwrap_or_default(),
+        _ => String::new(),
+    };
+    if !dev.contains(&format!("{}:", env("VPN_INTERFACE", "tun0"))) || exit_ip.is_empty() {
+        eprintln!("tunnel has no working exit (paused or down): no crawl started");
+        return ExitCode::FAILURE;
+    }
+    let mut started = 0;
+    for seed in &seeds {
+        match y.call(&client, "/Crawler_p.html", Some(&yacy::crawl_form(seed))).await {
+            Some(r) if r.status().is_success() => started += 1,
+            Some(r) => eprintln!("{}: YaCy answered {}", seed.url, r.status()),
+            None => eprintln!("{}: YaCy unreachable", seed.url),
+        }
+    }
+    println!("yacy-crawl: {started} of {} crawls started", seeds.len());
+    if started == seeds.len() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         None | Some("serve") => serve(),
         Some("health") => health(),
         Some("netns-watch") => netns_watch(),
+        Some("yacy-crawl") => yacy_crawl(std::env::args().nth(2)),
         Some(other) => {
-            eprintln!("unknown command {other}; use serve, health or netns-watch");
+            eprintln!("unknown command {other}; use serve, health, netns-watch or yacy-crawl [seeds file]");
             ExitCode::FAILURE
         }
     }
