@@ -230,8 +230,8 @@ Rule: public model files may stay unencrypted; everything else we download or pr
 | Model files (public downloads) | `/srv/models` | no |
 | Chats, uploads, vector DB | `/srv/webui` | LUKS (file on the boot SSD) |
 | Benchmark results with model answers, aider logs, replay transcripts and session DBs | `/home/ai/bench`, `/home/ai/replay` → `/srv/bulk/ai/` (symlinks, `move-ai-data.sh` after the chains) | LUKS (WD) once moved |
-| Search index (YaCy, planned: `/srv/bulk/yacy`), crawls, downloaded documents | `/srv/bulk/…` | LUKS (WD) |
-| Web-VPN pages and searches | RAM only: SearXNG cache tmpfs, `web-fetch` read-only, no volume | n/a |
+| Search index (YaCy, private Robinson peer, `Docker/Web-VPN` section YaCy), crawls, downloaded documents | `/srv/bulk/yacy`, `/srv/bulk/…` | LUKS (WD); YaCy does not start while the WD is locked |
+| Web-VPN pages and searches | RAM only: SearXNG cache tmpfs, `web-fetch` read-only, no volume; YaCy's query log and logs tmpfs, its Docker logging off | n/a |
 | Scratch | `/tmp` (tmpfs) | RAM |
 | Secrets (`Docker/*/secrets/`: API key, OIDC secret, TLS key, VPN env) | boot SSD, 600 | no: needed before Tang (llama-server, Web-VPN, TLS); rotate all on disk loss or disposal |
 | Docker logs (`json-file`, 3 × 10 MB), journald | boot SSD | no: timings and counts only, no chat or prompt text (checked 2026-12-14) |
