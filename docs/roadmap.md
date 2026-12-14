@@ -11,7 +11,7 @@
 - ✅ Open WebUI privacy: both models for all `ai-users`, nobody (admins included) reaches other people's chats, files, notes or ratings; uncensored chats destroyed 7 days after last activity (`purge/`, daily timer) → README Open WebUI (2026-12-14)
 - 📋 Privacy options: private chats off the public path, web search via self-hosted SearXNG, RAM-only incognito instance, disk encryption (details in the private notes)
 - ⏸️ Web search for the uncensored model only through VPN: gluetun + SearXNG + own Rust web-fetch, fail closed, checks and alerts → [spec](specs/uncensored-web-vpn.md) (2026-12-14: built and tested; paused until the tunnel has its own WireGuard key, see By hand; then the verifier's end-to-end search)
-- 🔨 Disk encryption for Open WebUI data: LUKS2 file + Clevis/Tang (fastpi), boot unlock tested; next: filesystem (owner), data move, plaintext cleanup, reboot test → README Encryption
+- 🔨 Disk encryption for Open WebUI data: LUKS2 file + Clevis/Tang (fastpi), data moved, plaintext shredded, unlock chain tested without reboot; open: reboot test, then delete the in-volume backup → README Encryption
 - 🔨 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (2026-12-14: idle watcher `scripts/idle-watcher/` live in dry-run with `/etc/ai-keep-awake`; next: arm it after the benchmarks, real cold wake)
 
 ## Benchmarks and comparison

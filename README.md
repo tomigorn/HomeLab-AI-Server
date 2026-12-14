@@ -127,7 +127,7 @@ ssh ai-server-direct 'sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/bac
 
 ## Encryption
 
-Open WebUI's data (`webui.db`, uploads, vector DB) moves into a LUKS2 volume that unlocks at boot only inside the home LAN (Clevis + Tang on fastpi). Status 2026-12-14: volume and boot unlock ready and tested; filesystem and data move pending.
+Open WebUI's data (`webui.db`, uploads, vector DB) lives in a LUKS2 volume that unlocks at boot only inside the home LAN (Clevis + Tang on fastpi). Since 2026-12-14; unlock chain tested without reboot (locked → Tang unlock → mount → container start), reboot test pending. Old plaintext volume and DB copies shredded, `fstrim` done.
 
 | Part | What |
 |---|---|
@@ -136,12 +136,15 @@ Open WebUI's data (`webui.db`, uploads, vector DB) moves into a LUKS2 volume tha
 | Slots | 0 = recovery passphrase (owner's password manager), 1 = Clevis/Tang (token 0) |
 | Tang down / outside the LAN | box boots, Open WebUI stays stopped; llama-server unaffected. Recovery: `sudo systemd-tty-ask-password-agent` + passphrase, or `sudo cryptsetup open /srv/open-webui.luks open-webui` |
 | Files | `Docker/Open-WebUI/luks/` (units, `setup-fs.sh`); Tang: fastpi repo `Docker/Tang/` |
+| Backup | `/srv/webui/backup-2026-12-14-premove/` inside the volume: copy before the move + older DB copies (`extra/`); delete after the reboot test |
+| Trap | a stale `sck.*` in `/run/systemd/ask-password/` (left by a cryptsetup unit stopped while it waited) keeps `clevis-luks-askpass.path` firing until it hits the start limit (`failed`). Fix: `sudo rm` the stale socket (`ss -xlp` shows no owner), `sudo systemctl reset-failed clevis-luks-askpass.path clevis-luks-askpass.service`, `sudo systemctl start clevis-luks-askpass.path`. `/run` is cleared at boot |
 | Not encrypted | models, system, Docker logs (no chat text), `/tmp`; the running box: root and anyone with an SSH key read the mounted data. Protects a stolen or discarded disk, not a live box |
 
 ```bash
 # ai-server: unlock test without reboot (Open WebUI stopped)
-sudo umount /srv/webui && sudo cryptsetup close open-webui
-sudo systemctl restart 'systemd-cryptsetup@open\x2dwebui.service'   # Clevis answers via Tang
+sudo docker stop open-webui && sudo umount /srv/webui
+sudo systemctl stop 'systemd-cryptsetup@open\x2dwebui.service'     # locked
+sudo systemctl start 'systemd-cryptsetup@open\x2dwebui.service'    # Clevis answers via Tang; mount + open-webui-start follow
 sudo clevis luks list -d /srv/open-webui.luks
 ```
 
