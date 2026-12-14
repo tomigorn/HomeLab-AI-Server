@@ -1,0 +1,129 @@
+import asyncio
+import unittest
+
+from answer_stats import FOOTER_END, FOOTER_START, Filter, format_stats, strip_footer
+
+TIMINGS = {
+    "cache_n": 0,
+    "prompt_n": 7506,
+    "prompt_ms": 9968.0,
+    "prompt_per_second": 753.0,
+    "predicted_n": 279,
+    "predicted_ms": 8303.0,
+    "predicted_per_second": 33.6,
+    "draft_n": 100,
+    "draft_n_accepted": 49,
+    "input_tokens": 7506,
+    "output_tokens": 279,
+    "total_tokens": 7785,
+}
+
+
+class FormatStats(unittest.TestCase):
+    def test_owner_example(self):
+        self.assertEqual(
+            format_stats(TIMINGS),
+            "⏱ 18.3 s total · ⚡ 33.6 tok/s · 279 tokens in 8.3 s · prompt 7,506 tokens at 753 tok/s (10.0 s) · draft 49 % accepted · cache 0",
+        )
+
+    def test_wall_time_shows_wait(self):
+        self.assertTrue(format_stats(TIMINGS, wall=21.5).startswith("⏱ 21.5 s total (waited 3.2 s) · ⚡ 33.6 tok/s"))
+
+    def test_small_wait_not_shown(self):
+        self.assertTrue(format_stats(TIMINGS, wall=18.9).startswith("⏱ 18.9 s total · ⚡"))
+
+    def test_without_draft(self):
+        usage = {k: v for k, v in TIMINGS.items() if not k.startswith("draft")}
+        self.assertNotIn("draft", format_stats(usage))
+
+    def test_cached_prompt(self):
+        self.assertTrue(format_stats({**TIMINGS, "cache_n": 6912}).endswith("cache 6,912"))
+
+    def test_no_llama_timings(self):
+        self.assertIsNone(format_stats({"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}))
+        self.assertIsNone(format_stats(None))
+
+    def test_never_contains_text(self):
+        self.assertNotIn("secret", format_stats({**TIMINGS, "content": "secret"}))
+
+
+LINE = "⏱ 18.3 s total · ⚡ 33.6 tok/s · 279 tokens in 8.3 s · prompt 7,506 tokens at 753 tok/s (10.0 s) · draft 49 % accepted · cache 0"
+
+
+class Outlet(unittest.TestCase):
+    def run_outlet(self, body):
+        return asyncio.run(Filter().outlet(body))
+
+    def test_appends_marked_footer(self):
+        body = {"messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello", "usage": TIMINGS}]}
+        result = self.run_outlet(body)
+        self.assertEqual(result["messages"][-1]["content"], "hello" + FOOTER_START + LINE + FOOTER_END)
+        self.assertEqual(result["messages"][0]["content"], "hi")
+
+    def test_reads_legacy_info_usage(self):
+        body = {"messages": [{"role": "assistant", "content": "x", "info": {"usage": TIMINGS}}]}
+        self.assertIn(LINE, self.run_outlet(body)["messages"][-1]["content"])
+
+    def test_no_footer_without_timings(self):
+        body = {"messages": [{"role": "assistant", "content": "x", "usage": {"total_tokens": 3}}]}
+        self.assertEqual(self.run_outlet(body)["messages"][-1]["content"], "x")
+
+    def test_footer_also_in_output_items(self):
+        output = [
+            {"type": "reasoning", "content": [{"type": "output_text", "text": "think"}]},
+            {"type": "message", "content": [{"type": "output_text", "text": "hello"}]},
+        ]
+        body = {"messages": [{"id": "m1", "role": "assistant", "content": "hello", "output": output, "usage": TIMINGS}]}
+        last = self.run_outlet(body)["messages"][-1]
+        self.assertEqual(last["output"][1]["content"][0]["text"], "hello" + FOOTER_START + LINE + FOOTER_END)
+        self.assertEqual(last["output"][0]["content"][0]["text"], "think")
+
+    def test_replaces_old_footer_instead_of_stacking(self):
+        body = {"messages": [{"role": "assistant", "content": "x" + FOOTER_START + "⚡ old" + FOOTER_END, "usage": TIMINGS}]}
+        self.assertEqual(self.run_outlet(body)["messages"][-1]["content"], "x" + FOOTER_START + LINE + FOOTER_END)
+
+
+class WallClock(unittest.TestCase):
+    def test_inlet_to_outlet_time_per_message(self):
+        import answer_stats
+
+        clock = iter([100.0, 125.0])
+        answer_stats.now = lambda: next(clock)
+        meta = {"chat_id": "c1", "message_id": "m1"}
+        f = Filter()
+        asyncio.run(f.inlet({"messages": []}, __metadata__=meta))
+        body = {"messages": [{"role": "assistant", "content": "x", "usage": TIMINGS}]}
+        out = asyncio.run(f.outlet(body, __metadata__=meta))
+        self.assertIn("⏱ 25.0 s total (waited 6.7 s)", out["messages"][-1]["content"])
+        self.assertNotIn("m1", answer_stats.STARTED)
+
+
+class Inlet(unittest.TestCase):
+    def test_strips_footer_from_history(self):
+        body = {
+            "messages": [
+                {"role": "user", "content": "hi"},
+                {"role": "assistant", "content": "hello" + FOOTER_START + LINE + FOOTER_END},
+                {"role": "user", "content": "more"},
+            ]
+        }
+        result = asyncio.run(Filter().inlet(body))
+        self.assertEqual([m["content"] for m in result["messages"]], ["hi", "hello", "more"])
+
+    def test_leaves_user_text_alone_strips_assistant_parts(self):
+        user_text = "quote:" + FOOTER_START + LINE + FOOTER_END
+        parts = [{"type": "text", "text": "x" + FOOTER_START + LINE + FOOTER_END}]
+        output = [{"type": "message", "content": [{"type": "output_text", "text": "y" + FOOTER_START + LINE + FOOTER_END}]}]
+        body = {"messages": [{"role": "user", "content": user_text}, {"role": "assistant", "content": parts, "output": output}]}
+        result = asyncio.run(Filter().inlet(body))
+        self.assertEqual(result["messages"][0]["content"], user_text)
+        self.assertEqual(result["messages"][1]["content"], [{"type": "text", "text": "x"}])
+        self.assertEqual(result["messages"][1]["output"][0]["content"][0]["text"], "y")
+
+    def test_strip_footer(self):
+        self.assertEqual(strip_footer("a" + FOOTER_START + LINE + FOOTER_END), "a")
+        self.assertEqual(strip_footer("a --- ⚡ not a footer"), "a --- ⚡ not a footer")
+
+
+if __name__ == "__main__":
+    unittest.main()
