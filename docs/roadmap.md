@@ -1,0 +1,32 @@
+# Roadmap (ai-server)
+
+## AI stack
+- 🔨 AI stack: drives, Docker + NVIDIA toolkit, llama.cpp Qwen4-35B-A3B, Open WebUI + API → [spec](specs/ai-stack.md) (live 2026-12-14; open: model visibility for users, WD Black, OpenCode check)
+- ✅ Speed tuning: n-cpu-moe 38, batch 4096, MTP draft → prompt 199 → 792–1160 tok/s, generation 32 → 41 tok/s (2026-12-14)
+- ✅ Second model: uncensored Qwen4 (Heretic v3), GPU switching via llama.cpp router, ~7 s per switch (2026-12-14)
+- ✅ Power tracking: plug in Home Assistant, wall power per AI activity → [power and speed](power-and-speed.md) (2026-12-14)
+- ⏸️ WD Black 2 TB as `/srv/bulk`: SMART long test passed 2026-12-14; wipe waits for the owner's word
+- 📋 Port allow-list on ai-server: Open WebUI only from fastpi, API only from LAN + VPN
+- 📋 Privacy options: private chats off the public path, web search via self-hosted SearXNG, RAM-only incognito instance, disk encryption (details in the private notes)
+- 📋 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (not written yet)
+
+## Benchmarks and comparison
+- ✅ Speed: llama-bench Q4 / Q6 (Q6 −21 % generation, Q4 stays default) (2026-12-14)
+- ✅ HumanEval+ (EvalPlus, all 164): HumanEval 95.1 %, HumanEval+ 90.2 % (2026-12-14)
+- ✅ Censorship and refusals: main vs uncensored, 30 prompts × 2 modes (2026-12-14)
+- 🔨 Replay of a real task: the MAM-Points Rust rewrite redone by the local model in an isolated sandbox, graded on features, stability and security against the original
+- 🔨 Aider Polyglot subset (60 exercises, seed 42): Qwen4 alone
+- 🔨 Planner/worker pairs on the same subset: Qwen4 thinking → Qwen4, Qwen3.8-Flash-Next → Qwen4, Laguna S 2.1 → Qwen4
+- 📋 Comparison with Claude, ChatGPT and Gemini (today and on the 2023–2026 timeline): "about as strong as …"
+- 📋 Comparison with a Mac (unified memory): tok/s and watts
+
+## Open questions
+- Format the WD Black 2 TB (wipes the old exFAT content)? SMART long test passed; the script is ready. Reply "wipe WD".
+- Which privacy options (private notes page `ai-server-privacy`)? Each has its own trade-off; the review marks a ⭐ per option.
+
+## By hand
+- ✋ Open WebUI, Admin Panel → Settings → Models: main model visibility Public (or group `ai-users`), uncensored model stays Private, why: users see no model until an admin releases it.
+- ✋ Run OpenCode on Bazzite against the API (done-list 10).
+- ✋ Create the GitHub repo `tomigorn/HomeLab-AI-Server`, then the push, why: no `gh` on fastpi.
+
+## Done
