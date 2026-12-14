@@ -40,8 +40,10 @@ engines:
     disabled: false
   - name: mwmbl
     disabled: false
+  # Bing's index, the best engine that answers from this exit: ranked above Mwmbl's noise
   - name: yahoo
     disabled: false
+    weight: 1.8
   - name: qwant
     disabled: false
   # Own index in the same netns, still small and matches single words: weight 0.3 keeps it below the web engines' hits

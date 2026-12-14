@@ -7,9 +7,9 @@ Web search for every model (main, uncensored, future ones), plus our own private
 | Part | What |
 |---|---|
 | `gluetun` (`web-vpn-gluetun`, `172.30.10.20`) | tunnel, kill switch, DNS (`127.0.0.1:53`, upstream through the tunnel); server `VPN_SERVER_HOSTNAMES` in `.env`. Host firewall: out only udp/51820 (README Network and firewall) |
-| `searxng` (`web-vpn-searxng`) | metasearch, in gluetun's netns, listens on `127.0.0.1:<port>` only; no query logging, no limiter, JSON on. Engines: Yahoo, Mwmbl, Mojeek, DuckDuckGo, Qwant, our YaCy (`search_mode: local`, weight 0.3); `keep_only` in `searxng/settings.yml`, `safe_search: 0` (uncensored; web-fetch sends only `q` and `format`). Section Search engines |
+| `searxng` (`web-vpn-searxng`) | metasearch, in gluetun's netns, listens on `127.0.0.1:<port>` only; no query logging, no limiter, JSON on. Engines: Yahoo (weight 1.8), Mwmbl, Mojeek, DuckDuckGo, Qwant, our YaCy (`search_mode: local`, weight 0.3); `keep_only` in `searxng/settings.yml`, `safe_search: 0` (uncensored; web-fetch sends only `q` and `format`). Section Search engines |
 | `yacy` (`web-vpn-yacy`) | own search index, private Robinson peer (no P2P), in gluetun's netns, listens on `127.0.0.1:<port>` only; data on the encrypted WD `/srv/bulk/yacy`. Section YaCy |
-| `web-fetch` (`web-vpn-fetch`, Rust, `web-fetch/`) | in gluetun's netns. `:8088` API for Open WebUI (bearer key): `POST /search` asks SearXNG and loads the top pages, `POST /load` loads given URLs. `:8089` `GET /status` (tunnel, exit IP, `exit_check`, SearXNG, YaCy: up, documents, crawl queue, paused), published as host `<port>` |
+| `web-fetch` (`web-vpn-fetch`, Rust, `web-fetch/`) | in gluetun's netns. `:8088` API for Open WebUI (bearer key): `POST /search` asks SearXNG for up to 2× the wanted results, loads their pages and drops those that came back with ≤ 300 characters (snippet only; kept only if no page has text), `POST /load` loads given URLs. `:8089` `GET /status` (tunnel, exit IP, `exit_check`, SearXNG, YaCy: up, documents, crawl queue, paused), published as host `<port>` |
 | Open WebUI | `WEB_SEARCH_ENGINE=external` → web-fetch `/search`, page text comes back as the result (`BYPASS_WEB_SEARCH_WEB_LOADER`), so Open WebUI never resolves or opens a result URL itself. URLs pasted into a chat: `WEB_LOADER_ENGINE=external` → `/load` |
 
 web-fetch refuses everything but http/https, URLs with credentials, local names (no dot, `.lan`, `.local`, `.homelab`, …) and any target that is not a public address, checked on every DNS answer (through the tunnel resolver) and on every redirect (max 5). Limits per page: 12 s, 2 MiB, 6000 characters of text; at most 5 results, 20 URLs per call. It logs counts only, never queries or URLs. Results without a public host (an engine's redirect path such as `http:///go/v1/…`) are dropped before anything is loaded.
@@ -19,7 +19,7 @@ Checked from the VPN exit with 5–6 real queries each. No engine with an accoun
 
 | Engine | Index | From this exit | In |
 |---|---|---|---|
-| Yahoo | Bing's | answers, relevant | ✅ |
+| Yahoo | Bing's | answers, relevant; best of the three → weight 1.8 | ✅ |
 | Mwmbl | own (open) | answers, mostly relevant, some noise | ✅ |
 | YaCy | ours (13 seeds) | answers, matches single words → weight 0.3 | ✅ |
 | Mojeek | own (UK) | answered 2 queries, then `403` | ⚠️ kept, mostly suspended (403 from the VPN exit) |
@@ -104,6 +104,8 @@ Needs its own WireGuard config from the VPN provider: **never mouse's key**. One
 |---|---|
 | Broken links | root cause: Brave web's cloaked `/go/v1/…` URLs (SearXNG made them `http:///go/v1/…`); Brave removed, web-fetch drops host-less links (test) |
 | Engines (SearXNG, 6 queries: stocks, Bern weather, Swiss VAT, llama.cpp, Gotthard news, MDMA harm reduction) | each query 2–3 of Yahoo, Mwmbl, YaCy (verifier 2026-12-14: Mwmbl or Yahoo missing on some, ranking Mwmbl-heavy, some pages only a 154-character snippet); e.g. VAT → `estv.admin.ch/en/vat-rates-switzerland`, harm reduction → `thresholdsafe.com`, `knowyouroptions.me` (safe search off) |
+| Result quality (2026-12-14 later, 5 queries from Open WebUI: CH price, software version, news, Swiss topic, how-to; 5 results asked) | before: 19 of 25 results with ≥ 1000 characters of text (6 shorter or empty); after Yahoo weight 1.8 and snippet-only dropped: 21 of 21 (python version and how-to return 3 instead of 5, the rest 5). Yahoo in the top 5 of SearXNG: 9 → 16 of 25 slots, Mwmbl 8 → 5. Exit check `ok` after |
+| Exit gate tests | `/search` and `/load` answer `503 VPN exit check failed` (unit tests in `main.rs`, proven by removing the gate: both fail with 502) |
 | Search from Open WebUI (general) | stocks → `investorplace.com`, `optionspilot.app`, `finance.yahoo.com` (6002 chars each); VAT → `estv.admin.ch` 2525, `klearconseils.ch` 3884, `vatcalc.com` 154; Gotthard → `gotthardtunnel.ch` 3746 |
 | Search from Open WebUI (YaCy only, before the engine change) | `Mehrwertsteuer Schweiz` → 3 `https://www.ch.ch/…` pages, 4063–6002 chars; `docker compose healthcheck` → 3 `https://docs.docker.com/…`, 1884–3791 chars; `WireGuard configuration` → `wiki.archlinux.org`, `docs.openwebui.com`, 6002 chars each; 1.5 s |
 | Leak capture `eno2` (searches, crawl, kill-switch test, 15 min) | outside the LAN only the VPN server's WireGuard endpoint (+ host NTP to Canonical); DNS only the host's own the home DDNS name lookup (exit watch), no search or crawl name; no IPv6 |

@@ -44,6 +44,25 @@ pub fn result_count(requested: Option<usize>) -> usize {
     requested.unwrap_or(3).clamp(1, MAX_RESULTS)
 }
 
+/// Page texts up to this long are treated as a failed load (the engine's snippet or a stub page).
+pub const MIN_TEXT_CHARS: usize = 300;
+
+/// Candidates asked from SearXNG per wanted result, so snippet-only ones can be dropped and the top N still have text.
+pub const CANDIDATE_FACTOR: usize = 2;
+
+pub fn candidate_count(count: usize) -> usize {
+    (count * CANDIDATE_FACTOR).min(MAX_RESULTS * CANDIDATE_FACTOR)
+}
+
+/// Keeps the ranking order; results whose page did not load with real text are dropped, unless none has text (then the top `count` stay as they are).
+pub fn select(items: Vec<(SearchItem, bool)>, count: usize) -> Vec<SearchItem> {
+    let real = |(i, loaded): &(SearchItem, bool)| *loaded && i.snippet.chars().count() > MIN_TEXT_CHARS;
+    if !items.iter().any(real) {
+        return items.into_iter().map(|(i, _)| i).take(count).collect();
+    }
+    items.into_iter().filter(real).map(|(i, _)| i).take(count).collect()
+}
+
 pub fn parse_searxng(body: &[u8], count: usize) -> Option<Vec<Hit>> {
     let json: serde_json::Value = serde_json::from_slice(body).ok()?;
     let mut hits: Vec<Hit> = Vec::new();
@@ -111,6 +130,37 @@ mod tests {
             parse_searxng(body, 3).unwrap(),
             vec![Hit { url: "https://www.estv.admin.ch/estv/en/home.html".into(), title: "ESTV".into(), content: "tax".into() }]
         );
+    }
+
+    fn item(link: &str, chars: usize) -> SearchItem {
+        SearchItem { link: link.into(), title: String::new(), snippet: "x".repeat(chars) }
+    }
+
+    #[test]
+    fn candidates_are_double_the_count_and_capped() {
+        assert_eq!(candidate_count(1), 2);
+        assert_eq!(candidate_count(3), 6);
+        assert_eq!(candidate_count(MAX_RESULTS), 2 * MAX_RESULTS);
+    }
+
+    #[test]
+    fn snippet_only_results_are_dropped_and_order_kept() {
+        let items = vec![
+            (item("a", 154), false),
+            (item("b", 4000), true),
+            (item("c", 300), true),
+            (item("d", 301), true),
+            (item("e", 6000), true),
+        ];
+        let links: Vec<String> = select(items, 2).into_iter().map(|i| i.link).collect();
+        assert_eq!(links, ["b", "d"]);
+    }
+
+    #[test]
+    fn without_any_real_page_the_top_results_stay() {
+        let items = vec![(item("a", 154), false), (item("b", 200), true), (item("c", 90), false)];
+        let links: Vec<String> = select(items, 2).into_iter().map(|i| i.link).collect();
+        assert_eq!(links, ["a", "b"]);
     }
 
     #[test]

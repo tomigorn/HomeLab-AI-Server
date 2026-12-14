@@ -163,6 +163,7 @@ async fn search(st: &State, req: SearchRequest) -> Reply {
         return reply(StatusCode::SERVICE_UNAVAILABLE, EXIT_REFUSED);
     }
     let count = api::result_count(req.count);
+    let candidates = api::candidate_count(count);
     let Ok(mut url) = reqwest::Url::parse(&format!("{}/search", st.searxng)) else {
         return reply(StatusCode::INTERNAL_SERVER_ERROR, "{}");
     };
@@ -171,20 +172,23 @@ async fn search(st: &State, req: SearchRequest) -> Reply {
         Ok(r) if r.status().is_success() => r.bytes().await.unwrap_or_default(),
         _ => return reply(StatusCode::BAD_GATEWAY, r#"{"error":"search engine unreachable"}"#),
     };
-    let Some(hits) = api::parse_searxng(&body, count) else {
+    let Some(hits) = api::parse_searxng(&body, candidates) else {
         return reply(StatusCode::BAD_GATEWAY, r#"{"error":"search engine answer unreadable"}"#);
     };
     let pages = join_all(hits.iter().map(|h| st.fetcher.page(&h.url))).await;
     let loaded = pages.iter().filter(|p| p.is_some()).count();
-    let items: Vec<SearchItem> = hits
+    let all: Vec<(SearchItem, bool)> = hits
         .into_iter()
         .zip(pages)
         .map(|(h, p)| {
+            let ok = p.is_some();
             let title = if h.title.is_empty() { p.as_ref().and_then(|p| p.title.clone()).unwrap_or_default() } else { h.title };
-            SearchItem { link: h.url, title, snippet: p.map(|p| p.text).unwrap_or(h.content) }
+            (SearchItem { link: h.url, title, snippet: p.map(|p| p.text).unwrap_or(h.content) }, ok)
         })
         .collect();
-    eprintln!("search: {} results, {} pages loaded", items.len(), loaded);
+    let asked = all.len();
+    let items = api::select(all, count);
+    eprintln!("search: {} results of {} candidates, {} pages loaded", items.len(), asked, loaded);
     json(&items)
 }
 
@@ -451,5 +455,41 @@ fn main() -> ExitCode {
             eprintln!("unknown command {other}; use serve, health, netns-watch, exit-watch or yacy-crawl [seeds file]");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> State {
+        State {
+            key: "k".repeat(32),
+            searxng: "http://127.0.0.1:1".into(),
+            gluetun: "http://127.0.0.1:1".into(),
+            vpn_interface: "tun0".into(),
+            yacy: Yacy { url: "http://127.0.0.1:1".into(), password: String::new() }, // leak-check: ok
+            fetcher: Fetcher::new(Duration::from_secs(1), 1024, 100),
+            local: reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().unwrap(),
+            exit: ExitGuard::default(),
+        }
+    }
+
+    async fn body(r: Reply) -> (StatusCode, String) {
+        let status = r.status();
+        (status, String::from_utf8(r.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap())
+    }
+
+    // gluetun unreachable = exit unknown; SearXNG is unreachable too, so only the exit gate can produce a 503 (not a 502)
+    #[tokio::test]
+    async fn search_answers_503_when_the_exit_check_fails() {
+        let (status, text) = body(search(&state(), SearchRequest { query: "q".into(), count: None }).await).await;
+        assert_eq!((status, text.as_str()), (StatusCode::SERVICE_UNAVAILABLE, r#"{"error":"VPN exit check failed"}"#));
+    }
+
+    #[tokio::test]
+    async fn load_answers_503_when_the_exit_check_fails() {
+        let (status, text) = body(load(&state(), LoadRequest { urls: vec!["https://example.org/".into()] }).await).await;
+        assert_eq!((status, text.as_str()), (StatusCode::SERVICE_UNAVAILABLE, r#"{"error":"VPN exit check failed"}"#));
     }
 }
