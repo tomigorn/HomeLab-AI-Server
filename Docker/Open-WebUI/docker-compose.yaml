@@ -37,6 +37,19 @@ services:
       USER_PERMISSIONS_CHAT_SHARE: "false"
       ENABLE_ADMIN_CHAT_ACCESS: "false"
       ENABLE_ADMIN_EXPORT: "false"
+      BYPASS_ADMIN_ACCESS_CONTROL: "false"
+      ENABLE_MESSAGE_RATING: "false"
+      USER_PERMISSIONS_CHAT_RATE_RESPONSE: "false"
+      ENABLE_CHANNELS: "false"
+      USER_PERMISSIONS_FEATURES_CHANNELS: "false"
+      ENABLE_NOTES: "false"
+      USER_PERMISSIONS_FEATURES_NOTES: "false"
+      USER_PERMISSIONS_FEATURES_MEMORIES: "false"
+      ENABLE_COMMENTS: "false"
+      ENABLE_USER_STATUS: "false"
+      GLOBAL_LOG_LEVEL: INFO
+      AUDIT_LOG_LEVEL: NONE
+      WEBUI_BANNERS: '[{"id":"uncensored-7d","type":"warning","title":"Uncensored model","content":"Chats with **Qwen4 35B uncensored** are deleted permanently 7 days after their last message, no recovery.","dismissible":true,"timestamp":1797235200}]'
       ENABLE_CODE_EXECUTION: "false"
       ENABLE_CODE_INTERPRETER: "false"
       ENABLE_MEMORIES: "false"
