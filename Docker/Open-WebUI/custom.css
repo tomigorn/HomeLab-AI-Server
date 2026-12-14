@@ -6,3 +6,7 @@ button[aria-label="Close Banner"] { display: none !important; }
 div:has(> #activity-heading),
 div:has(> #activity-heading) ~ ul,
 div:has(> #activity-heading) ~ p { display: none !important; }
+
+/* Uncensored answers: only the button that fits the chat state. Amber KEPT box ([!WARNING] = border-yellow-500) hides 📌 Keep, red box ([!CAUTION] = border-rose-500) hides 🗑️ Release; both boxes are rewritten in every answer on each press. */
+div[id^="message-"]:has(#response-content-container .border-yellow-500):not(:has(#response-content-container .border-rose-500)) button[aria-label="📌 Keep"],
+div[id^="message-"]:has(#response-content-container .border-rose-500) button[aria-label="🗑️ Release"] { display: none !important; }

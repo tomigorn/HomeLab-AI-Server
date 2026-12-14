@@ -22,4 +22,27 @@ check css.served "$([ "$served" = "$repo" ] && echo 1 || echo 0)" "/static/custo
 b=$(dk exec $C python -c "import sqlite3;print(sqlite3.connect('file:/app/backend/data/webui.db?mode=ro',uri=True).execute(\"select value from config where key='ui.banners'\").fetchone()[0])" 2>/dev/null)
 case "$b" in *'"type":"warning"'*'"dismissible":false'*) ok=1;; *) ok=0;; esac
 check banner.config "$ok" "ui.banners is not type warning + dismissible false"
-[ $fail = 0 ] && echo "all ok" || { echo "FAILED: the banner X or the Activity feed may be visible again; fix custom.css"; exit 1; }
+# Keep/Release: custom.css shows only the button that fits the box (amber/red alert colours, #response-content-container, id="message-…", aria-label on action buttons)
+k=$(dk exec -i $C python - 2>/dev/null <<'PY'
+import glob, re
+ok = {"alert-colors": False, "content-container": False, "action-aria": False, "message-id": False}
+for f in glob.glob("/app/build/_app/immutable/**/*.js", recursive=True):
+    s = open(f, encoding="utf-8", errors="ignore").read()
+    if 'WARNING:{border:"border-yellow-500"' in s and 'CAUTION:{border:"border-rose-500"' in s:
+        ok["alert-colors"] = True
+    if 'id="response-content-container"' in s:
+        ok["content-container"] = True
+    if re.search(r'id="message-\$\{|"id",`message-\$\{|`message-\$\{', s):
+        ok["message-id"] = True
+    i = s.find('icon.includes("data:image/svg")')
+    while i >= 0:
+        if '"aria-label"' in s[max(0, i - 1500):i]:
+            ok["action-aria"] = True
+        i = s.find('icon.includes("data:image/svg")', i + 1)
+for k, v in ok.items():
+    print(("ok    " if v else "FAIL  ") + "keepbtn." + k)
+PY
+)
+echo "${k:-FAIL  keepbtn.scan: no output}"
+case "$k" in *FAIL*|'') fail=1;; esac
+[ $fail = 0 ] && echo "all ok" || { echo "FAILED: the banner X, the Activity feed or both Keep/Release buttons may be visible again; fix custom.css"; exit 1; }
