@@ -1,5 +1,11 @@
 # Metasearch only for web-fetch inside gluetun's netns; listens on 127.0.0.1 (GRANIAN_HOST), secret from SEARXNG_SECRET.
-use_default_settings: true
+# Engines: only privacy-respecting ones (no Google, Bing, Yandex, …): DuckDuckGo, Brave, Qwant (FR). Startpage and Mojeek are `inactive` upstream in this version (captcha / blocked); Wikipedia needs a contact URL in every request (identifies us), so not listed.
+use_default_settings:
+  engines:
+    keep_only:
+      - duckduckgo
+      - brave
+      - qwant
 
 general:
   instance_name: "ai-search"
@@ -21,3 +27,9 @@ search:
 outgoing:
   request_timeout: 6.0
   max_request_timeout: 8.0
+
+engines:
+  - name: brave
+    disabled: false
+  - name: qwant
+    disabled: false
