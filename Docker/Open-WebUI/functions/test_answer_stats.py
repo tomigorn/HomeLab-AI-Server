@@ -178,6 +178,20 @@ class Uncensored(unittest.TestCase):
         old = "\n\n> [!WARNING]\n> **📌 KEPT FOREVER: this uncensored chat is pinned and will NOT be deleted automatically. Press 📌 again to unpin.**"
         self.assertEqual(strip_footer("d" + old), "d")
 
+    def test_keep_release_status_lines_stripped_from_history(self):
+        kept = "\n\n> [!NOTE]\n> **📌 Kept on 14 Dec 2026, 15:40 — this chat will NOT be deleted automatically.**"
+        released = "\n\n> [!NOTE]\n> **🗑️ Released on 14 Dec 2026, 15:40 — this chat will be deleted 7 days after the last message (on 22 Dec 2026).**"
+        variant = "\n\n> [!NOTE]\n> **📌 Kept: this chat is never deleted automatically.**"
+        hist = {"messages": [
+            {"role": "assistant", "content": "a" + FOOTER_START + LINE + FOOTER_END + KEPT + kept},
+            {"role": "assistant", "content": "b" + WARNING + released},
+            {"role": "assistant", "content": "c" + variant},
+            {"role": "assistant", "content": "> [!NOTE]\n> **📌 Kept on purpose** in the middle\n\nmore"},
+        ]}
+        out = [m["content"] for m in asyncio.run(Filter().inlet(hist))["messages"]]
+        self.assertEqual(out[:3], ["a", "b", "c"])
+        self.assertEqual(out[3], "> [!NOTE]\n> **📌 Kept on purpose** in the middle\n\nmore")
+
 
 if __name__ == "__main__":
     unittest.main()

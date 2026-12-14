@@ -1,7 +1,7 @@
 """
 title: Answer stats
-description: One readable speed line at the bottom of each answer (tok/s, tokens, prompt speed, draft acceptance, cache) from llama.cpp timings. Answers from the uncensored model also get a box: red (deleted after 7 days) or amber (kept forever), matching the chat's pinned state. The inlet strips all of it from the chat history again, so the model never sees them.
-version: 1.7.0
+description: One readable speed line at the bottom of each answer (tok/s, tokens, prompt speed, draft acceptance, cache) from llama.cpp timings. Answers from the uncensored model also get a box: red (deleted after 7 days) or amber (kept forever), matching the chat's pinned state. The inlet strips all of it (and the dated Keep/Release lines) from the chat history again, so the model never sees them.
+version: 1.8.0
 """
 
 import re
@@ -22,6 +22,8 @@ KEPT_LINE = "📌 KEPT FOREVER: this uncensored chat will NOT be deleted automat
 WARNING = "\n\n> [!CAUTION]\n> **" + WARNING_LINE + "**"
 KEPT = "\n\n> [!WARNING]\n> **" + KEPT_LINE + "**"
 WARNING_RE = re.compile(r"\n\n> \[!(?:CAUTION|WARNING)\]\n> \*\*(?:⚠️ UNCENSORED|📌 KEPT FOREVER):[^\n]*\*\*\s*$")
+# Dated line the 📌 Keep and 🗑️ Release buttons add under the box (same pattern in keep_chat.py and release_chat.py)
+STATUS_RE = re.compile(r"\n\n> \[!NOTE\]\n> \*\*(?:📌 Kept|🗑️ Released)[^\n]*\*\*\s*$")
 
 
 async def is_pinned(metadata) -> bool:
@@ -38,7 +40,7 @@ async def is_pinned(metadata) -> bool:
 
 
 def strip_footer(text: str) -> str:
-    return FOOTER.sub("", WARNING_RE.sub("", text))
+    return FOOTER.sub("", WARNING_RE.sub("", STATUS_RE.sub("", text)))
 
 
 def _n(value) -> str:
