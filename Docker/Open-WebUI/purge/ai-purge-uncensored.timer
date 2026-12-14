@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily purge of uncensored-model chats older than 7 days
+
+[Timer]
+OnCalendar=*-*-* 04:17
+Persistent=true
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
