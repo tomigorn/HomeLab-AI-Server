@@ -102,7 +102,7 @@ aider --architect --model openai/qwen3.8-flash-next --editor-model openai/qwen4-
 | Privacy: users | each user sees only their own chats, files, folders; sharing, channels, notes, comments, memories, status, rating off (`USER_PERMISSIONS_*`, `ENABLE_*` in compose). Any user can still list other users' names, mail and last-active time (`/api/v1/users/search`, no setting in 0.14) |
 | Privacy: admins | `ENABLE_ADMIN_CHAT_ACCESS=false` (chats, chat list per user, Analytics messages/sessions), `ENABLE_ADMIN_EXPORT=false` (chat and DB export), `BYPASS_ADMIN_ACCESS_CONTROL=false` (admins no longer list or search all users' files; reading a file by its id still works if the id is known), notes off (0.14 lets admins read every note), `ENABLE_MESSAGE_RATING=false` (ratings store a chat snapshot that admins can export) |
 | Privacy: logs | `GLOBAL_LOG_LEVEL=INFO`, `AUDIT_LOG_LEVEL=NONE`: `docker logs open-webui` has request paths (chat ids), client IPs and times, no prompts or answers (bodies only at DEBUG). llama-server logs timings only. `answer_stats` and the `ai-stats` collector log nothing / counts only |
-| Privacy: limits | root on ai-server (the owner) can read `webui.db`, uploads and the vector DB directly: no disk encryption. Deleted data can stay in SSD blocks until overwritten (wear levelling). No backups of chats exist; the `webui.db.bak-*` files in the data volume are full DB copies from setup work (delete when no longer needed). Deleting a user leaves their uploaded files (0.14) |
+| Privacy: limits | root on ai-server (the owner) can read `webui.db`, uploads and the vector DB directly; disk encryption only protects a stolen disk ([Encryption](#encryption)). Deleted data can stay in SSD blocks until overwritten (wear levelling). No backups of chats exist; the `webui.db.bak-*` files in the data volume are full DB copies from setup work (delete when no longer needed). Deleting a user leaves their uploaded files (0.14) |
 | Purge uncensored chats | `purge/purge.py` (Python inside the container: it uses Open WebUI's own API and models), timer `ai-purge-uncensored` daily 04:17 UTC (`Persistent`, so it runs at the next boot when ai-server was off). Every chat with any message or model entry `qwen4-35b-a3b-uncensored` whose last activity is older than 7 days: chat, messages, view state, tags, `chat_file`, its files (zeroed, then deleted via the API) and their `file-<id>` vector collections (0.14's file delete leaves them), feedback, notifications, TTS/STT cache > 7 days. Then `secure_delete`, FTS `optimize`, `VACUUM`, `wal_checkpoint(TRUNCATE)` on `webui.db` and `chroma.sqlite3` (safe while the app runs). Journal shows counts only |
 | Default model | `DEFAULT_MODELS` in `.env` only seeds a fresh DB; change it later in Admin Settings > Models |
 | Speed per answer | global filter `answer_stats`: a marked footer at the bottom of each answer (`---` + italic line), e.g. `⏱ 82.4 s total (waited 3.1 s) · ⚡ 32.0 tok/s · 2,183 tokens in 68.2 s · prompt 10,154 tokens at 717 tok/s (14.2 s) · draft 49 % accepted · cache 3,157`. Total = wall time inlet → outlet; "waited" = total minus prompt + generation when > 1 s (queue, model switch). Its inlet strips the footer from earlier answers before each request, so the model never sees it. Raw llama.cpp `timings`: the ⓘ under the answer (built in) |
@@ -119,6 +119,26 @@ bash purge/install.sh                                    # install/enable the pu
 bash purge/test.sh                                       # purge end-to-end: throwaway user, fake 8-day-old chat, checks DB, disk, vectors, marker scan
 ssh ai-server-direct 'sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - --dry-run' < purge/purge.py   # what it would delete
 ssh ai-server-direct 'sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python -' < privacy_check.py         # two throwaway users + admin try to reach each other's data
+```
+
+## Encryption
+
+Open WebUI's data (`webui.db`, uploads, vector DB) moves into a LUKS2 volume that unlocks at boot only inside the home LAN (Clevis + Tang on fastpi). Status 2026-12-14: volume and boot unlock ready and tested; filesystem and data move pending.
+
+| Part | What |
+|---|---|
+| Volume | `/srv/open-webui.luks` on the boot SSD (20 GiB file, LUKS2, argon2id, aes-xts), mapper `open-webui`, ext4 mounted at `/srv/webui`, data in `/srv/webui/data` (bind mount into the container). Not on the WD: old drive, never the only copy |
+| Boot unlock | `open-webui-loop.service` attaches the file as a loop device → crypttab `open-webui UUID=… none luks,_netdev,nofail` → `clevis-luks-askpass.path` answers with the key from Tang (`http://192.168.1.2:7500`, signing key pinned by `thp`) → fstab `nofail,_netdev` mount → `open-webui-start.service` starts the container |
+| Slots | 0 = recovery passphrase (owner's password manager), 1 = Clevis/Tang (token 0) |
+| Tang down / outside the LAN | box boots, Open WebUI stays stopped; llama-server unaffected. Recovery: `sudo systemd-tty-ask-password-agent` + passphrase, or `sudo cryptsetup open /srv/open-webui.luks open-webui` |
+| Files | `Docker/Open-WebUI/luks/` (units, `setup-fs.sh`); Tang: fastpi repo `Docker/Tang/` |
+| Not encrypted | models, system, Docker logs (no chat text), `/tmp`; the running box: root and anyone with an SSH key read the mounted data. Protects a stolen or discarded disk, not a live box |
+
+```bash
+# ai-server: unlock test without reboot (Open WebUI stopped)
+sudo umount /srv/webui && sudo cryptsetup close open-webui
+sudo systemctl restart 'systemd-cryptsetup@open\x2dwebui.service'   # Clevis answers via Tang
+sudo clevis luks list -d /srv/open-webui.luks
 ```
 
 ## Stats
