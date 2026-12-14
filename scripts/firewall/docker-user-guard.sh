@@ -2,7 +2,8 @@
 # docker-user-guard.sh — allow-list for container traffic on ai-server (same pattern as fastpi's docker-user-lan-guard.sh).
 #
 # Published ports bypass INPUT (Docker DNATs them in PREROUTING), so ingress is filtered in DOCKER-USER by the original port:
-#   :3000 Open WebUI only from fastpi (Traefik: Authentik, wake gate), :8080 llama API from the LAN (VPN clients arrive NATed from fastpi), :9400 dcgm and :9401 Web-VPN status only from fastpi (ai-stats).
+#   only the TLS proxy (Docker/TLS-Proxy, client certificates) and only from fastpi: :3443 Open WebUI, :8443 llama API (LAN/VPN clients use https://ai-api.holy-grail.ch on fastpi), :9443 dcgm, :9444 Web-VPN status.
+#   The plaintext ports (:3000 Open WebUI, :8080 llama, :9400 dcgm, :9401 Web-VPN) are not reachable from the LAN; 127.0.0.1 and the docker networks keep using them.
 # Egress from the containers to the LAN or internet: Open WebUI only to Traefik 192.168.1.2:443 (OIDC back-channel, extra_hosts), web-vpn gluetun only WireGuard udp/51820 (its own kill switch covers the rest); llama-server, dcgm, the proxies and everything else: nothing.
 # Traffic between containers on one bridge never reaches FORWARD here (br_netfilter is not loaded) and Docker's internal networks (bench, replay) are dropped by Docker itself; only eno+ is matched.
 # Drops are logged rate-limited (journal: `ai-fw-drop-in:` / `ai-fw-drop-out:`).
@@ -13,8 +14,9 @@
 set -euo pipefail
 
 IFACE=eno+
-LAN=192.168.1.0/24
-FASTPI=192.168.1.2/32      # Traefik, ai-stats, AdGuard
+FASTPI=192.168.1.2/32      # Traefik, waker, ai-stats
+TLS_PORTS="3443 8443 9443 9444"
+PUBLISHED6=3000,8080,9400,9401,3443,8443,9443,9444
 WEBUI=172.30.10.11/32      # open-webui
 GLUETUN=172.30.10.20/32    # web-vpn-gluetun (Proton WireGuard)
 WG_PORT=51820
@@ -26,10 +28,7 @@ v4() {
   iptables -F DOCKER-USER
   iptables -A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
   dnat() { iptables -A DOCKER-USER -i "$IFACE" -s "$1" -p tcp -m conntrack --ctstate DNAT --ctorigdstport "$2" -j RETURN; }
-  dnat "$FASTPI" 3000
-  dnat "$LAN" 8080
-  dnat "$FASTPI" 9400
-  dnat "$FASTPI" 9401
+  for p in $TLS_PORTS; do dnat "$FASTPI" "$p"; done
   iptables -A DOCKER-USER -i "$IFACE" $LOG "ai-fw-drop-in: "
   iptables -A DOCKER-USER -i "$IFACE" -j DROP
   iptables -A DOCKER-USER -o "$IFACE" -s "$WEBUI" -d "$FASTPI" -p tcp --dport 443 -j RETURN
@@ -43,7 +42,7 @@ v6() {
   ip6tables -N HOST-GUARD6 2>/dev/null || true
   ip6tables -C INPUT -j HOST-GUARD6 2>/dev/null || ip6tables -I INPUT -j HOST-GUARD6
   ip6tables -F HOST-GUARD6
-  ip6tables -A HOST-GUARD6 -i "$IFACE" -p tcp -m multiport --dports 3000,8080,9400,9401 -j DROP
+  ip6tables -A HOST-GUARD6 -i "$IFACE" -p tcp -m multiport --dports "$PUBLISHED6" -j DROP
   ip6tables -A HOST-GUARD6 -j RETURN
 }
 
