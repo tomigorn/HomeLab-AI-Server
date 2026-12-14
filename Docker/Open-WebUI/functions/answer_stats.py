@@ -1,7 +1,7 @@
 """
 title: Answer stats
 description: One readable speed line at the bottom of each answer (tok/s, tokens, prompt speed, draft acceptance, cache) from llama.cpp timings. Answers from the uncensored model also get a deletion warning line. The inlet strips both from the chat history again, so the model never sees them.
-version: 1.4.0
+version: 1.5.0
 """
 
 import re
@@ -17,7 +17,7 @@ FOOTER = re.compile(r"\n\n---\n\*(?:⏱|⚡) [^\n]*\*\s*$")
 
 
 UNCENSORED_MODEL = "qwen4-35b-a3b-uncensored"
-WARNING_LINE = "⚠️ UNCENSORED: this chat is deleted 7 days after the last message unless pinned 📌. Deleting is final."
+WARNING_LINE = "⚠️ UNCENSORED: this chat is deleted 7 days after the last message unless you press 📌 Keep (button below this answer). Deleting is final."
 WARNING = "\n\n> [!CAUTION]\n> **" + WARNING_LINE + "**"
 WARNING_RE = re.compile(r"\n\n> \[!CAUTION\]\n> \*\*⚠️ UNCENSORED:[^\n]*\*\*\s*$")
 

@@ -1,5 +1,5 @@
 # Runs inside the open-webui container: creates or updates a function through Open WebUI's own REST API and makes it active and global.
-# Usage: python install.py <id> <file>
+# Usage: python install.py <id> <file> [local]   (local = active but not global, e.g. an action assigned to one model by assign_action.py)
 import asyncio
 import json
 import re
@@ -30,7 +30,7 @@ def call(token, method, path, data=None):
         raise SystemExit(f"{method} {path}: {e.code} {e.read().decode()[:300]}")
 
 
-async def main(fid, path):
+async def main(fid, path, local=False):
     admin = await Users.get_super_admin_user()
     auth, _, _ = await Auths.get_auth_user_session(admin.id, None)
     token = create_token({"id": admin.id, "typ": "session", "session_stamp": auth.session_stamp}, timedelta(minutes=5))  # leak-check: ok
@@ -46,10 +46,10 @@ async def main(fid, path):
     fn = call(token, "GET", f"/id/{fid}")
     if not fn["is_active"]:
         call(token, "POST", f"/id/{fid}/toggle")
-    if not fn["is_global"]:
+    if fn["is_global"] == local:
         call(token, "POST", f"/id/{fid}/toggle/global")
     fn = call(token, "GET", f"/id/{fid}")
     print("active", fn["is_active"], "global", fn["is_global"])
 
 
-asyncio.run(main(sys.argv[1], sys.argv[2]))
+asyncio.run(main(sys.argv[1], sys.argv[2], sys.argv[3:] == ["local"]))
