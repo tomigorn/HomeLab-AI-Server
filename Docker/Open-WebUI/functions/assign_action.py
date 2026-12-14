@@ -1,5 +1,5 @@
-# Runs inside the open-webui container: adds an action function to one model's meta.actionIds (idempotent), through Open WebUI's own API.
-# Usage: python assign_action.py <model id> <function id>
+# Runs inside the open-webui container: sets the action functions in one model's meta.actionIds, in the given order (idempotent; removes pin_chat), through Open WebUI's own API.
+# Usage: python assign_action.py <model id> <function id> [<function id> ...]
 import asyncio
 import json
 import sys
@@ -20,17 +20,18 @@ def call(token, method, url, data=None):
         return json.loads(resp.read() or b"null")
 
 
-async def main(model_id, fid):
+async def main(model_id, fids):
     admin = await Users.get_super_admin_user()
     auth, _, _ = await Auths.get_auth_user_session(admin.id, None)
     token = create_token({"id": admin.id, "typ": "session", "session_stamp": auth.session_stamp}, timedelta(minutes=5))  # leak-check: ok
     model = call(token, "GET", API + "?id=" + urllib.parse.quote(model_id))
     ids = model["meta"].get("actionIds") or []
-    if fid not in ids:
-        model["meta"]["actionIds"] = ids + [fid]
+    new = [i for i in ids if i not in fids and i != "pin_chat"] + fids
+    if new != ids:
+        model["meta"]["actionIds"] = new
         call(token, "POST", API + "/update", model)
     model = call(token, "GET", API + "?id=" + urllib.parse.quote(model_id))
     print(model_id, "actionIds", model["meta"].get("actionIds"))
 
 
-asyncio.run(main(sys.argv[1], sys.argv[2]))
+asyncio.run(main(sys.argv[1], sys.argv[2:]))

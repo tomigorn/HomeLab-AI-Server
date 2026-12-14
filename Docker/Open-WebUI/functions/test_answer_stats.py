@@ -175,6 +175,8 @@ class Uncensored(unittest.TestCase):
         hist = {"messages": [{"role": "assistant", "content": "a" + KEPT}, {"role": "assistant", "content": "b" + FOOTER_START + LINE + FOOTER_END + WARNING}]}
         self.assertEqual([m["content"] for m in asyncio.run(Filter().inlet(hist))["messages"]], ["a", "b"])
         self.assertEqual(strip_footer("c" + KEPT), "c")
+        old = "\n\n> [!WARNING]\n> **📌 KEPT FOREVER: this uncensored chat is pinned and will NOT be deleted automatically. Press 📌 again to unpin.**"
+        self.assertEqual(strip_footer("d" + old), "d")
 
 
 if __name__ == "__main__":

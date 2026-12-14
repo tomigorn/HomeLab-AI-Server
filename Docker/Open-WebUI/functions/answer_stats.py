@@ -1,7 +1,7 @@
 """
 title: Answer stats
-description: One readable speed line at the bottom of each answer (tok/s, tokens, prompt speed, draft acceptance, cache) from llama.cpp timings. Answers from the uncensored model also get a box: red (deleted after 7 days) or amber (pinned, kept forever), matching the chat's pinned state. The inlet strips all of it from the chat history again, so the model never sees them.
-version: 1.6.0
+description: One readable speed line at the bottom of each answer (tok/s, tokens, prompt speed, draft acceptance, cache) from llama.cpp timings. Answers from the uncensored model also get a box: red (deleted after 7 days) or amber (kept forever), matching the chat's pinned state. The inlet strips all of it from the chat history again, so the model never sees them.
+version: 1.7.0
 """
 
 import re
@@ -18,7 +18,7 @@ FOOTER = re.compile(r"\n\n---\n\*(?:⏱|⚡) [^\n]*\*\s*$")
 
 UNCENSORED_MODEL = "qwen4-35b-a3b-uncensored"
 WARNING_LINE = "⚠️ UNCENSORED: this chat is deleted 7 days after the last message unless you press 📌 Keep. Deleting is final."
-KEPT_LINE = "📌 KEPT FOREVER: this uncensored chat is pinned and will NOT be deleted automatically. Press 📌 again to unpin; it will then be deleted 7 days after the last message."
+KEPT_LINE = "📌 KEPT FOREVER: this uncensored chat will NOT be deleted automatically. Press 🗑️ Release to let it be deleted 7 days after the last message."
 WARNING = "\n\n> [!CAUTION]\n> **" + WARNING_LINE + "**"
 KEPT = "\n\n> [!WARNING]\n> **" + KEPT_LINE + "**"
 WARNING_RE = re.compile(r"\n\n> \[!(?:CAUTION|WARNING)\]\n> \*\*(?:⚠️ UNCENSORED|📌 KEPT FOREVER):[^\n]*\*\*\s*$")
