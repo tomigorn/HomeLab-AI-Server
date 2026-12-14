@@ -20,13 +20,14 @@ Local LLM box for chat and coding: llama.cpp + Open WebUI on `ai-server` (192.16
 | `Docker/Llama-Cpp` | `llama.cpp:server-cuda-v1.1.1` in router mode, two models (see [Models](#models)) |
 | `Docker/Open-WebUI` | Open WebUI 0.14.0, filter function `answer_stats` (`functions/`) |
 | `Docker/GPU-Exporter` | NVIDIA `dcgm-exporter` 4.8.0-4.10.0 (`:9400`, GPU fields from `counters.csv`) |
+| `Docker/TLS-Proxy` | nginx 1.31.7 (unprivileged): TLS 1.3 + client certificate in front of every port fastpi uses, see [Backend TLS](#backend-tls) |
 | `Docker/Web-VPN` | web search of the uncensored model only through a ProtonVPN tunnel: gluetun v3.41.3, SearXNG, own `web-fetch` (Rust); status `:9401`. Paused until its own key ([README](Docker/Web-VPN/README.md)) |
 
 ## Access
 | What | Where | Who |
 |---|---|---|
 | Chat | `https://ai.holy-grail.ch` (fastpi Traefik `ai.yml`, Authentik forward auth + OIDC `ai-login`) | Authentik group `ai-users` |
-| API (OpenAI-compatible) | `http://192.168.1.196:8080/v1`, header `Authorization: Bearer <key>` | LAN + VPN, key in `Docker/Llama-Cpp/secrets/api-keys` |
+| API (OpenAI-compatible) | `https://ai-api.holy-grail.ch/v1` (fastpi Traefik `ai-api.yml`, `local-networks`, name only in AdGuard), header `Authorization: Bearer <key>` | LAN + VPN, key in `Docker/Llama-Cpp/secrets/api-keys` |
 
 Authentik setup: fastpi repo `Docker/Authentik/scripts/provision-ai-sso.py`.
 
@@ -35,7 +36,7 @@ Authentik setup: fastpi repo `Docker/Authentik/scripts/provision-ai-sso.py`.
 |---|---|
 | DNS | AdGuard on fastpi `192.168.1.2` only (netplan `nameservers`, DHCP/RA DNS ignored), no router fallback: a fallback would send lookups to the router's upstream and resolved stays on it. fastpi down = no DNS, but Tang, Traefik and the waker are on fastpi too |
 | OIDC back-channel | Open WebUI `extra_hosts: sso.holy-grail.ch:192.168.1.2`: discovery, token and userinfo go straight to Traefik (valid certificate on the LAN), never via Cloudflare |
-| Ingress (`DOCKER-USER`, by original port) | `:3000` only from fastpi (Traefik), `:8080` from `192.168.1.0/24` (VPN clients arrive NATed from fastpi), `:9400` and `:9401` only from fastpi; everything else from `eno+` dropped. IPv6: `HOST-GUARD6` drops the same ports (docker-proxy listens on `[::]`) |
+| Ingress (`DOCKER-USER`, by original port) | only the TLS proxy, only from fastpi: `:3443`, `:8443`, `:9443`, `:9444`; everything else from `eno+` dropped, also plaintext `:8080` (llama, still published on `0.0.0.0` until its next planned recreate; then `API_PORT=127.0.0.1:8080`). `:3000`, `:9400`, `:9401` are bound to `127.0.0.1`. IPv6: `HOST-GUARD6` drops all these ports (docker-proxy listens on `[::]`) |
 | Egress from containers | Open WebUI only `192.168.1.2:443`, web-vpn gluetun only udp/51820 (WireGuard; its own kill switch does the rest); llama-server, dcgm, the bench/replay proxies and every other container: nothing. Between containers and on the internal bench/replay networks nothing changes (no `br_netfilter`, only `eno+` is matched) |
 | Drops | journal, rate-limited: `journalctl -k | grep ai-fw-drop` |
 | Persist | `netfilter-persistent` restores `/etc/iptables/rules.v4/v6` (only `DOCKER-USER`, `HOST-GUARD6`) at boot before Docker; Docker keeps `DOCKER-USER` on restarts. Never `netfilter-persistent save` or `reload` |
@@ -46,6 +47,36 @@ Authentik setup: fastpi repo `Docker/Authentik/scripts/provision-ai-sso.py`.
 sudo bash scripts/firewall/test_guard.sh
 rsync -a scripts/firewall ai-server-direct:HomeLab-AI-Server/scripts/
 ssh ai-server-direct 'sudo bash ~/HomeLab-AI-Server/scripts/firewall/docker-user-guard.sh --persist'
+```
+
+## Backend TLS
+No plaintext HTTP between fastpi and ai-server (2026-12-14). `Docker/TLS-Proxy` (nginx, uid 101, read-only, `172.30.10.30`) ends TLS 1.3 and requires a client certificate of our own CA; behind it plain HTTP only inside network `ai`.
+
+| Port | Backend | Client certificate (CN) |
+|---|---|---|
+| `:3443` | Open WebUI | `traefik` (all), `waker` (`/health` only) |
+| `:8443` | llama router | `traefik` (all; bearer key still checked), `waker` + `ai-stats` (`/v1/models`, `/models`, `/metrics` only) |
+| `:9443` | dcgm-exporter | `ai-stats` |
+| `:9444` | Web-VPN status | `ai-stats` |
+
+| Part | Where |
+|---|---|
+| CA (EC P-256, 10 years) | fastpi `/root/ai-tls-ca` (root only, key never copied), `scripts/tls/ai-tls-ca.sh` |
+| Server cert (`ai-server.lan`, `ai-server`, `192.168.1.196`; 396 days) | `Docker/TLS-Proxy/secrets/` (ai-server: key owned 101, mode 400) |
+| Traefik | `traefik/secrets/ai-tls/` (owner 65026), transport `ai-server-tls` in `dynamic/ai-api.yml`, `serverName: ai-server.lan` |
+| AI-Server-Waker | `secrets/waker.*`, `ai-ca.crt` (owner 65070), env `AI_TLS_*` |
+| ai-stats | fastpi `~/Projects/Docker/grafana/secrets/ai-tls/` |
+
+Why our own CA and not Let's Encrypt: the name is internal, a DNS-01 token on ai-server could edit the whole zone, and the CA also signs the client certificates (only Traefik, the waker and ai-stats get in).
+
+```sh
+# fastpi, ~/HomeLab-AI-Server: tests
+bash scripts/tls/test_ca.sh
+bash Docker/TLS-Proxy/test_proxy.sh                     # proxy against fakes: who may reach what
+# rotation (certs end 2028-01-14; check: sudo bash scripts/tls/ai-tls-ca.sh expiry /root/ai-tls-ca/issued/server)
+sudo bash scripts/tls/ai-tls-ca.sh server /root/ai-tls-ca /root/ai-tls-ca/issued/server
+sudo bash scripts/tls/ai-tls-ca.sh client /root/ai-tls-ca traefik /root/ai-tls-ca/issued/traefik   # waker, ai-stats alike
+# install as at the start (owners above), then: ai-server `docker compose restart tls-proxy`; fastpi touch traefik/dynamic/ai-api.yml, restart ai-server-waker, systemctl --user restart ai-stats
 ```
 
 ## Deploy
@@ -95,7 +126,7 @@ OpenCode, Cline and Continue set up for clarify → plan → build in small chec
 A stronger planner writes the plan, Qwen4 with thinking off applies it (Aider architect mode). Analysis and eval plan: notes page `ai-server-planner-worker`.
 ```sh
 # any LAN box, key from Docker/Llama-Cpp/secrets/api-keys:
-export OPENAI_API_BASE=http://192.168.1.196:8080/v1 OPENAI_API_KEY=<key>
+export OPENAI_API_BASE=https://ai-api.holy-grail.ch/v1 OPENAI_API_KEY=<key>
 aider --architect --model openai/qwen3.8-flash-next --editor-model openai/qwen4-35b-a3b-nothink --editor-edit-format editor-diff --model-settings-file architect.yml
 ```
 - `architect.yml`: ai-server `/home/ai/bench/aider/settings/architect.yml` (editor: thinking off via `extra_body`; planners: 1800 s timeout).

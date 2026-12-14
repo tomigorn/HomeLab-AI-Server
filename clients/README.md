@@ -27,7 +27,7 @@ cp clients/AGENTS.md <project>/AGENTS.md
 Unattended: `opencode run --agent build "Do the next unchecked step of docs/working/plan.md."`
 
 ## VS Code: Cline
-- Provider "OpenAI Compatible", Base URL `http://192.168.1.196:8080/v1`, key, Model ID `qwen4-35b-a3b`, Context Window 65536.
+- Provider "OpenAI Compatible", Base URL `https://ai-api.holy-grail.ch/v1`, key, Model ID `qwen4-35b-a3b`, Context Window 65536.
 - Copy `AGENTS.md` to the project root (Cline reads it) and `clients/cline/skills/*` to `<project>/.cline/skills/`.
 - `/clarify` in Plan mode (read-only: questions), then Act mode for `spec.md`, `/plan`, `/build-next` (new task per step).
 - Cline sends no thinking cap: the model thinks uncapped; the rules still forbid drafting code in thinking.

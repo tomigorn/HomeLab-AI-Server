@@ -39,4 +39,5 @@
 - ✋ Web-VPN key: Proton account → new WireGuard configuration only for ai-server's web search (not mouse's), then `install -m 600 /dev/stdin Docker/Web-VPN/secrets/wireguard_private_key` on fastpi (paste, Ctrl-D) and tell Claude to deploy and start it, why: mouse's key in a second tunnel knocks mouse (tested 2026-12-14); key creation needs your Proton login. Steps: `Docker/Web-VPN/README.md`, section Key.
 
 ## Done
+- ✅ Backend TLS: no plaintext HTTP between fastpi and ai-server or from LAN/VPN clients; TLS proxy with client certificates (own CA on fastpi), coding API at `https://ai-api.holy-grail.ch/v1`, plaintext ports closed → README Backend TLS (2026-12-14)
 - ✅ AI stack: port allow-list and egress firewall, OIDC over the LAN, voice off, discards in the encrypted volume, SearXNG privacy engines, host hardening (security review, no-owner part) → [spec](specs/archive/security-review-fixes.md) (2026-12-14)

@@ -17,7 +17,7 @@ web-fetch refuses everything but http/https, URLs with credentials, local names 
 | From | To | |
 |---|---|---|
 | Open WebUI `172.30.10.11` | `:8088` web-fetch | allowed |
-| host / LAN via published `:9401` | `:8089` status | allowed |
+| host via published `127.0.0.1:9401`, fastpi via the TLS proxy `:9444` | `:8089` status | allowed |
 | anything else on network `ai` | any port of `172.30.10.20` (incl. DNS, control server, SearXNG) | dropped |
 | web-fetch (uid 65060), SearXNG (uid 977) | anything over `eth0` (LAN, other containers) | rejected: they only reach the tunnel and `127.0.0.1` |
 
@@ -28,7 +28,7 @@ Only the uncensored model searches: model capability `web_search` true there, ex
 |---|---|
 | Container health | gluetun built-in; SearXNG and web-fetch also need `eth0` in their netns (old netns after a gluetun restart = unhealthy) |
 | netns watch | ai-server `web-vpn-netns-watch.timer` (30 s, `web-fetch netns-watch`): gluetun healthy and a container in an old netns → `docker restart` it, max 2 per 10 min, then gives up (alert below) |
-| Status pull | fastpi `ai-stats` (fastpi repo `Docker/grafana/ai-stats`) reads `:9401/status` every 15 s → `ai_webvpn_*`; exit IP compared with the home IP |
+| Status pull | fastpi `ai-stats` (fastpi repo `Docker/grafana/ai-stats`) reads `/status` through the TLS proxy `:9444` (client cert) every 15 s → `ai_webvpn_*`; exit IP compared with the home IP |
 | Alerts | `AiWebVpnExitIsHome` (critical), `AiWebVpnDown` (warning, 15 min, only while ai-server is up and not paused), `AiWebVpnPaused` (weekly line): fastpi repo `Docker/grafana/prometheus/rules/ai-stats.yml` |
 
 Paused = no `secrets/wireguard_private_key` on fastpi: a known state, not an outage.
