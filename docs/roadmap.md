@@ -13,6 +13,8 @@
 - 🔨 Disk encryption for Open WebUI data: LUKS2 file + Clevis/Tang (fastpi), data moved, plaintext shredded, unlock chain tested without reboot; open: reboot test, then delete the in-volume backup → README Encryption
 - 🔨 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (2026-12-14: idle watcher `scripts/idle-watcher/` live in dry-run with `/etc/ai-keep-awake`; next: arm it after the benchmarks, real cold wake)
 
+- 📋 Physical-access protection: TPM 2.0 module (board header) + Secure Boot + full-disk LUKS, unlock only with Tang AND TPM (unattended wake keeps working) — reinstall; later (owner 2026-12-14). Until then Tang-only: protects against a stolen box, not against tampering at home
+
 ## Benchmarks and comparison
 - ✅ Speed: llama-bench Q4 / Q6 (Q6 −21 % generation, Q4 stays default) (2026-12-14)
 - ✅ HumanEval+ (EvalPlus, all 164): HumanEval 95.1 %, HumanEval+ 90.2 % (2026-12-14)
