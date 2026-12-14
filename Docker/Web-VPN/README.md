@@ -1,5 +1,5 @@
 # Web-VPN
-Web search for the uncensored model, plus our own private search index (YaCy). Every request it causes (search, page, DNS, crawl) leaves the house only through a ProtonVPN WireGuard tunnel (gluetun). No tunnel, no web: search fails instead of going direct. The main model has no web search.
+Web search for every model (main, uncensored, future ones), plus our own private search index (YaCy). Every request it causes (search, page, DNS, crawl) leaves the house only through a ProtonVPN WireGuard tunnel (gluetun). No tunnel, no web: search fails instead of going direct.
 
 **State 2026-12-14: paused.** Built and tested; stopped until the tunnel has its own WireGuard key (section Key). Until then web search answers "no results".
 
@@ -23,7 +23,7 @@ web-fetch refuses everything but http/https, URLs with credentials, local names 
 | web-fetch (uid 65060), SearXNG (uid 977), YaCy (uid 100) | anything over `eth0` (LAN, other containers) | rejected: they only reach the tunnel and `127.0.0.1` |
 | SearXNG (search), web-fetch (status, crawl start) | YaCy `127.0.0.1:8090` | allowed, inside the netns only; admin pages need the password (`secrets/yacy.env`, HTTP digest), localhost alone is no admin |
 
-Only the uncensored model searches: model capability `web_search` true there, explicitly false on the main model (missing = true). The uncensored model uses legacy function calling with `builtin_tools` off: Open WebUI's native `fetch_url` tool would open URLs from the home IP.
+Every model searches (owner 2026-12-14): capability `web_search` true and `builtin_tools` false on both models and in `models.default_metadata` (new models inherit it), `function_calling` legacy in the models and in `models.default_params`. Open WebUI's native `fetch_url` tool would open URLs from the home IP; native mode with `builtin_tools` false injects no tool at all, and the search handler only runs in legacy mode, so a switch in chat controls means no search, never a direct fetch.
 
 ## YaCy (own index)
 Our own search index for niche results (Swiss law, tax and government, homelab and AI docs) that the big engines rank low. SearXNG asks it next to DuckDuckGo, Brave and Qwant.
