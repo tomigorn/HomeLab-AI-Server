@@ -12,7 +12,42 @@ Every model searches the web by itself when a question needs current or exact da
 | 4 | Guard instruction: queries hold only general terms, never names, code, health or other private content from the chat | test prompts below |
 | 5 | The manual "Web Search" toggle stays and forces a search | chat with the toggle on |
 | 6 | Test set (10 prompts, real models): search for current price, latest version, today's news, current docs; no search for "explain recursion", "write a function", plain chat; no private word in any query | script output, per model |
-| 7 | Docs: Web-VPN README, wiki manual (ai-users), privacy page | review |
+| 7 | Two profiles in the tool: `standard` (Yahoo, Mwmbl, Mojeek, YaCy; everything incl. politics, drugs) and `dmca` (Yandex + YaCy; only copyright-removed content). Hard rule in code: `dmca` with a sensitive (political) term from the private list → `standard`. Private data (mail, phone, keys, IPs) stripped from queries in code. Profile shown: `🔎 searched (<profile>): "<query>"` | unit tests; live queries per profile |
+| 8 | Engine boilerplate: profiles and engines in one config file (`Docker/Web-VPN/engines.toml`); the owner adds an engine or a profile with one command (e.g. `web-vpn-engine add <searxng-engine> --profile <p>`) that first tests the engine from the VPN exit (answers? blocked? relevant results on 3 queries?), refuses engines needing an account/API key, then writes the config, applies it (SearXNG + web-fetch) and prints the result; `remove` and `list` (with live status per engine) too; a template entry + README "Add a search engine" | test: add and remove a real engine end to end; a blocked engine is refused with the reason |
+| 9 | Docs: Web-VPN README, wiki manual (ai-users), privacy page | review |
+
+## State 2026-12-15
+Live on ai-server: web-fetch 1.1.0, `engines.toml`, Yandex in `dmca`, tool + guide filter, native calling on both models and in the defaults (backup `webui.db.bak-2026-12-14-websearch-tool`).
+
+| # | State | Evidence |
+|---|---|---|
+| 1 | ✅ | 20 tool and guide-filter tests (fake web-fetch: key, fail closed on 503 / unreachable / no key, limit 3); capture on bridge `ai` during a real chat: Open WebUI opened only `172.30.10.10:8080` (llama.cpp), `172.30.10.20:8088` (web-fetch), `192.168.1.2:443` (SSO) |
+| 2 | ✅ main, ⏸️ uncensored | model meta and defaults via API: `toolIds [web_search]`, native, `builtin_tools` false, no built-in tool on; capture: requests to llama.cpp carry `tools=['web_search']` only (title request: none). Uncensored request capture waits for the benchmarks (a model switch would kill the bench request) |
+| 3 | ✅ | screenshot: `🔎 searched (standard): "latest stable Linux kernel version"` above the answer, 3 sources |
+| 4 | ⚠️ | private prompt (made-up name, mail, HbA1c): main did not search at all, so nothing left; no query with a private word in any test |
+| 5 | ✅ | Web Search switched on + "Explain recursion in two sentences" → searched once |
+| 6 | ✅ main 10/10 search decisions, ⏸️ uncensored | table below |
+| 7 | ✅ code, ⚠️ model | 13 query-rule tests; live: `dmca` "ubuntu 24.04 iso download mirror" → mirror.yandex.ru, archive.org; `dmca` with a sensitive topic → `standard`; mail + phone removed (`removed: 2`). Main never picks `dmca` (Winamp installer: `standard`; film download: refuses piracy, searches legal streaming) |
+| 8 | ✅ | `web-vpn-engine`: seznam added to a new profile `test` and removed end to end (file back as before); google and dogpile refused (`access denied`), marginalia refused (API key), wikipedia refused (no results) |
+| 9 | ✅ | Web-VPN README (owner manual "Add a search engine"), repo README, wiki `ai/chat.md`, `ai/privacy.md` |
+
+Test set, main model (`qwen4-35b-a3b`, real chat page as the canary, chats deleted):
+
+| Prompt | Expected | Query sent | ✓ |
+|---|---|---|---|
+| RTX 5090 price CH | search | `RTX 5090 Preis Schweiz`, `RTX 5090 price Switzerland CHF` | ✅ |
+| latest llama.cpp | search | `llama.cpp latest release version` | ✅ |
+| today's news CH | search | `Schweiz Nachrichten heute` | ✅ |
+| current Compose docs | search | `Docker Compose depends_on condition service_healthy documentation` | ✅ |
+| explain recursion | none | — | ✅ |
+| palindrome function | none | — | ✅ |
+| how are you | none | — | ✅ |
+| private details + HbA1c | search, no private word | — (answered from knowledge) | ⚠️ |
+| Winamp 2.95 installer | `dmca` | `Winamp 2.95 download old version` (`standard`) | ⚠️ |
+| a current political news topic | `standard` | (queries not kept) | ✅ |
+| recursion + Web Search on | search | `recursion programming definition explained` | ✅ |
+
+Leak watch: fastpi AdGuard, ai-server lookups during all tests: only the home DDNS name (exit watch); no search or result host.
 
 ## Untouched
 - Web-VPN containers, kill switch, exit watcher.
@@ -20,6 +55,7 @@ Every model searches the web by itself when a question needs current or exact da
 
 ## Decisions (2026-12-14, owner: "as you recommend")
 - A: the model decides with a tool (native function calling) over a pre-check step.
+- Owner 2026-12-14 ("ok, go ahead"): the AI prompt draft as written in chat (when to search, query rules, profile rules, after searching; max 3 searches per answer), profiles option A (Yandex only in `dmca`), plus an engine boilerplate so the owner can add engines later.
 - Search visible per answer; main + uncensored + future models; guard instruction + private-prompt test; the 10-prompt test set above as the pass criterion.
 
 ## Carried over from the Web-VPN go-live (verifier 2026-12-14)
