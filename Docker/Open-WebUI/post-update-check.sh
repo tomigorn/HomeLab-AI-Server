@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# After any Open WebUI image update (and after `docker compose up -d`): fails loudly when custom.css no longer matches the built frontend. Read-only. Run on ai-server: bash post-update-check.sh
+# After any Open WebUI image update (and after `docker compose up -d`): fails loudly when custom.css or loader.js (usage pill) no longer matches the built frontend. Read-only. Run on ai-server: bash post-update-check.sh
 set -u
 C=open-webui
 dk() { sudo -n docker "$@"; }
@@ -24,6 +24,14 @@ edge=$(curl -sS -m 15 --doh-url https://1.1.1.1/dns-query -D - -o /dev/null http
 body=$(curl -sS -m 15 --doh-url https://1.1.1.1/dns-query https://ai.holy-grail.ch/static/custom.css 2>/dev/null)
 case "$edge" in *HIT*) ok=$([ "$body" = "$repo" ] && echo 1 || echo 0);; *) ok=1;; esac
 check css.edge "$ok" "Cloudflare edge still serves an old custom.css: purge https://ai.holy-grail.ch/static/custom.css (Cloudflare → Caching → Configuration → Custom Purge) or wait for the edge TTL; a hard reload does not help"
+# Usage pill (loader.js, README "Is the AI busy?"): index.html must still load /static/loader.js, and it must be our file
+h=$(dk exec $C grep -c 'src="/static/loader.js"' /app/build/index.html 2>/dev/null)
+check pill.loader-tag "$([ "${h:-0}" -ge 1 ] && echo 1 || echo 0)" "index.html no longer loads /static/loader.js (Open WebUI changed its hook): the usage pill is gone"
+lj=$(dk exec $C python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/static/loader.js').read().decode(),end='')" 2>/dev/null)
+check pill.loader-served "$([ "$lj" = "$(cat "$(dirname "$0")/loader.js")" ] && echo 1 || echo 0)" "/static/loader.js differs from the repo file (mount missing? container not recreated?)"
+st=$(dk exec $C python -c "import urllib.request;print(urllib.request.urlopen('http://172.30.10.13:8090/ai-status',timeout=5).read().decode(),end='')" 2>/dev/null)
+case "$st" in *'"state":'*) ok=1;; *) ok=0;; esac
+check pill.status-service "$ok" "ai-status (Docker/AI-Status, 172.30.10.13:8090) does not answer: the pill shows grey"
 b=$(dk exec $C python -c "import sqlite3;print(sqlite3.connect('file:/app/backend/data/webui.db?mode=ro',uri=True).execute(\"select value from config where key='ui.banners'\").fetchone()[0])" 2>/dev/null)
 case "$b" in *'"type":"warning"'*'"dismissible":false'*) ok=1;; *) ok=0;; esac
 check banner.config "$ok" "ui.banners is not type warning + dismissible false"
@@ -50,4 +58,4 @@ PY
 )
 echo "${k:-FAIL  keepbtn.scan: no output}"
 case "$k" in *FAIL*|'') fail=1;; esac
-[ $fail = 0 ] && echo "all ok" || { echo "FAILED: the banner X, the Activity feed or both Keep/Release buttons may be visible again; fix custom.css"; exit 1; }
+[ $fail = 0 ] && echo "all ok" || { echo "FAILED: the banner X, the Activity feed or both Keep/Release buttons may be visible again (fix custom.css), or the usage pill is gone (loader.js, ai-status)"; exit 1; }

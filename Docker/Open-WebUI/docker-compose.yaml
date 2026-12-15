@@ -101,6 +101,11 @@ services:
         source: ./custom.css
         target: /app/build/static/custom.css
         read_only: true
+      # Usage pill (README "Is the AI busy?"): Open WebUI's index.html loads /static/loader.js (shipped empty); data from Docker/AI-Status via /ai-status
+      - type: bind
+        source: ./loader.js
+        target: /app/build/static/loader.js
+        read_only: true
     ports:
       - ${WEBUI_PORT}:8080
     # OIDC back-channel (discovery, token, userinfo) straight to Traefik on fastpi, never via Cloudflare; Traefik serves the valid certificate on the LAN
