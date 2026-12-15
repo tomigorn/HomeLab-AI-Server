@@ -9,7 +9,7 @@ net=tlsproxy-test-$$
 SUB=${TEST_SUBNET:-10.250.250}   # the real 172.30.10.0/24 may be taken on the test host
 t=$(mktemp -d)
 cleanup() {
-  docker rm -f "$net-proxy" "$net-up10" "$net-up11" "$net-up12" "$net-up20" >/dev/null 2>&1
+  docker rm -f "$net-proxy" "$net-up10" "$net-up11" "$net-up12" "$net-up13" "$net-up20" >/dev/null 2>&1
   docker network rm "$net" >/dev/null 2>&1
   rm -r -- "$t"
 }
@@ -34,7 +34,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self,*a): pass
 http.server.ThreadingHTTPServer(("",int(sys.argv[2])),H).serve_forever()'
 up() { docker run -d --name "$net-up$1" --network "$net" --ip "$SUB.$1" python:3.13-alpine python -c "$fake" "$2" "$3" >/dev/null; }
-up 10 llama 8080; up 11 webui 8080; up 12 dcgm 9400; up 20 webvpn 8089
+up 10 llama 8080; up 11 webui 8080; up 12 dcgm 9400; up 13 aistatus 8090; up 20 webvpn 8089
 docker run -d --name "$net-proxy" --network "$net" --ip "$SUB.30" --user 101:101 --read-only --tmpfs /tmp --cap-drop ALL \
   --security-opt no-new-privileges:true -e NGINX_ENTRYPOINT_QUIET_LOGS=1 \
   -v "$t/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$t/c/server.crt:/tls/server.crt:ro" -v "$t/c/server.key:/tls/server.key:ro" -v "$t/c/ca.crt:/tls/ca.crt:ro" \
@@ -62,6 +62,10 @@ expect "waker -> Open WebUI /health" waker 3443 /health 200 "webui /health"
 expect "waker not -> Open WebUI pages" waker 3443 / 403
 expect "ai-stats not -> Open WebUI" ai-stats 3443 /health 403
 expect "unknown CN not -> Open WebUI" other 3443 /health 403
+expect "traefik -> usage status" traefik 3443 /ai-status 200 "aistatus /ai-status"
+expect "usage status only exact path" traefik 3443 /ai-status/x 200 "webui /ai-status/x"
+expect "waker not -> usage status" waker 3443 /ai-status 403
+expect "unknown CN not -> usage status" other 3443 /ai-status 403
 expect "traefik -> llama API" traefik 8443 /v1/chat/completions 200 "llama /v1/chat/completions"
 expect "waker -> llama /v1/models" waker 8443 /v1/models 200 "llama /v1/models"
 expect "ai-stats -> llama /metrics" ai-stats 8443 "/metrics?model=x" 200 "llama /metrics?model=x"
