@@ -13,6 +13,7 @@ services:
       - ./secrets/open-webui.env
     environment:
       WEBUI_URL: ${WEBUI_URL}
+      PYTHONDONTWRITEBYTECODE: "1"
       ENABLE_OLLAMA_API: "false"
       OPENAI_API_BASE_URL: ${OPENAI_API_BASE_URL}
       ENABLE_SIGNUP: "false"
@@ -112,6 +113,13 @@ services:
         max-file: "3"
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      # Open WebUI re-copies its static assets here on every start
+      - /app/backend/open_webui/static:mode=755
     networks:
       ai:
         ipv4_address: 172.30.10.11
