@@ -24,6 +24,7 @@ Every `ai-users` member sees in Open WebUI, at a glance, whether the AI is free 
 
 ## As built (2026-12-15)
 - Service `Docker/AI-Status` (Rust, `172.30.10.13:8090`, no published port): only GETs llama router `/models`, `/slots` and `/metrics` with `?model=<loaded>&autoload=false` (checked in llama.cpp `server-models.cpp`: never loads a model), dcgm-exporter, `/proc`. Browser: `Docker/Open-WebUI/loader.js` (Open WebUI's `/static/loader.js` hook). Route `/ai-status`: Traefik `ai-status` / `ai-direct-status` (login, no-store, no `ai-wake`) → TLS proxy `<port>` → service. Details: README "Is the AI busy?".
+- Update 2026-12-15: RAM is a stacked bar `programs · model data · free` (model data = page cache, i.e. the model files kept in RAM; `ram.programs_gib/cache_gib/free_gib/total_gib`). Mobile (≤ 640 px): compact pill below the header, panel as full-width bottom sheet with × and tap-outside, focus ring only for `:focus-visible`. Playwright check as canary: desktop 1440×900, Pixel 7, iPhone 14, pill bounding box vs header items.
 - Benchmark flag: `/etc/ai-status/benchmark` (set by hand 2026-12-15 for chains D/E/F). 🔴 only while set **and** llama busy or switching, so a forgotten flag never shows 🔴 on an idle machine. Not tied to `/etc/ai-keep-awake` (that one also means "stay on" for other reasons) nor to container names (reading them would need the Docker socket).
 - Kind of work: llama.cpp does not tell who sent a request, so: `benchmark` (flag), `coding API` (model not in Open WebUI), else `chat or coding API`.
 
