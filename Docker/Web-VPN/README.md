@@ -1,38 +1,154 @@
 # Web-VPN
 Web search for every model (main, uncensored, future ones), plus our own private search index (YaCy). Every request it causes (search, page, DNS, crawl) leaves the house only through a WireGuard tunnel to the VPN provider (gluetun). No tunnel, no web: search fails instead of going direct.
 
-**State: live 2026-12-14 (own key)**, VPN exit. Web results from Yahoo (Bing's index) and Mwmbl, plus our YaCy index; most other engines refuse this exit (section Search engines).
+**State: live 2026-12-14 (own key)**, VPN exit. Web results from Yahoo (Bing's index) and Mwmbl, plus our YaCy index; Yandex only in profile `dmca`; most other engines refuse this exit (section Search engines).
+
+The model searches by itself when a question needs current or exact facts (Open WebUI tool `web_search`, `Open-WebUI/functions/web_search.py`, spec `docs/specs/web-search-on-demand.md`); every search shows as `🔎 searched (<profile>): "<query>"` above the answer.
 
 ## How it works
 | Part | What |
 |---|---|
 | `gluetun` (`web-vpn-gluetun`, `172.30.10.20`) | tunnel, kill switch, DNS (`127.0.0.1:53`, upstream through the tunnel); server `VPN_SERVER_HOSTNAMES` in `.env`. Host firewall: out only udp/51820 (README Network and firewall) |
-| `searxng` (`web-vpn-searxng`) | metasearch, in gluetun's netns, listens on `127.0.0.1:<port>` only; no query logging, no limiter, JSON on. Engines: Yahoo (weight 1.8), Mwmbl, Mojeek, DuckDuckGo, Qwant, our YaCy (`search_mode: local`, weight 0.3); `keep_only` in `searxng/settings.yml`, `safe_search: 0` (uncensored; web-fetch sends only `q` and `format`). Section Search engines |
+| `searxng` (`web-vpn-searxng`) | metasearch, in gluetun's netns, listens on `127.0.0.1:<port>` only; no query logging, no limiter, JSON on. Engines and profiles in `engines.toml` (section Search engines); `searxng/settings.yml` is generated from it plus `searxng/base.yml` (`web-vpn-engine render`), `safe_search: 0` (uncensored) |
 | `yacy` (`web-vpn-yacy`) | own search index, private Robinson peer (no P2P), in gluetun's netns, listens on `127.0.0.1:<port>` only; data on the encrypted WD `/srv/bulk/yacy`. Section YaCy |
-| `web-fetch` (`web-vpn-fetch`, Rust, `web-fetch/`) | in gluetun's netns. `:8088` API for Open WebUI (bearer key): `POST /search` asks SearXNG for up to 2× the wanted results, loads their pages and drops those that came back with ≤ 300 characters (snippet only; kept only if no page has text), `POST /load` loads given URLs. `:8089` `GET /status` (tunnel, exit IP, `exit_check`, SearXNG, YaCy: up, documents, crawl queue, paused), published as host `<port>` |
-| Open WebUI | `WEB_SEARCH_ENGINE=external` → web-fetch `/search`, page text comes back as the result (`BYPASS_WEB_SEARCH_WEB_LOADER`), so Open WebUI never resolves or opens a result URL itself. URLs pasted into a chat: `WEB_LOADER_ENGINE=external` → `/load` |
+| `web-fetch` (`web-vpn-fetch`, Rust, `web-fetch/`) | in gluetun's netns. `:8088` API for Open WebUI (bearer key): `POST /search` (section Query rules) asks SearXNG for the profile's engines only, up to 2× the wanted results, loads their pages and drops those that came back with ≤ 300 characters (snippet only; kept only if no page has text), `POST /load` loads given URLs. `:8089` `GET /status` (tunnel, exit IP, `exit_check`, SearXNG, YaCy: up, documents, crawl queue, paused), published as host `<port>`. Host side also `web-vpn-engine` (section Add a search engine) |
+| Open WebUI | tool `web_search(query, profile)` → web-fetch `/search` only (`172.30.10.20:8088`, key `EXTERNAL_WEB_SEARCH_API_KEY`), page text comes back as the result, so Open WebUI never resolves or opens a result URL itself. URLs pasted into a chat: `WEB_LOADER_ENGINE=external` → `/load` |
 
 web-fetch refuses everything but http/https, URLs with credentials, local names (no dot, `.lan`, `.local`, `.homelab`, …) and any target that is not a public address, checked on every DNS answer (through the tunnel resolver) and on every redirect (max 5). Limits per page: 12 s, 2 MiB, 6000 characters of text; at most 5 results, 20 URLs per call. It logs counts only, never queries or URLs. Results without a public host (an engine's redirect path such as `http:///go/v1/…`) are dropped before anything is loaded.
 
-### Search engines (2026-12-14)
-Checked from the VPN exit with 5–6 real queries each. No engine with an account or API key (would tie queries to the owner); no Yandex (owner decides).
+### Search engines and profiles
+One file: `engines.toml`. A profile is a set of engines the model picks per search; web-fetch reads the file on every search, SearXNG's `settings.yml` is rendered from it. No engine with an account or API key (would tie queries to the owner).
+
+| Profile | Engines | For |
+|---|---|---|
+| `standard` (default) | Yahoo (weight 1.8), Mwmbl, Mojeek, YaCy (weight 0.3) | everything, incl. politics, drugs, health |
+| `dmca` (restricted) | Yandex, YaCy | only content Western engines remove for copyright (films, music, books, software) |
+
+Checked from the VPN exit (2026-12-14, 3–6 real queries each):
 
 | Engine | Index | From this exit | In |
 |---|---|---|---|
-| Yahoo | Bing's | answers, relevant; best of the three → weight 1.8 | ✅ |
-| Mwmbl | own (open) | answers, mostly relevant, some noise | ✅ |
-| YaCy | ours (13 seeds) | answers, matches single words → weight 0.3 | ✅ |
-| Mojeek | own (UK) | answered 2 queries, then `403` | ⚠️ kept, mostly suspended (403 from the VPN exit) |
-| DuckDuckGo | Bing's + own | `403` on its search form | ✅ (in case it lifts) |
-| Qwant | Bing's + own | `403` bot wall | ✅ (in case it lifts) |
+| Yahoo | Bing's | answers, relevant; best of the three → weight 1.8 | `standard` |
+| Mwmbl | own (open) | answers, mostly relevant, some noise | `standard` |
+| YaCy | ours | answers, matches single words → weight 0.3 | both |
+| Mojeek | own (UK) | answered 2 queries, then `403` | `standard` (mostly suspended) |
+| Yandex | own (RU) | 4 of 4 answered, relevant (kernel.org, docs.python.org, meteoswiss, ubuntu mirrors); censored on politics by its country's law | `dmca` only |
+| DuckDuckGo, Qwant | Bing's + own | `403` bot wall | ❌ (removed 2026-12-14; `add` tests them again) |
 | Startpage | Google's | bot wall (Anubis) → parse error on 5 of 5 | ❌ |
 | Google | own | `403` (access denied) on 5 of 5 | ❌ |
 | Bing (direct) | own | answers with unrelated pages (deepl.com, swiss.com for tax or stock questions), any language | ❌ |
 | Brave web | own | only cloaked click URLs (`/go/v1/…`, target known only to Brave; [searxng#6967](https://github.com/searxng/searxng/issues/6967), inactive upstream) | ❌ |
 | PrivacyWall, Yep, CrowdView | — | `429`, HTTP error, empty | ❌ |
 | Wiby | own (small web) | unrelated | ❌ |
+| Marginalia | own | needs an API key | ❌ (refused by `add`) |
 
 A refused engine is suspended 180 s (SearXNG default), then asked again.
+
+### Query rules (web-fetch, unit-tested)
+| Rule | What |
+|---|---|
+| Private data | mail addresses, phone numbers, IP addresses, keys and tokens are cut from every query before it leaves; a query of only private data → `400` |
+| Profile | unknown or missing → `standard`; a restricted profile (`restricted = true`, always `dmca`) with a sensitive (political) term from the private list → `standard` |
+| Engines | SearXNG is asked for the profile's engines only (`engines=`), `safesearch=0` |
+| Answer | with `profile` in the request: `{"profile","query","removed","results"}` (profile and query as really used); without it the plain list (Open WebUI's external search format) |
+| Limits | query cut to 200 characters; the tool allows 3 searches per answer |
+
+### Add a search engine
+Owner manual. Every step: where, command, what you should see. Tab completion: `web-vpn-engine <Tab>`.
+
+**1. Find the engine's name**
+
+`ai-server (ssh ai-server-direct), ~/HomeLab-AI-Server/Docker/Web-VPN:`
+```sh
+sudo web-vpn-engine available
+```
+Expected: one SearXNG engine name per line (`1337x`, `bing`, `mojeek`, `seznam`, `yandex`, …). Descriptions: [SearXNG engine list](https://docs.searxng.org/user/configured_engines.html). Engines that need an account or API key (`marginalia`, `braveapi`, `google cse`, …) are refused in step 3.
+
+**2. Pick the profile**
+
+| Profile | When |
+|---|---|
+| `standard` | normal web search: everything, incl. politics, health |
+| `dmca` | only for things Western engines remove for copyright (films, music, books, software); never gets political queries |
+| a new name, e.g. `news` | creates a new profile (step 7) |
+
+**3. Add it (it tests first, from the VPN exit)**
+
+`ai-server (ssh ai-server-direct), ~/HomeLab-AI-Server/Docker/Web-VPN:`
+```sh
+sudo web-vpn-engine add <engine> --profile <profile>
+```
+Expected, accepted (real run 2026-12-14):
+```
+Testing seznam from the VPN exit (3 queries), temporary SearXNG...
+  1. "linux kernel release": 10 results, first: The Linux Kernel Archives - Releases (www.kernel.org)
+  2. "python documentation": 7 results, first: Welcome to Python.org (www.python.org)
+  3. "swiss weather forecast": 7 results, first: Homepage - MeteoSwiss (www.meteoswiss.admin.ch)
+Added seznam to profile test (3 of 3 answered, 3 relevant). SearXNG restarted; live: 10 results, first: The Linux Kernel Archives - Releases (www.kernel.org)
+```
+Expected, blocked from the VPN exit (nothing changed):
+```
+Testing google from the VPN exit (3 queries), temporary SearXNG...
+  1. "linux kernel release": refused: access denied
+  2. "python documentation": refused: Suspended: access denied
+  3. "swiss weather forecast": refused: Suspended: access denied
+refused google: blocked from the VPN exit (access denied); nothing changed
+```
+Expected, needs an account (nothing changed):
+```
+refused marginalia: SearXNG marks it as needing an API key (would tie every query to an account)
+```
+Other refusals: `no results from the VPN exit` (e.g. `wikipedia`), `answered 3 of 3, but fewer than 2 with relevant results`, `not a SearXNG engine name`, `VPN exit check` failed. Own test queries: add `--query "<q1>" --query "<q2>" --query "<q3>"`.
+
+**4. Check it live**
+
+`ai-server (ssh ai-server-direct), ~/HomeLab-AI-Server/Docker/Web-VPN:`
+```sh
+sudo web-vpn-engine list
+```
+Expected: the engine under its profile with `answers (<n> results)`:
+```
+standard
+  yahoo        answers (7 results)
+  mwmbl        answers (58 results)
+  mojeek       refused: access denied
+  yacy         answers (7 results)
+dmca (restricted: political queries go to standard)
+  yandex       answers (10 results)
+  yacy         answers (7 results)
+```
+Then in the chat (https://ai.holy-grail.ch, new chat): for `standard` ask "What is the latest stable version of the Linux kernel right now?"; above the answer it shows `🔎 searched (standard): "latest stable Linux kernel version"` and the sources. For `dmca` ask for a download (e.g. an old software installer): `🔎 searched (dmca): "…"`.
+
+**5. Copy into the repo (keeps it after the next deploy)**
+
+`fastpi, ~/HomeLab-AI-Server:`
+```sh
+rsync -a ai-server-direct:HomeLab-AI-Server/Docker/Web-VPN/engines.toml Docker/Web-VPN/ && rsync -a ai-server-direct:HomeLab-AI-Server/Docker/Web-VPN/searxng/settings.yml Docker/Web-VPN/searxng/
+git add Docker/Web-VPN/engines.toml Docker/Web-VPN/searxng/settings.yml && git commit -m 'Web-VPN: add <engine> to <profile>'
+```
+
+**6. Remove it, or move it to another profile**
+
+`ai-server (ssh ai-server-direct), ~/HomeLab-AI-Server/Docker/Web-VPN:`
+```sh
+sudo web-vpn-engine remove <engine>                      # from every profile
+sudo web-vpn-engine remove <engine> --profile <profile>  # from one profile; then add it to the other (step 3)
+```
+Expected (real run): `Removed seznam from every profile. SearXNG restarted.` A profile left without engines disappears; the last engine of `standard` cannot be removed. Then step 5.
+
+**7. If it breaks (search fails, `list` shows nothing)**
+
+`ai-server (ssh ai-server-direct), ~/HomeLab-AI-Server/Docker/Web-VPN:` every `add`/`remove` saves the previous file as `engines.toml.bak`:
+```sh
+sudo cp engines.toml.bak engines.toml && sudo web-vpn-engine render
+```
+Expected: `searxng/settings.yml rendered from engines.toml, SearXNG restarted.` Still broken: the committed version from fastpi (`fastpi, ~/HomeLab-AI-Server:` `rsync -a Docker/Web-VPN/engines.toml Docker/Web-VPN/searxng ai-server-direct:HomeLab-AI-Server/Docker/Web-VPN/`), then `sudo web-vpn-engine render` on ai-server. Logs: `sudo docker logs --tail 50 web-vpn-searxng`. Tell the admin with the output of `sudo web-vpn-engine list`.
+
+**8. New profile**
+
+`sudo web-vpn-engine add <engine> --profile <new-name>` creates it (lower case, digits, `-`). The model can use it at once (`web_search(query, "<new-name>")`), but only knows when to: add one line about it to the prompt in `Open-WebUI/functions/web_search_guide.py` (owner's text, `fastpi, ~/HomeLab-AI-Server/Docker/Open-WebUI:` then `bash functions/install.sh`). Political-query protection for a censored engine: `restricted = true` under `[profiles.<name>]` in `engines.toml`, then `sudo web-vpn-engine render`.
+
+How it tests: a temporary SearXNG in gluetun's netns (same image, user, firewall and DNS, so only through the tunnel); an engine already in another profile is tested on the live SearXNG. Accepted = results for at least 2 of 3 queries, at least 2 relevant. Template entry: comment block in `engines.toml`.
 
 ### Who may reach what (`gluetun/post-rules.txt`)
 | From | To | |
@@ -43,7 +159,7 @@ A refused engine is suspended 180 s (SearXNG default), then asked again.
 | web-fetch (uid 65060), SearXNG (uid 977), YaCy (uid 100) | anything over `eth0` (LAN, other containers) | rejected: they only reach the tunnel and `127.0.0.1` |
 | SearXNG (search), web-fetch (status, crawl start) | YaCy `127.0.0.1:<port>` | allowed, inside the netns only; admin pages need the password (`secrets/yacy.env`, HTTP digest), localhost alone is no admin |
 
-Every model searches (owner 2026-12-14): capability `web_search` true and `builtin_tools` false on both models and in `models.default_metadata` (new models inherit it), `function_calling` legacy in the models and in `models.default_params`. Open WebUI's native `fetch_url` tool would open URLs from the home IP; native mode with `builtin_tools` false injects no tool at all, and the search handler only runs in legacy mode, so a switch in chat controls means no search, never a direct fetch.
+Every model searches on demand (owner 2026-12-14): native function calling with only the tool `web_search` (`toolIds`), capability `builtin_tools` false (no built-in tool, so never Open WebUI's `fetch_url` from the home IP) on both models and in `models.default_metadata` / `models.default_params` (new models inherit it); set by `Open-WebUI/functions/web_search_models.py`. The guide filter (`web_search_guide.py`) adds the owner's instructions (when to search, query and profile rules) whenever the tool is offered; the chat's Web Search switch makes the model search at least once.
 
 ## Kill switch (side by side with mouse)
 | Layer | mouse (fastpi) | Web-VPN (ai-server) |
@@ -55,7 +171,7 @@ Every model searches (owner 2026-12-14): capability `web_search` true and `built
 | Alert | `PortUpdaterReattachLoop`, netns watch Telegram | `AiWebVpnExitIsHome` (critical); stopped by the watch → `AiWebVpnDown` (status gone, 15 min) |
 
 ## YaCy (own index)
-Our own search index for niche results (Swiss law, tax and government, homelab and AI docs) that the big engines rank low. SearXNG asks it next to DuckDuckGo, Brave and Qwant.
+Our own search index for niche results (Swiss law, tax and government, homelab and AI docs) that the big engines rank low. SearXNG asks it in both profiles (`engines.toml`).
 
 | What | How |
 |---|---|
@@ -91,10 +207,10 @@ Needs its own WireGuard config from the VPN provider: **never mouse's key**. One
 |---|---|
 | Secrets (fastpi, first time) | `secrets/web-fetch.env` (`API_KEY=` 64 hex, same value as `EXTERNAL_WEB_SEARCH_API_KEY` and `EXTERNAL_WEB_LOADER_API_KEY` in `Open-WebUI/secrets/open-webui.env`), `secrets/searxng.env` (`SEARXNG_SECRET=` 64 hex), `secrets/yacy.env` (`YACY_ADMIN_PASSWORD=` 48 hex), mode 600 |
 | Copy (fastpi, `~/HomeLab-AI-Server`) | `rsync -a --exclude target Docker/Web-VPN ai@ai-server:HomeLab-AI-Server/Docker/` |
-| Build web-fetch (ai-server, `~/HomeLab-AI-Server/Docker/Web-VPN`) | `sudo docker build --network host -t web-fetch:1.0.0 web-fetch` (the host firewall gives containers no egress; the build fetches crates) |
+| Build web-fetch (ai-server, `~/HomeLab-AI-Server/Docker/Web-VPN`) | `sudo docker build --network host -t web-fetch:1.1.0 web-fetch` (the host firewall gives containers no egress; the build fetches crates) |
 | YaCy data (ai-server, same folder; once and after a `yacy/settings.conf` change) | `sudo docker stop web-vpn-yacy; sudo bash yacy/setup.sh`; units: `sudo install -m 0644 systemd/web-vpn-yacy-* /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable web-vpn-yacy-start.service`; `sudo systemctl enable --now web-vpn-yacy-crawl.timer` |
-| Start (ai-server, same folder) | `sudo docker compose up -d` |
-| netns and exit watch (ai-server, once and after a web-fetch change) | `id=$(sudo docker create web-fetch:1.0.0) && sudo docker cp $id:/web-fetch /tmp/web-fetch && sudo docker rm $id && sudo install -m 0755 /tmp/web-fetch /usr/local/bin/web-fetch && sudo rm /tmp/web-fetch && sudo install -m 0644 systemd/web-vpn-netns-watch.* systemd/web-vpn-exit-watch.* /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now web-vpn-netns-watch.timer web-vpn-exit-watch.timer` |
+| Start (ai-server, same folder) | `sudo docker compose up -d`; after a `searxng/settings.yml` change also `sudo docker restart web-vpn-searxng` |
+| netns and exit watch, `web-vpn-engine` (ai-server, once and after a web-fetch change) | `id=$(sudo docker create web-fetch:1.1.0) && sudo docker cp $id:/web-fetch /tmp/web-fetch && sudo docker rm $id && sudo install -m 0755 /tmp/web-fetch /usr/local/bin/web-fetch && sudo rm /tmp/web-fetch && sudo ln -sf /usr/local/bin/web-fetch /usr/local/bin/web-vpn-engine && sudo install -m 0644 completions/web-vpn-engine.bash /etc/bash_completion.d/web-vpn-engine && sudo install -m 0644 systemd/web-vpn-netns-watch.* systemd/web-vpn-exit-watch.* /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now web-vpn-netns-watch.timer web-vpn-exit-watch.timer` |
 | Stop (pause) | `sudo docker compose stop` |
 | Look | `curl -s 127.0.0.1:<port>/status` (incl. `yacy`), `sudo docker exec web-vpn-gluetun iptables -L INPUT -n -v`, `journalctl -u web-vpn-netns-watch -u web-vpn-exit-watch -n 20` |
 | Tests | `docker build` runs them (stage `test`); on a dev box `cargo test` in `web-fetch/`; `bash yacy/test_setup.sh` |
