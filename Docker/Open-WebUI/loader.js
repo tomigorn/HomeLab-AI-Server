@@ -21,6 +21,7 @@
 #ai-status-panel .bar{height:6px;border-radius:3px;background:rgba(127,127,127,.25);margin:2px 0 6px;overflow:hidden}
 #ai-status-panel .bar>i{display:block;height:100%;background:#3b82f6}
 #ai-status-panel .note{margin-top:8px;font-size:11px;color:#888}
+#ai-status-panel .hint{margin:-3px 0 6px;font-size:11px;color:#888}
 #ai-status-panel .stack{display:flex;height:8px;border-radius:4px;background:rgba(127,127,127,.25);margin:3px 0 4px;overflow:hidden}
 #ai-status-panel .stack>i{display:block;height:100%}
 #ai-status-panel .stack .p{background:#3b82f6}
@@ -37,6 +38,7 @@
 @media (max-width:640px){
 #ai-status-pill{top:calc(env(safe-area-inset-top,0px) + 52px);left:auto;right:8px;transform:none;padding:3px 9px;font-size:12px;background:#fff}
 .dark #ai-status-pill{background:#1e1e1e}
+#ai-status-pill.in-nav{position:static;transform:none;flex:none;align-self:center;margin:0 6px 0 2px}
 #ai-status-pill .f{display:none}
 #ai-status-pill .s{display:inline}
 #ai-status-panel{top:auto;left:0;right:0;bottom:0;transform:none;width:auto;max-width:none;max-height:75vh;overflow-y:auto;border-radius:16px 16px 0 0;padding:34px 16px calc(14px + env(safe-area-inset-bottom,0px));z-index:62;background:#fff}
@@ -140,9 +142,13 @@
     if (d.speed) panel.append(row('Speed', `reads ${Math.round(d.speed.read_tok_s)} tok/s, writes ${d.speed.write_tok_s} tok/s`));
     if (d.gpu) {
       panel.append(bar('GPU load', `${Math.round(d.gpu.load_pct)} %`, d.gpu.load_pct));
+      if (d.gpu.vram_used_gib > 0.9 * d.gpu.vram_total_gib && d.gpu.load_pct < 50) panel.append(el('div', 'hint', 'low because the GPU waits for model parts in RAM'));
       panel.append(bar('GPU memory', `${d.gpu.vram_used_gib} of ${d.gpu.vram_total_gib} GB`, (100 * d.gpu.vram_used_gib) / d.gpu.vram_total_gib));
     }
-    if (d.cpu_pct !== null && d.cpu_pct !== undefined) panel.append(bar('CPU', `${Math.round(d.cpu_pct)} %`, d.cpu_pct));
+    if (d.cpu_pct !== null && d.cpu_pct !== undefined) {
+      panel.append(bar(d.cpu_cores ? `CPU ${d.cpu_cores} cores` : 'CPU', `${Math.round(d.cpu_pct)} %`, d.cpu_pct));
+      if (d.cpu_cores) panel.append(el('div', 'hint', 'AI uses one thread per physical core'));
+    }
     if (d.ram) panel.append(ramBar(d.ram));
     panel.append(el('div', 'note', 'Same view for everyone: counts only, no names, no chat content. Wait times are rough. Updates every 5 s.'));
   }
@@ -172,7 +178,21 @@
     render();
   }
 
+  // Phones: the pill sits inside the header row between title and right icons, so it can never cover content; elsewhere (or no header found) it stays fixed
+  function place() {
+    const sb = document.getElementById('sidebar-toggle-button');
+    const center = window.matchMedia('(max-width:640px)').matches && sb ? sb.closest('nav')?.querySelector('.flex-1.min-w-0') : null;
+    if (center) {
+      if (pill.previousElementSibling !== center) center.after(pill);
+      pill.classList.add('in-nav');
+    } else if (pill.classList.contains('in-nav') || pill.parentElement !== document.body) {
+      pill.classList.remove('in-nav');
+      document.body.append(pill);
+    }
+  }
+
   function schedule() {
+    place();
     const want = document.visibilityState === 'visible' && onChatPage();
     pill.hidden = !onChatPage();
     if (pill.hidden) closePanel();
@@ -216,6 +236,12 @@
     schedule();
     // SvelteKit navigates without a page load: re-check the page every second (no request)
     setInterval(schedule, 1000);
+    let queued = false;
+    new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; place(); });
+    }).observe(document.body, { childList: true, subtree: true });
   }
 
   if (document.body) start();
