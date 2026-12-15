@@ -59,7 +59,8 @@ services:
       USER_PERMISSIONS_CHAT_CALL: "false"
       ENABLE_COMMENTS: "false"
       ENABLE_USER_STATUS: "false"
-      GLOBAL_LOG_LEVEL: INFO
+      # WARNING: no per-request access lines (they carry chat and file ids); errors and warnings still logged, Traefik/CrowdSec keep the access log. Open WebUI re-attaches uvicorn.access to its own handler, so --no-access-log has no effect.
+      GLOBAL_LOG_LEVEL: WARNING
       AUDIT_LOG_LEVEL: NONE
       WEBUI_BANNERS: '[{"id":"uncensored-7d-pin","type":"warning","title":"UNCENSORED MODEL","content":"**⚠️ Chats with the UNCENSORED Qwen4 35B model are deleted permanently 7 days after their last message.** Press 📌 Keep under an answer to keep a chat; 🗑️ Release lets it be deleted again. Deleting is final.","dismissible":false,"timestamp":1797250897}]'
       ENABLE_CODE_EXECUTION: "false"
