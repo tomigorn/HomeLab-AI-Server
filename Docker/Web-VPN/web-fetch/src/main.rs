@@ -11,11 +11,15 @@ use std::net::TcpStream;
 use std::process::{Command, ExitCode};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use web_fetch::api::{self, LoadItem, LoadMeta, LoadRequest, SearchItem, SearchRequest};
+use web_fetch::api::{self, LoadItem, LoadMeta, LoadRequest, SearchAnswer, SearchItem, SearchRequest};
+use web_fetch::engines::Config;
+use web_fetch::query;
 use web_fetch::exit::{self, ExitRefusal, PublicIp, WatchAction};
 use web_fetch::fetch::Fetcher;
 use web_fetch::watch::{self, Action, Container, History};
 use web_fetch::yacy;
+
+mod engine_cli;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
@@ -29,6 +33,7 @@ fn env_num(key: &str, default: u64) -> u64 {
 
 struct State {
     key: String,
+    engines_file: String,
     searxng: String,
     gluetun: String,
     vpn_interface: String,
@@ -158,16 +163,27 @@ async fn read_json<T: DeserializeOwned>(req: Request<Incoming>) -> Option<T> {
     serde_json::from_slice(&body).ok()
 }
 
+/// Private data is stripped first, then the profile picks the engines (a restricted profile never gets a political query); the exit gate runs before anything leaves.
 async fn search(st: &State, req: SearchRequest) -> Reply {
+    let (q, removed) = query::sanitize(&req.query);
+    if q.is_empty() {
+        return reply(StatusCode::BAD_REQUEST, r#"{"error":"query empty after removing private data"}"#);
+    }
+    let Some(cfg) = std::fs::read_to_string(&st.engines_file).ok().and_then(|t| Config::parse(&t).ok()) else {
+        return reply(StatusCode::INTERNAL_SERVER_ERROR, r#"{"error":"engine config unreadable"}"#);
+    };
+    let known = cfg.known();
+    let known: Vec<(&str, bool)> = known.iter().map(|(n, r)| (n.as_str(), *r)).collect();
+    let profile = query::route(req.profile.as_deref(), &q, &known);
+    let engines = cfg.profiles().into_iter().find(|p| p.name == profile).map(|p| p.engines).unwrap_or_default();
     if !st.exit.ok(st).await {
         return reply(StatusCode::SERVICE_UNAVAILABLE, EXIT_REFUSED);
     }
     let count = api::result_count(req.count);
     let candidates = api::candidate_count(count);
-    let Ok(mut url) = reqwest::Url::parse(&format!("{}/search", st.searxng)) else {
+    let Some(url) = api::searxng_url(&st.searxng, &q, &engines) else {
         return reply(StatusCode::INTERNAL_SERVER_ERROR, "{}");
     };
-    url.query_pairs_mut().append_pair("q", &req.query).append_pair("format", "json");
     let body = match st.local.get(url).send().await {
         Ok(r) if r.status().is_success() => r.bytes().await.unwrap_or_default(),
         _ => return reply(StatusCode::BAD_GATEWAY, r#"{"error":"search engine unreachable"}"#),
@@ -188,8 +204,11 @@ async fn search(st: &State, req: SearchRequest) -> Reply {
         .collect();
     let asked = all.len();
     let items = api::select(all, count);
-    eprintln!("search: {} results of {} candidates, {} pages loaded", items.len(), asked, loaded);
-    json(&items)
+    eprintln!("search ({profile}): {} results of {} candidates, {} pages loaded, {removed} private items removed", items.len(), asked, loaded);
+    match req.profile {
+        Some(_) => json(&SearchAnswer { profile, query: q, removed, results: items }),
+        None => json(&items),
+    }
 }
 
 async fn load(st: &State, req: LoadRequest) -> Reply {
@@ -270,6 +289,7 @@ async fn serve() -> ExitCode {
     let local = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().expect("http client");
     let st = Arc::new(State {
         key,
+        engines_file: env("ENGINES_FILE", "/engines.toml"),
         searxng: env("SEARXNG_URL", "http://127.0.0.1:8080"),
         gluetun: env("GLUETUN_URL", "http://127.0.0.1:8000"),
         vpn_interface: env("VPN_INTERFACE", "tun0"),
@@ -445,14 +465,19 @@ async fn yacy_crawl(path: Option<String>) -> ExitCode {
 }
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    if args.first().is_some_and(|a| a.ends_with("web-vpn-engine")) {
+        return engine_cli::run(&args[1..]);
+    }
     match std::env::args().nth(1).as_deref() {
+        Some("engine") => engine_cli::run(&args[2..]),
         None | Some("serve") => serve(),
         Some("health") => health(),
         Some("netns-watch") => netns_watch(),
         Some("exit-watch") => exit_watch(),
         Some("yacy-crawl") => yacy_crawl(std::env::args().nth(2)),
         Some(other) => {
-            eprintln!("unknown command {other}; use serve, health, netns-watch, exit-watch or yacy-crawl [seeds file]");
+            eprintln!("unknown command {other}; use serve, health, netns-watch, exit-watch, yacy-crawl [seeds file] or engine (web-vpn-engine --help)");
             ExitCode::FAILURE
         }
     }
@@ -462,8 +487,15 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
+    fn engines_file() -> String {
+        let path = std::env::temp_dir().join(format!("web-fetch-test-engines-{}.toml", std::process::id()));
+        std::fs::write(&path, "[profiles.standard]\nengines = [\"yahoo\"]\n[profiles.dmca]\nrestricted = true\nengines = [\"yandex\"]\n[engines.yahoo]\n[engines.yandex]\n").unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
     fn state() -> State {
         State {
+            engines_file: engines_file(),
             key: "k".repeat(32),
             searxng: "http://127.0.0.1:1".into(),
             gluetun: "http://127.0.0.1:1".into(),
@@ -483,8 +515,28 @@ mod tests {
     // gluetun unreachable = exit unknown; SearXNG is unreachable too, so only the exit gate can produce a 503 (not a 502)
     #[tokio::test]
     async fn search_answers_503_when_the_exit_check_fails() {
-        let (status, text) = body(search(&state(), SearchRequest { query: "q".into(), count: None }).await).await;
+        let (status, text) = body(search(&state(), SearchRequest { query: "q".into(), count: None, profile: None }).await).await;
         assert_eq!((status, text.as_str()), (StatusCode::SERVICE_UNAVAILABLE, r#"{"error":"VPN exit check failed"}"#));
+    }
+
+    #[tokio::test]
+    async fn search_with_a_profile_answers_503_when_the_exit_check_fails() {
+        let (status, _) = body(search(&state(), SearchRequest { query: "ubuntu iso".into(), count: None, profile: Some("dmca".into()) }).await).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn search_refuses_a_query_of_only_private_data() {
+        let req = SearchRequest { query: "max@example.com +41 79 123 45 67".into(), count: None, profile: Some("standard".into()) };
+        let (status, text) = body(search(&state(), req).await).await;
+        assert_eq!((status, text.as_str()), (StatusCode::BAD_REQUEST, r#"{"error":"query empty after removing private data"}"#));
+    }
+
+    #[tokio::test]
+    async fn search_fails_closed_without_the_engine_config() {
+        let st = State { engines_file: "/nonexistent/engines.toml".into(), ..state() };
+        let (status, text) = body(search(&st, SearchRequest { query: "q".into(), count: None, profile: None }).await).await;
+        assert_eq!((status, text.as_str()), (StatusCode::INTERNAL_SERVER_ERROR, r#"{"error":"engine config unreadable"}"#));
     }
 
     #[tokio::test]

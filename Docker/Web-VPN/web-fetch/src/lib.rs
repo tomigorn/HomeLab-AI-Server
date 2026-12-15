@@ -1,7 +1,9 @@
 pub mod api;
+pub mod engines;
 pub mod exit;
 pub mod extract;
 pub mod fetch;
 pub mod guard;
+pub mod query;
 pub mod watch;
 pub mod yacy;

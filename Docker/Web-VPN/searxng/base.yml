@@ -1,0 +1,23 @@
+# Fixed part of SearXNG's settings.yml; the engines come from ../engines.toml (`sudo web-vpn-engine render` joins both).
+# Metasearch only for web-fetch inside gluetun's netns; listens on 127.0.0.1 (GRANIAN_HOST), secret from SEARXNG_SECRET.
+# Uncensored: safe_search 0 here and in every request (web-fetch sends q, format, safesearch=0 and the profile's engines).
+general:
+  instance_name: "ai-search"
+  enable_metrics: false
+
+server:
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  formats:
+    - html
+    - json
+
+outgoing:
+  request_timeout: 6.0
+  max_request_timeout: 8.0

@@ -7,6 +7,23 @@ pub const MAX_URLS: usize = 20;
 pub struct SearchRequest {
     pub query: String,
     pub count: Option<usize>,
+    /// With a profile the answer is a `SearchAnswer`; without one the plain result list (Open WebUI's external search engine format).
+    pub profile: Option<String>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct SearchAnswer {
+    pub profile: String,
+    pub query: String,
+    pub removed: usize,
+    pub results: Vec<SearchItem>,
+}
+
+/// SearXNG JSON search for exactly these engines; safe search off (uncensored).
+pub fn searxng_url(base: &str, query: &str, engines: &[String]) -> Option<reqwest::Url> {
+    let mut url = reqwest::Url::parse(&format!("{base}/search")).ok()?;
+    url.query_pairs_mut().append_pair("q", query).append_pair("format", "json").append_pair("safesearch", "0").append_pair("engines", &engines.join(","));
+    Some(url)
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -161,6 +178,20 @@ mod tests {
         let items = vec![(item("a", 154), false), (item("b", 200), true), (item("c", 90), false)];
         let links: Vec<String> = select(items, 2).into_iter().map(|i| i.link).collect();
         assert_eq!(links, ["a", "b"]);
+    }
+
+    #[test]
+    fn searxng_is_asked_for_the_profile_engines_only() {
+        let url = searxng_url("http://127.0.0.1:8080", "ubuntu iso & more", &["yandex".into(), "yacy".into()]).unwrap();
+        assert_eq!(url.as_str(), "http://127.0.0.1:8080/search?q=ubuntu+iso+%26+more&format=json&safesearch=0&engines=yandex%2Cyacy");
+    }
+
+    #[test]
+    fn request_profile_is_optional() {
+        let r: SearchRequest = serde_json::from_str(r#"{"query":"q","count":3}"#).unwrap();
+        assert_eq!(r.profile, None);
+        let r: SearchRequest = serde_json::from_str(r#"{"query":"q","profile":"dmca"}"#).unwrap();
+        assert_eq!(r.profile.as_deref(), Some("dmca"));
     }
 
     #[test]

@@ -1,0 +1,49 @@
+# Search engines and profiles of the Web-VPN: the one place to change them.
+# `sudo web-vpn-engine add|remove|list` (README "Add a search engine") tests, edits this file and renders searxng/settings.yml from it plus searxng/base.yml.
+# web-fetch reads the profiles on every search (mounted as /engines.toml); the AI picks one with web_search(query, profile).
+# No engine that needs an account or an API key (would tie queries to the owner); web-vpn-engine refuses them.
+
+# ---------------------------------------------------------
+# Profiles: name = what the AI passes; engines = SearXNG engine names (each needs an [engines.<name>] table below)
+# restricted = true: the engines are censored on political topics; a query with a sensitive (political) term from the private list goes to "standard" instead (hard rule in web-fetch, always for "dmca")
+# ---------------------------------------------------------
+[profiles.standard]
+description = "Western engines plus our own index; everything, incl. politics, drugs (default)"
+engines = ["yahoo", "mwmbl", "mojeek", "yacy"]
+
+[profiles.dmca]
+description = "Only content Western engines remove for copyright (films, music, books, software)"
+restricted = true
+engines = ["yandex", "yacy"]
+
+# ---------------------------------------------------------
+# Engines: one table per SearXNG engine; every key but `checked` and `note` goes into SearXNG's engine entry as it is
+# Template (web-vpn-engine add writes it for you):
+# [engines.<searxng-engine-name>]
+# checked = "<date>: 3 of 3 test queries answered, 3 relevant, from the VPN exit"
+# weight = 1.0      # optional SearXNG settings: weight, timeout, base_url, ...
+# ---------------------------------------------------------
+# Bing's index, the best engine from this exit: ranked above Mwmbl's noise
+[engines.yahoo]
+checked = "2026-12-14: answers, relevant"
+weight = 1.8
+
+[engines.mwmbl]
+checked = "2026-12-14: answers, mostly relevant"
+
+# inactive upstream (blocked for many instances); from our exit it answers at times, then 403
+[engines.mojeek]
+checked = "2026-12-14: answered 2 queries, then 403"
+
+# Own index in the same netns, still small and matches single words: weight 0.3 keeps it below the web engines' hits
+[engines.yacy]
+checked = "2026-12-14: own index"
+base_url = "http://127.0.0.1:8090"
+search_mode = "local"
+enable_http = true
+timeout = 3.0
+weight = 0.3
+
+# Russian; only in "dmca" (censored on politics by its country's law); safe search off like every engine
+[engines.yandex]
+checked = "2026-12-14: 4 of 4 test queries answered, relevant, from the VPN exit"

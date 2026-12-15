@@ -29,3 +29,6 @@ auth.json
 
 # Build output
 web-fetch/target/
+
+# web-vpn-engine: previous engines.toml (undo)
+engines.toml.bak

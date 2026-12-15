@@ -104,7 +104,7 @@ services:
 # #########################################################
   web-fetch:
     build: ./web-fetch
-    image: web-fetch:1.0.0
+    image: web-fetch:1.1.0
     container_name: web-vpn-fetch
     restart: unless-stopped
     mem_limit: 256m
@@ -124,6 +124,8 @@ services:
     volumes:
       - ./resolv.conf:/etc/resolv.conf:ro
       - ./yacy/seeds.txt:/seeds.txt:ro
+      # profiles and engines, read on every search; web-vpn-engine rewrites it in place (same inode, so this single-file mount sees it)
+      - ./engines.toml:/engines.toml:ro
     read_only: true
     cap_drop:
       - ALL
