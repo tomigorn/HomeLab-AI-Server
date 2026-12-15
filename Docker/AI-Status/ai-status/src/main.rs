@@ -52,6 +52,18 @@ impl State {
         Some(Loaded { id: id.to_string(), slots: source::parse_slots(&slots?)?, metrics: source::parse_metrics(&metrics?) })
     }
 
+    /// (busy share of the physical cores, physical core count); None when the core count is unknown.
+    async fn cpu_load(&self) -> (Option<f64>, Option<u32>) {
+        let pct = self.cpu_pct().await;
+        let read = |f: &str| std::fs::read_to_string(format!("{}/{f}", self.proc_dir)).ok();
+        let logical = read("stat").and_then(|s| source::parse_logical_cpus(&s));
+        let cores = read("cpuinfo").and_then(|s| source::parse_physical_cores(&s));
+        match (pct, logical, cores) {
+            (Some(p), Some(l), Some(c)) => (Some(source::core_pct(p, l, c)), Some(c)),
+            (p, _, _) => (p, None),
+        }
+    }
+
     async fn cpu_pct(&self) -> Option<f64> {
         let read = || std::fs::read_to_string(format!("{}/stat", self.proc_dir)).ok().and_then(|s| source::parse_cpu(&s));
         let mut last = self.cpu.lock().await;
@@ -82,12 +94,13 @@ impl State {
                 loaded.push(l);
             }
         }
-        let (gpu, cpu_pct) = tokio::join!(self.get(&self.dcgm, false), self.cpu_pct());
+        let (gpu, (cpu_pct, cpu_cores)) = tokio::join!(self.get(&self.dcgm, false), self.cpu_load());
         let inputs = Inputs {
             models,
             loaded,
             gpu: gpu.and_then(|t| source::parse_dcgm(&t)),
             cpu_pct,
+            cpu_cores,
             mem: std::fs::read_to_string(format!("{}/meminfo", self.proc_dir)).ok().and_then(|t| source::parse_meminfo(&t)),
             benchmark_flag: std::path::Path::new(&self.flag).exists(),
         };

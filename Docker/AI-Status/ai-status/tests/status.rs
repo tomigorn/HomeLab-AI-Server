@@ -10,6 +10,8 @@ const METRICS_BUSY: &str = include_str!("fixtures/metrics-busy.txt");
 const METRICS_IDLE: &str = include_str!("fixtures/metrics-idle.txt");
 const DCGM: &str = include_str!("fixtures/dcgm.txt");
 const MEMINFO: &str = include_str!("fixtures/meminfo.txt");
+const STAT_40: &str = include_str!("fixtures/stat-40.txt");
+const CPUINFO_20C: &str = include_str!("fixtures/cpuinfo-20c-40t.txt");
 
 fn inputs(models: &str, id: &str, slots: &str, metrics: &str, flag: bool) -> Inputs {
     Inputs {
@@ -17,6 +19,7 @@ fn inputs(models: &str, id: &str, slots: &str, metrics: &str, flag: bool) -> Inp
         loaded: vec![Loaded { id: id.into(), slots: parse_slots(slots).unwrap(), metrics: parse_metrics(metrics) }],
         gpu: parse_dcgm(DCGM),
         cpu_pct: Some(12.5),
+        cpu_cores: Some(20),
         mem: parse_meminfo(MEMINFO),
         benchmark_flag: flag,
     }
@@ -133,9 +136,28 @@ fn loading_model_is_switching() {
 
 #[test]
 fn router_down_is_offline() {
-    let i = Inputs { models: None, loaded: vec![], gpu: None, cpu_pct: None, mem: None, benchmark_flag: false };
+    let i = Inputs { models: None, loaded: vec![], gpu: None, cpu_pct: None, cpu_cores: None, mem: None, benchmark_flag: false };
     let s = build(&i, 1);
     assert_eq!(s.state, "offline");
+}
+
+#[test]
+fn counts_logical_cpus_and_physical_cores() {
+    assert_eq!(parse_logical_cpus(STAT_40), Some(40));
+    assert_eq!(parse_physical_cores(CPUINFO_20C), Some(20));
+    assert_eq!(parse_physical_cores("processor\t: 0\nmodel name\t: x\n"), None, "no core ids: unknown, not guessed");
+    let two_sockets = "physical id\t: 0\ncore id\t: 0\n\nphysical id\t: 1\ncore id\t: 0\n\nphysical id\t: 0\ncore id\t: 0\n";
+    assert_eq!(parse_physical_cores(two_sockets), Some(2), "same core id on another socket is another core");
+}
+
+#[test]
+fn cpu_is_relative_to_physical_cores() {
+    let cpu = parse_cpu(STAT_40).unwrap();
+    assert_eq!(cpu, CpuSample { busy: 5000, total: 10000 });
+    // 49 % of 40 logical CPUs busy = 19.6 busy CPUs = 98 % of 20 cores
+    assert_eq!(core_pct(49.0, 40, 20), 98.0);
+    assert_eq!(core_pct(60.0, 40, 20), 100.0, "capped at 100");
+    assert_eq!(core_pct(12.5, 20, 20), 12.5, "no hyper-threads: unchanged");
 }
 
 #[test]
@@ -146,6 +168,7 @@ fn machine_values_are_rounded_gib_and_percent() {
     let r = s.ram.unwrap();
     assert_eq!((r.programs_gib, r.cache_gib, r.free_gib, r.total_gib), (10.9, 233.3, 2.9, 247.0));
     assert_eq!(s.cpu_pct, Some(12.5));
+    assert_eq!(s.cpu_cores, Some(20));
 }
 
 #[test]
@@ -185,7 +208,7 @@ fn status_holds_no_user_chat_or_text() {
         }
         let allowed = [
             "state", "running", "waiting", "wait_s", "model", "model_id", "switching_to", "work", "benchmark_series", "gpu", "load_pct",
-            "vram_used_gib", "vram_total_gib", "cpu_pct", "ram", "programs_gib", "cache_gib", "free_gib", "total_gib", "speed", "read_tok_s", "write_tok_s", "updated",
+            "vram_used_gib", "vram_total_gib", "cpu_pct", "cpu_cores", "ram", "programs_gib", "cache_gib", "free_gib", "total_gib", "speed", "read_tok_s", "write_tok_s", "updated",
         ];
         for key in &k {
             assert!(allowed.contains(&key.as_str()), "unexpected field {key}");

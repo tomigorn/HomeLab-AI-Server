@@ -139,3 +139,36 @@ pub fn cpu_pct(old: CpuSample, new: CpuSample) -> Option<f64> {
     let busy = new.busy.saturating_sub(old.busy);
     Some(busy as f64 * 100.0 / total as f64)
 }
+
+/// Logical CPUs: the `cpuN` lines of /proc/stat.
+pub fn parse_logical_cpus(stat: &str) -> Option<u32> {
+    let n = stat.lines().filter(|l| l.strip_prefix("cpu").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))).count();
+    (n > 0).then_some(n as u32)
+}
+
+/// Physical cores: distinct (physical id, core id) pairs of /proc/cpuinfo; hyper-threads share a pair.
+pub fn parse_physical_cores(cpuinfo: &str) -> Option<u32> {
+    let mut cores = std::collections::HashSet::new();
+    let (mut package, mut core) = (None, None);
+    let mut flush = |package: &mut Option<String>, core: &mut Option<String>| {
+        if let Some(c) = core.take() {
+            cores.insert((package.take().unwrap_or_default(), c));
+        }
+        *package = None;
+    };
+    for l in cpuinfo.lines() {
+        match l.split_once(':') {
+            Some((k, v)) if k.trim() == "physical id" => package = Some(v.trim().to_string()),
+            Some((k, v)) if k.trim() == "core id" => core = Some(v.trim().to_string()),
+            None if l.trim().is_empty() => flush(&mut package, &mut core),
+            _ => {}
+        }
+    }
+    flush(&mut package, &mut core);
+    (!cores.is_empty()).then_some(cores.len() as u32)
+}
+
+/// Busy share of all logical CPUs -> share of the physical cores (busy logical CPUs / cores), capped at 100.
+pub fn core_pct(logical_pct: f64, logical: u32, cores: u32) -> f64 {
+    (logical_pct * logical as f64 / cores.max(1) as f64).min(100.0)
+}

@@ -1,0 +1,280 @@
+processor	: 0
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 0
+cpu cores	: 20
+
+processor	: 1
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 1
+cpu cores	: 20
+
+processor	: 2
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 2
+cpu cores	: 20
+
+processor	: 3
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 3
+cpu cores	: 20
+
+processor	: 4
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 4
+cpu cores	: 20
+
+processor	: 5
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 5
+cpu cores	: 20
+
+processor	: 6
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 6
+cpu cores	: 20
+
+processor	: 7
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 7
+cpu cores	: 20
+
+processor	: 8
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 8
+cpu cores	: 20
+
+processor	: 9
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 9
+cpu cores	: 20
+
+processor	: 10
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 16
+cpu cores	: 20
+
+processor	: 11
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 17
+cpu cores	: 20
+
+processor	: 12
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 18
+cpu cores	: 20
+
+processor	: 13
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 19
+cpu cores	: 20
+
+processor	: 14
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 20
+cpu cores	: 20
+
+processor	: 15
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 21
+cpu cores	: 20
+
+processor	: 16
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 22
+cpu cores	: 20
+
+processor	: 17
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 23
+cpu cores	: 20
+
+processor	: 18
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 24
+cpu cores	: 20
+
+processor	: 19
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 25
+cpu cores	: 20
+
+processor	: 20
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 0
+cpu cores	: 20
+
+processor	: 21
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 1
+cpu cores	: 20
+
+processor	: 22
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 2
+cpu cores	: 20
+
+processor	: 23
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 3
+cpu cores	: 20
+
+processor	: 24
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 4
+cpu cores	: 20
+
+processor	: 25
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 5
+cpu cores	: 20
+
+processor	: 26
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 6
+cpu cores	: 20
+
+processor	: 27
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 7
+cpu cores	: 20
+
+processor	: 28
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 8
+cpu cores	: 20
+
+processor	: 29
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 9
+cpu cores	: 20
+
+processor	: 30
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 16
+cpu cores	: 20
+
+processor	: 31
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 17
+cpu cores	: 20
+
+processor	: 32
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 18
+cpu cores	: 20
+
+processor	: 33
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 19
+cpu cores	: 20
+
+processor	: 34
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 20
+cpu cores	: 20
+
+processor	: 35
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 21
+cpu cores	: 20
+
+processor	: 36
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 22
+cpu cores	: 20
+
+processor	: 37
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 23
+cpu cores	: 20
+
+processor	: 38
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 24
+cpu cores	: 20
+
+processor	: 39
+model name	: Intel(R) Xeon(R) CPU E5-2673 v4 @ 2.30GHz
+physical id	: 0
+siblings	: 40
+core id		: 25
+cpu cores	: 20
+
