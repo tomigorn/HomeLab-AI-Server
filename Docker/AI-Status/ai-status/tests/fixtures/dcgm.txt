@@ -1,0 +1,6 @@
+# HELP DCGM_FI_DEV_GPU_UTIL GPU utilization (in %).
+# TYPE DCGM_FI_DEV_GPU_UTIL gauge
+DCGM_FI_DEV_GPU_UTIL{gpu="0",UUID="GPU-x",pci_bus_id="00000000:03:00.0",device="nvidia0",modelName="NVIDIA GeForce RTX 3060",Hostname="h"} 31
+DCGM_FI_DEV_FB_USED{gpu="0",UUID="GPU-x",device="nvidia0",modelName="NVIDIA GeForce RTX 3060",Hostname="h"} 11245
+DCGM_FI_DEV_FB_FREE{gpu="0",UUID="GPU-x",device="nvidia0",modelName="NVIDIA GeForce RTX 3060",Hostname="h"} 785
+DCGM_FI_DEV_POWER_USAGE{gpu="0",UUID="GPU-x"} 120.5

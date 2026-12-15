@@ -1,0 +1,135 @@
+//! Parsers for what the service reads: llama.cpp router `/models`, `/slots`, `/metrics`, dcgm-exporter `/metrics`, `/proc/meminfo`, `/proc/stat`.
+
+use serde_json::Value;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelState {
+    pub id: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Slot {
+    pub processing: bool,
+    pub prompt_left: u64,
+    pub gen_left: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Metrics {
+    pub read_tokens: f64,
+    pub read_secs: f64,
+    pub write_tokens: f64,
+    pub write_secs: f64,
+    pub processing: u32,
+    pub deferred: u32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gpu {
+    pub load_pct: f64,
+    pub vram_used_mib: f64,
+    pub vram_total_mib: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mem {
+    pub used_gib: f64,
+    pub total_gib: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CpuSample {
+    pub busy: u64,
+    pub total: u64,
+}
+
+pub fn parse_models(body: &str) -> Option<Vec<ModelState>> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let list = v.get("data")?.as_array()?;
+    Some(
+        list.iter()
+            .filter_map(|m| {
+                let id = m.get("id")?.as_str()?.to_string();
+                let status = m.pointer("/status/value").and_then(Value::as_str).unwrap_or("unknown").to_string();
+                Some(ModelState { id, status })
+            })
+            .collect(),
+    )
+}
+
+fn num(v: &Value, key: &str) -> u64 {
+    v.get(key).and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// Only counters are taken from a slot; its params, task id and any text stay behind.
+pub fn parse_slots(body: &str) -> Option<Vec<Slot>> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    Some(
+        v.as_array()?
+            .iter()
+            .map(|s| {
+                let processing = s.get("is_processing").and_then(Value::as_bool).unwrap_or(false);
+                if !processing {
+                    return Slot::default();
+                }
+                let prompt_left = num(s, "n_prompt_tokens").saturating_sub(num(s, "n_prompt_tokens_cache")).saturating_sub(num(s, "n_prompt_tokens_processed"));
+                let gen_left = s.pointer("/next_token/0/n_remain").and_then(Value::as_u64).unwrap_or(0);
+                Slot { processing, prompt_left, gen_left }
+            })
+            .collect(),
+    )
+}
+
+fn sample(text: &str, name: &str) -> Option<f64> {
+    text.lines().filter(|l| !l.starts_with('#')).find_map(|l| {
+        let (key, value) = l.rsplit_once(' ')?;
+        let key = key.split('{').next()?.trim();
+        (key == name).then(|| value.trim().parse().ok()).flatten()
+    })
+}
+
+pub fn parse_metrics(text: &str) -> Metrics {
+    let f = |n: &str| sample(text, n).unwrap_or(0.0);
+    Metrics {
+        read_tokens: f("llamacpp:prompt_tokens_total"),
+        read_secs: f("llamacpp:prompt_seconds_total"),
+        write_tokens: f("llamacpp:tokens_predicted_total"),
+        write_secs: f("llamacpp:tokens_predicted_seconds_total"),
+        processing: f("llamacpp:requests_processing") as u32,
+        deferred: f("llamacpp:requests_deferred") as u32,
+    }
+}
+
+pub fn parse_dcgm(text: &str) -> Option<Gpu> {
+    let used = sample(text, "DCGM_FI_DEV_FB_USED")?;
+    let free = sample(text, "DCGM_FI_DEV_FB_FREE")?;
+    Some(Gpu { load_pct: sample(text, "DCGM_FI_DEV_GPU_UTIL")?, vram_used_mib: used, vram_total_mib: used + free })
+}
+
+pub fn parse_meminfo(text: &str) -> Option<Mem> {
+    let kb = |name: &str| {
+        text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':')?.trim().trim_end_matches("kB").trim().parse::<f64>().ok())
+    };
+    let total = kb("MemTotal")?;
+    let available = kb("MemAvailable")?;
+    let gib = 1024.0 * 1024.0;
+    Some(Mem { used_gib: (total - available) / gib, total_gib: total / gib })
+}
+
+/// First `cpu` line of /proc/stat: user nice system idle iowait irq softirq steal; idle and iowait count as not busy.
+pub fn parse_cpu(stat: &str) -> Option<CpuSample> {
+    let line = stat.lines().find(|l| l.starts_with("cpu "))?;
+    let f: Vec<u64> = line.split_whitespace().skip(1).take(8).filter_map(|x| x.parse().ok()).collect();
+    if f.len() < 8 {
+        return None;
+    }
+    let total: u64 = f.iter().sum();
+    Some(CpuSample { busy: total - f[3] - f[4], total })
+}
+
+pub fn cpu_pct(old: CpuSample, new: CpuSample) -> Option<f64> {
+    let total = new.total.checked_sub(old.total).filter(|t| *t > 0)?;
+    let busy = new.busy.saturating_sub(old.busy);
+    Some(busy as f64 * 100.0 / total as f64)
+}

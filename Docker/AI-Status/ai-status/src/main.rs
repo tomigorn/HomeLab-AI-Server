@@ -1,0 +1,231 @@
+use ai_status::source::{self, CpuSample};
+use ai_status::status::{self, Inputs, Loaded};
+use http_body_util::Full;
+use hyper::body::{Bytes, Incoming};
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper::{Method, Request, Response, StatusCode};
+use hyper_util::rt::TokioIo;
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::Mutex;
+
+/// Every open tab asks every 5 s; one collection serves all of them for this long.
+const CACHE: Duration = Duration::from_secs(2);
+
+fn env(key: &str, default: &str) -> String {
+    std::env::var(key).unwrap_or_else(|_| default.to_string())
+}
+
+struct State {
+    client: reqwest::Client,
+    llama: String,
+    key: String,
+    dcgm: String,
+    flag: String,
+    proc_dir: String,
+    cache: Mutex<Option<(Instant, Bytes)>>,
+    cpu: Mutex<Option<(Instant, CpuSample, Option<f64>)>>,
+}
+
+impl State {
+    async fn get(&self, url: &str, auth: bool) -> Option<String> {
+        let mut r = self.client.get(url);
+        if auth {
+            r = r.header("authorization", format!("Bearer {}", self.key));
+        }
+        let res = r.send().await.ok()?;
+        if !res.status().is_success() {
+            return None;
+        }
+        res.text().await.ok()
+    }
+
+    /// `autoload=false`: a status read never makes the router load a model (llama.cpp `is_autoload`).
+    async fn loaded(&self, id: &str) -> Option<Loaded> {
+        let q = format!("model={}&autoload=false", encode(id));
+        let (slots_url, metrics_url) = (format!("{}/slots?{q}", self.llama), format!("{}/metrics?{q}", self.llama));
+        let (slots, metrics) = tokio::join!(self.get(&slots_url, true), self.get(&metrics_url, true));
+        Some(Loaded { id: id.to_string(), slots: source::parse_slots(&slots?)?, metrics: source::parse_metrics(&metrics?) })
+    }
+
+    async fn cpu_pct(&self) -> Option<f64> {
+        let read = || std::fs::read_to_string(format!("{}/stat", self.proc_dir)).ok().and_then(|s| source::parse_cpu(&s));
+        let mut last = self.cpu.lock().await;
+        match *last {
+            Some((t, _, pct)) if t.elapsed() < Duration::from_secs(1) => pct,
+            Some((_, old, prev)) => {
+                let now = read()?;
+                let pct = source::cpu_pct(old, now).or(prev);
+                *last = Some((Instant::now(), now, pct));
+                pct
+            }
+            None => {
+                let a = read()?;
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let b = read()?;
+                let pct = source::cpu_pct(a, b);
+                *last = Some((Instant::now(), b, pct));
+                pct
+            }
+        }
+    }
+
+    async fn collect(&self) -> Bytes {
+        let models = self.get(&format!("{}/models", self.llama), true).await.and_then(|b| source::parse_models(&b));
+        let mut loaded = vec![];
+        for m in models.iter().flatten().filter(|m| m.status == "loaded") {
+            if let Some(l) = self.loaded(&m.id).await {
+                loaded.push(l);
+            }
+        }
+        let (gpu, cpu_pct) = tokio::join!(self.get(&self.dcgm, false), self.cpu_pct());
+        let inputs = Inputs {
+            models,
+            loaded,
+            gpu: gpu.and_then(|t| source::parse_dcgm(&t)),
+            cpu_pct,
+            mem: std::fs::read_to_string(format!("{}/meminfo", self.proc_dir)).ok().and_then(|t| source::parse_meminfo(&t)),
+            benchmark_flag: std::path::Path::new(&self.flag).exists(),
+        };
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        Bytes::from(serde_json::to_vec(&status::build(&inputs, now)).unwrap_or_default())
+    }
+
+    async fn status(&self) -> Bytes {
+        let mut cache = self.cache.lock().await;
+        if let Some((t, body)) = cache.as_ref()
+            && t.elapsed() < CACHE
+        {
+            return body.clone();
+        }
+        let body = self.collect().await;
+        *cache = Some((Instant::now(), body.clone()));
+        body
+    }
+}
+
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+type Reply = Response<Full<Bytes>>;
+
+fn reply(code: StatusCode, kind: &str, body: Bytes) -> Reply {
+    Response::builder()
+        .status(code)
+        .header("content-type", kind)
+        .header("cache-control", "no-store")
+        .body(Full::new(body))
+        .unwrap_or_default()
+}
+
+async fn handle(st: Arc<State>, req: Request<Incoming>) -> Result<Reply, std::convert::Infallible> {
+    Ok(match (req.method(), req.uri().path()) {
+        (&Method::GET, "/ai-status") => reply(StatusCode::OK, "application/json", st.status().await),
+        (&Method::GET, "/healthz") => reply(StatusCode::OK, "text/plain", Bytes::from_static(b"ok\n")),
+        (&Method::GET, _) => reply(StatusCode::NOT_FOUND, "text/plain", Bytes::from_static(b"not found\n")),
+        _ => reply(StatusCode::METHOD_NOT_ALLOWED, "text/plain", Bytes::from_static(b"GET only\n")),
+    })
+}
+
+fn serve() -> ExitCode {
+    let key = match std::fs::read_to_string(env("LLAMA_KEY_FILE", "/run/secrets/api-keys")) {
+        Ok(k) if !k.trim().is_empty() => k.lines().next().unwrap_or_default().trim().to_string(),
+        _ => {
+            eprintln!("llama API key file missing or empty");
+            return ExitCode::FAILURE;
+        }
+    };
+    let client = match reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(3)).build() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("http client: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let st = Arc::new(State {
+        client,
+        llama: env("LLAMA_URL", "http://172.30.10.10:8080"),
+        key,
+        dcgm: env("DCGM_URL", "http://172.30.10.12:9400/metrics"),
+        flag: env("BENCHMARK_FLAG", "/flags/benchmark"),
+        proc_dir: env("PROC_DIR", "/proc"),
+        cache: Mutex::new(None),
+        cpu: Mutex::new(None),
+    });
+    let listen = env("LISTEN", "0.0.0.0:8090");
+    let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("runtime: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    rt.block_on(async move {
+        let listener = match tokio::net::TcpListener::bind(&listen).await {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("bind {listen}: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        eprintln!("ai-status listening on {listen}");
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => return ExitCode::SUCCESS,
+                acc = listener.accept() => {
+                    let Ok((stream, _)) = acc else { continue };
+                    let st = st.clone();
+                    tokio::spawn(async move {
+                        let svc = service_fn(move |req| handle(st.clone(), req));
+                        let _ = http1::Builder::new().timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(Duration::from_secs(10)).serve_connection(TokioIo::new(stream), svc).await;
+                    });
+                }
+            }
+        }
+    })
+}
+
+/// Container healthcheck: the port answers.
+fn health() -> ExitCode {
+    let port = env("LISTEN", "0.0.0.0:8090").rsplit(':').next().unwrap_or("8090").to_string();
+    let ok = TcpStream::connect(format!("127.0.0.1:{port}")).ok().and_then(|mut s| {
+        s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+        s.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").ok()?;
+        let mut out = String::new();
+        s.read_to_string(&mut out).ok()?;
+        out.starts_with("HTTP/1.1 200").then_some(())
+    });
+    if ok.is_some() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn main() -> ExitCode {
+    match std::env::args().nth(1).as_deref() {
+        None | Some("serve") => serve(),
+        Some("health") => health(),
+        Some(other) => {
+            eprintln!("unknown command {other}; use serve or health");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::encode;
+
+    #[test]
+    fn model_ids_are_query_safe() {
+        assert_eq!(encode("qwen4-35b-a3b"), "qwen4-35b-a3b");
+        assert_eq!(encode("a b&c"), "a%20b%26c");
+    }
+}

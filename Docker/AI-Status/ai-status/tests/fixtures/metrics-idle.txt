@@ -1,0 +1,6 @@
+llamacpp:prompt_tokens_total 0
+llamacpp:prompt_seconds_total 0
+llamacpp:tokens_predicted_total 0
+llamacpp:tokens_predicted_seconds_total 0
+llamacpp:requests_processing 0
+llamacpp:requests_deferred 0

@@ -1,0 +1,61 @@
+# =========================================================
+# Services ================================================
+# =========================================================
+services:
+# #########################################################
+# AI-STATUS ###############################################
+# #########################################################
+  ai-status:
+    # Live usage for the chat pill (spec docs/specs/ai-usage-status.md): only GETs llama.cpp /models, /slots, /metrics (autoload=false), dcgm-exporter, /proc; counts only, no user or chat data
+    build: ./ai-status
+    image: ai-status:1.0.0
+    container_name: ai-status
+    restart: unless-stopped
+    mem_limit: 64m
+    pids_limit: 32
+    environment:
+      LLAMA_URL: http://172.30.10.10:8080
+      DCGM_URL: http://172.30.10.12:9400/metrics
+      BENCHMARK_FLAG: /flags/benchmark
+      LISTEN: 0.0.0.0:8090
+    volumes:
+      - ${LLAMA_KEY_FILE}:/run/secrets/api-keys:ro # leak-check: ok
+      # /etc/ai-status/benchmark present = a benchmark series runs (README "Is the AI busy?"); read-only directory, so a missing flag never breaks the mount
+      - type: bind
+        source: /etc/ai-status
+        target: /flags
+        read_only: true
+        bind:
+          create_host_path: true
+    # No published port: only the TLS proxy (172.30.10.30) reaches it, for the /ai-status route
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/ai-status", "health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      ai:
+        ipv4_address: 172.30.10.13
+
+# =========================================================
+# Networks ================================================
+# =========================================================
+networks:
+  ai:
+    external: true
+
+# =========================================================
+# Volumes =================================================
+# =========================================================
+# (none)
