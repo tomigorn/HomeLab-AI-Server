@@ -80,11 +80,13 @@ sudo bash scripts/tls/ai-tls-ca.sh client /root/ai-tls-ca traefik /root/ai-tls-c
 ```sh
 # fastpi, ~/HomeLab-AI-Server:
 rsync -a --inplace Docker/ ai-server-direct:HomeLab-AI-Server/Docker/   # --inplace: custom.css is a single-file bind mount (a replaced file is not seen)
-ssh ai-server-direct 'cd ~/HomeLab-AI-Server/Docker && sudo docker compose --project-directory Llama-Cpp up -d && sudo docker compose --project-directory Open-WebUI up -d && sudo docker compose --project-directory GPU-Exporter up -d'
+ssh ai-server-direct 'cd ~/HomeLab-AI-Server/Docker && sudo docker compose --project-directory Llama-Cpp up -d && sudo docker compose --project-directory Open-WebUI up -d && sudo docker compose --project-directory GPU-Exporter up -d && sudo docker compose --project-directory AI-Status up -d'
+# ai-status image (own Rust code; the host firewall gives containers no egress, the build fetches crates; the unit tests gate the build):
+ssh ai-server-direct 'cd ~/HomeLab-AI-Server/Docker/AI-Status && sudo docker build --network host -t ai-status:1.0.0 ai-status && sudo docker compose up -d'
 ```
 - `ai` is not in the `docker` group: always `sudo docker`.
 - `custom.css` changes: Cloudflare caches `/static/custom.css` (Open WebUI sends no `Cache-Control`; edge default TTL, browser `max-age=14400`), so browsers outside the LAN keep the old copy even after a hard reload. Purge `https://ai.holy-grail.ch/static/custom.css` in Cloudflare (Caching → Configuration → Custom Purge) or wait; `post-update-check.sh` flags it (`css.edge`). Lasting fix would be a `Cache-Control: no-cache` header on that path in Traefik (`HomeLab-FastPi`, `dynamic/ai.yml`).
-- Llama-Cpp creates the network `ai` (172.30.10.0/24); Open-WebUI and GPU-Exporter join it. Fixed IPs: llama-server `.10`, open-webui `.11`, dcgm-exporter `.12`, web-vpn gluetun `.20`.
+- Llama-Cpp creates the network `ai` (172.30.10.0/24); Open-WebUI and GPU-Exporter join it. Fixed IPs: llama-server `.10`, open-webui `.11`, dcgm-exporter `.12`, ai-status `.13`, web-vpn gluetun `.20`, tls-proxy `.30`.
 - Secrets (gitignored): `Llama-Cpp/secrets/api-keys`, `Open-WebUI/secrets/open-webui.env` (`WEBUI_SECRET_KEY`, `OPENAI_API_KEY`, `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `WEBUI_ADMIN_EMAIL`, `WEBUI_ADMIN_NAME`, `WEBUI_ADMIN_PASSWORD`, `EXTERNAL_WEB_SEARCH_API_KEY`, `EXTERNAL_WEB_LOADER_API_KEY`), `Web-VPN/secrets/` (see its README).
 
 ## Idle off and wake
@@ -164,6 +166,7 @@ aider --architect --model openai/qwen3.8-flash-next --editor-model openai/qwen4-
 | Web search on demand (2026-12-14) | every model searches by itself when a question needs current or exact facts (owner; spec `docs/specs/web-search-on-demand.md`): native function calling with only our tool `web_search(query, profile)` (`functions/web_search.py`, readable by every user) in `toolIds`, capability `builtin_tools` false (no built-in tool, so never `fetch_url` from the home IP), on both models and in `DEFAULT_MODEL_METADATA` / `DEFAULT_MODEL_PARAMS` (future models); set by `functions/web_search_models.py`. The tool calls only `Docker/Web-VPN` web-fetch `/search` (`172.30.10.20:8088`), fails closed (tunnel down or exit check failed: the model is told the search failed), at most 3 searches per answer, and shows each search above the answer: `🔎 searched (<profile>): "<query>"` (the query as it really left, after web-fetch removed private data) plus the result links as sources. Filter `web_search_guide` (global) adds the owner's prompt (when to search, query and profile rules) whenever the tool is offered; the chat's Web Search switch makes the model search at least once. Profiles and engines: Web-VPN README. Pasted URLs (any model): `WEB_LOADER_ENGINE=external` loads them through the tunnel, but Open WebUI first resolves the host and sends one probe request itself (0.14, not configurable) |
 | Turned off, why | Tools: knowledge bases, chat search, user search, notes, skills, create tool, model manager, todos, ask_user, automations, calendar, tasks, notifications, memory, code interpreter, image generation, channels, files, subagents, time, video, visualizations, web search (`DEFAULT_MODEL_METADATA` `builtinTools`; the Notes and Folders pages stay, only the AI tools go). Features: code execution/interpreter, memories (privacy: nothing about users stored), calendar (+subscriptions, publishing, CalDAV), automations (+webhooks), image prompt generation. Background: tags, follow-up suggestions, search and retrieval query generation (web search and RAG then use the user's message as the query). Kept: title generation (268 prompt tokens, one short call) |
 | Config keys | `ENABLE_*` and `DEFAULT_MODEL_METADATA` in `docker-compose.yaml` seed a fresh DB only (persistent config); the live DB was set with `Config.upsert` in the container (backups `webui.db.bak-2026-12-14-slim`, `-privacy2` in the data volume); web search, model meta and defaults via the admin API (`/api/v1/retrieval/config/update`, `/api/v1/configs/models`, `/api/v1/models/model/update`; backups `~/backups/webui.db.bak-2026-12-14-webvpn` on ai-server, `webui.db.bak-2026-12-14-websearch-all` and `-websearch-tool` in the data volume). To change later: Admin Settings, or the same upsert |
+| Usage pill (2026-12-15) | see [Is the AI busy?](#is-the-ai-busy-usage-pill) |
 | Usage per user | Admin Panel → Analytics (built in, admins only): message and token counts per user, per model, per day, and the top chat tags per model (tag generation is off). No chat text, titles or prompts while admin chat access is off (those endpoints answer 403). Off completely: `ENABLE_ADMIN_ANALYTICS=false` |
 
 ```sh
@@ -178,6 +181,33 @@ ssh ai-server-direct 'sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/bac
 ssh ai-server-direct 'sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python -' < voice_off.py             # voice permissions off (live DB)
 ssh ai-server-direct 'sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python -' < session_ttl.py           # sign-in lifetime 12 h (live DB); rollback: -e JWT=4w
 ```
+
+### Is the AI busy? (usage pill)
+Spec `docs/specs/ai-usage-status.md`. Every chat page (new and existing chats) shows a pill at the top centre; a click opens the panel.
+
+| Part | What |
+|---|---|
+| Pill | `🟢 free` · `🟡 busy: N running, M waiting` · `🔴 benchmark running` · `🔄 switching model` · grey `status unavailable` (service or route down; the chat works as usual) · grey `AI not answering` (llama router down) |
+| Panel | state, queue, rough wait for a new request, loaded model (`main`, `Uncensored`, else the id) and a pending switch, kind of work, read/write speed, bars for GPU load, GPU memory, CPU, RAM |
+| Browser | `Docker/Open-WebUI/loader.js`, read-only bind to `/app/build/static/loader.js` (Open WebUI's `index.html` always loads `/static/loader.js`, shipped empty; re-copied into the tmpfs static dir at every start). Asks `/ai-status` every 5 s only while the tab is visible and on a chat page; any error = grey pill. Text only via `textContent` |
+| Service | `Docker/AI-Status` (Rust, `ai-status:1.0.0`, `172.30.10.13:8090`, no published port, read-only, `cap_drop ALL`, 64 MB RAM cap). Reads only: llama router `GET /models`, `/slots` and `/metrics` with `?model=<loaded>&autoload=false` (a status read can never load a model), dcgm-exporter `/metrics`, `/proc/stat`, `/proc/meminfo`, the flag file. One collection serves all tabs for 2 s. Runs as uid 1000: the only secret it reads is `Llama-Cpp/secrets/api-keys` (owner 1000, mode 600); the key never leaves the server |
+| Route | Traefik (fastpi `dynamic/ai.yml` `ai-status`, `ai-direct.yml` `ai-direct-status`): `Path(/ai-status)`, Authentik login like the chat, `no-store`, **no `ai-wake`** (an open tab never wakes or keeps ai-server awake). TLS proxy `<port>` `location = /ai-status`, CN `traefik`, GET only. Without login: 302 to the login; from the LAN without client certificate: refused |
+| Privacy | the JSON has fixed fields only: counts, model id, percentages, sizes, speeds, time. No user, chat id, prompt or answer; same answer for every user (unit test `status_holds_no_user_chat_or_text` plants a prompt, answer, user and chat ids in the slot fixture) |
+| Benchmark | `/etc/ai-status/benchmark` exists = a benchmark series runs (directory bind-mounted read-only to `/flags`). 🔴 only while the flag is set **and** llama works or switches; flag set but idle = 🟢 with "benchmark series active". Set: `sudo touch /etc/ai-status/benchmark`, clear: `sudo rm /etc/ai-status/benchmark` (with `/etc/ai-keep-awake` when the chains end) |
+| Kind of work | `benchmark` (flag), `coding API` (a model not offered in Open WebUI is loaded), else `chat or coding API` (llama.cpp does not tell who sent a request) |
+| Wait (rough) | per running request: prompt tokens still to read ÷ measured read speed + up to 600 answer tokens ÷ write speed; per waiting request one typical request (3,000 + 600 tokens); +20 s while a model loads. Speeds from llama `/metrics` since the model loaded (fallback 800 / 30 tok/s). A request for another model waits in the router and is not counted |
+| Units | GPU memory and RAM in GB as 1024³ bytes (same as `nvidia-smi` MiB / 1024 and `free`); GPU memory total = used + free from DCGM (11.6 of the 12 GB card, the rest is reserved by the driver) |
+
+```sh
+# fastpi, ~/HomeLab-AI-Server/Docker/AI-Status: unit tests (also gate every image build)
+docker run --rm -v "$PWD/ai-status":/src -w /src rust:1.100-alpine sh -c 'apk add -q musl-dev && cargo test'
+# ai-server: live check (bench = read-only, now; full = after the benchmarks, sends 2 small chat requests)
+bash ~/HomeLab-AI-Server/Docker/AI-Status/test-live.sh bench
+bash ~/HomeLab-AI-Server/Docker/AI-Status/test-live.sh full
+# fastpi, ~/HomeLab-AI-Server: TLS proxy rules incl. /ai-status
+bash Docker/TLS-Proxy/test_proxy.sh
+```
+After an Open WebUI image update `post-update-check.sh` also checks the pill (`pill.loader-tag`, `pill.loader-served`, `pill.status-service`).
 
 ## Encryption
 
