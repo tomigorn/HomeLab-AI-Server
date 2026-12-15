@@ -20,9 +20,33 @@
 #ai-status-panel .v{text-align:right}
 #ai-status-panel .bar{height:6px;border-radius:3px;background:rgba(127,127,127,.25);margin:2px 0 6px;overflow:hidden}
 #ai-status-panel .bar>i{display:block;height:100%;background:#3b82f6}
-#ai-status-panel .note{margin-top:8px;font-size:11px;color:#888}`;
+#ai-status-panel .note{margin-top:8px;font-size:11px;color:#888}
+#ai-status-panel .stack{display:flex;height:8px;border-radius:4px;background:rgba(127,127,127,.25);margin:3px 0 4px;overflow:hidden}
+#ai-status-panel .stack>i{display:block;height:100%}
+#ai-status-panel .stack .p{background:#3b82f6}
+#ai-status-panel .stack .m{background:#a855f7}
+#ai-status-panel .legend{font-size:12px;margin-bottom:2px}
+#ai-status-panel .legend span{display:inline-block;white-space:nowrap;margin-right:10px}
+#ai-status-panel .legend b{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}
+#ai-status-pill .s{display:none}
+#ai-status-pill:focus,#ai-status-panel button:focus{outline:none}
+#ai-status-pill:focus-visible,#ai-status-panel button:focus-visible{outline:2px solid #3b82f6;outline-offset:2px}
+#ai-status-pill,#ai-status-panel button{-webkit-tap-highlight-color:transparent}
+#ai-status-panel .close{display:none;position:absolute;top:6px;right:8px;width:32px;height:32px;border:0;border-radius:16px;background:transparent;color:inherit;font-size:20px;line-height:1;cursor:pointer}
+#ai-status-backdrop{display:none}
+@media (max-width:640px){
+#ai-status-pill{top:calc(env(safe-area-inset-top,0px) + 52px);left:auto;right:8px;transform:none;padding:3px 9px;font-size:12px;background:#fff}
+.dark #ai-status-pill{background:#1e1e1e}
+#ai-status-pill .f{display:none}
+#ai-status-pill .s{display:inline}
+#ai-status-panel{top:auto;left:0;right:0;bottom:0;transform:none;width:auto;max-width:none;max-height:75vh;overflow-y:auto;border-radius:16px 16px 0 0;padding:34px 16px calc(14px + env(safe-area-inset-bottom,0px));z-index:62;background:#fff}
+.dark #ai-status-panel{background:#1e1e1e}
+#ai-status-panel .close{display:block}
+#ai-status-backdrop{position:fixed;inset:0;z-index:61;background:rgba(0,0,0,.45)}
+#ai-status-backdrop[data-open=true]{display:block}
+}`;
 
-  let pill, panel, timer = null, last = null, failed = false;
+  let pill, panel, backdrop, timer = null, last = null, failed = false;
 
   const onChatPage = () => location.pathname === '/' || location.pathname.startsWith('/c/');
 
@@ -39,15 +63,16 @@
     return `~${Math.round(s / 60)} min (rough)`;
   }
 
+  // [full text, compact text for narrow screens]
   function pillText(d) {
-    if (!d) return '⚪ status unavailable';
+    if (!d) return ['⚪ status unavailable', '⚪ n/a'];
     switch (d.state) {
-      case 'free': return '🟢 free';
-      case 'busy': return `🟡 busy: ${d.running} running, ${d.waiting} waiting`;
-      case 'benchmark': return '🔴 benchmark running';
-      case 'switching': return '🔄 switching model';
-      case 'offline': return '⚪ AI not answering';
-      default: return '⚪ status unavailable';
+      case 'free': return ['🟢 free', '🟢 free'];
+      case 'busy': return [`🟡 busy: ${d.running} running, ${d.waiting} waiting`, `🟡 busy ${d.running}+${d.waiting}`];
+      case 'benchmark': return ['🔴 benchmark running', '🔴 bench'];
+      case 'switching': return ['🔄 switching model', '🔄 switch'];
+      case 'offline': return ['⚪ AI not answering', '⚪ off'];
+      default: return ['⚪ status unavailable', '⚪ n/a'];
     }
   }
 
@@ -68,8 +93,37 @@
     return f;
   }
 
+  function ramBar(r) {
+    const f = document.createDocumentFragment();
+    f.append(row('RAM', `${r.total_gib} GB`));
+    const b = el('div', 'stack');
+    for (const [cls, gb] of [['p', r.programs_gib], ['m', r.cache_gib]]) {
+      const i = el('i', cls);
+      i.style.width = `${Math.max(0, Math.min(100, (100 * gb) / r.total_gib))}%`;
+      b.append(i);
+    }
+    f.append(b);
+    const lg = el('div', 'legend');
+    const item = (cls, text) => { const x = el('span'); const sw = el('b'); sw.style.background = cls; x.append(sw, text); return x; };
+    lg.append(item('#3b82f6', `programs ${r.programs_gib} GB`), item('#a855f7', `model data ${r.cache_gib} GB`), item('rgba(127,127,127,.5)', `free ${r.free_gib} GB`));
+    f.append(lg);
+    f.append(el('div', 'note', 'model data = AI models kept in RAM for speed (the system file cache; given back automatically when programs need memory)'));
+    return f;
+  }
+
+  function closePanel() {
+    panel.hidden = true;
+    pill.setAttribute('aria-expanded', 'false');
+    backdrop.dataset.open = 'false';
+  }
+
   function renderPanel(d) {
     panel.replaceChildren();
+    const x = el('button', 'close', '×');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', closePanel);
+    panel.append(x);
     if (!d) {
       panel.append(row('State', 'status unavailable'), el('div', 'note', 'The chat works as usual; only this status cannot be read right now.'));
       return;
@@ -89,13 +143,15 @@
       panel.append(bar('GPU memory', `${d.gpu.vram_used_gib} of ${d.gpu.vram_total_gib} GB`, (100 * d.gpu.vram_used_gib) / d.gpu.vram_total_gib));
     }
     if (d.cpu_pct !== null && d.cpu_pct !== undefined) panel.append(bar('CPU', `${Math.round(d.cpu_pct)} %`, d.cpu_pct));
-    if (d.ram) panel.append(bar('RAM', `${d.ram.used_gib} of ${d.ram.total_gib} GB`, (100 * d.ram.used_gib) / d.ram.total_gib));
+    if (d.ram) panel.append(ramBar(d.ram));
     panel.append(el('div', 'note', 'Same view for everyone: counts only, no names, no chat content. Wait times are rough. Updates every 5 s.'));
   }
 
   function render() {
     const d = failed ? null : last;
-    pill.textContent = pillText(d);
+    const [full, short] = pillText(d);
+    pill.replaceChildren(el('span', 'f', full), el('span', 's', short));
+    backdrop.dataset.open = String(!panel.hidden);
     pill.dataset.state = d ? d.state : 'unavailable';
     if (!panel.hidden) renderPanel(d);
   }
@@ -119,7 +175,7 @@
   function schedule() {
     const want = document.visibilityState === 'visible' && onChatPage();
     pill.hidden = !onChatPage();
-    if (pill.hidden) panel.hidden = true;
+    if (pill.hidden) closePanel();
     if (want && timer === null) {
       refresh();
       timer = setInterval(refresh, EVERY_MS);
@@ -142,6 +198,9 @@
     panel.id = 'ai-status-panel';
     panel.hidden = true;
     panel.setAttribute('role', 'dialog');
+    backdrop = el('div');
+    backdrop.id = 'ai-status-backdrop';
+    backdrop.addEventListener('click', closePanel);
     pill.addEventListener('click', (e) => {
       e.stopPropagation();
       panel.hidden = !panel.hidden;
@@ -149,10 +208,10 @@
       render();
     });
     panel.addEventListener('click', (e) => e.stopPropagation());
-    document.addEventListener('click', () => { panel.hidden = true; pill.setAttribute('aria-expanded', 'false'); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') panel.hidden = true; });
+    document.addEventListener('click', closePanel);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
     document.addEventListener('visibilitychange', schedule);
-    document.body.append(pill, panel);
+    document.body.append(pill, backdrop, panel);
     render();
     schedule();
     // SvelteKit navigates without a page load: re-check the page every second (no request)
