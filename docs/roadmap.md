@@ -27,6 +27,7 @@
 - 🔨 Orchestrated coding: clarify → plan → build agents for OpenCode, Cline, Continue → [clients](../clients/README.md) (2026-12-14: built, OpenCode config checked offline; measured as replay variant V2-orch in chain D)
 - 🔨 Aider Polyglot subset (60 exercises, seed 42): Qwen4 alone
 - 🔨 Planner/worker pairs on the same subset: Qwen4 thinking → Qwen4, Qwen3.8-Flash-Next → Qwen4, Laguna S 2.1 → Qwen4
+- 🔨 Tuning round G: ctx/n-cpu-moe, MTP draft, mlock with a HumanEval+ quality guard, then stop-timeout 600, API on loopback, chat thinking budget, re-measure, auto rollback → [spec](specs/tuning-round-g.md) (2026-12-15: prepared, starts by itself after chain F)
 - 📋 Comparison with Claude, ChatGPT and Gemini (today and on the 2023–2026 timeline): "about as strong as …"
 - 📋 Comparison with a Mac (unified memory): tok/s and watts
 
