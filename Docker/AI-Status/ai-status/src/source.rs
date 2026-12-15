@@ -34,7 +34,11 @@ pub struct Gpu {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mem {
-    pub used_gib: f64,
+    /// Memory held by programs: total - free - page cache.
+    pub programs_gib: f64,
+    /// Page cache (files kept in RAM: Buffers + Cached + SReclaimable - Shmem); here mostly the model files.
+    pub cache_gib: f64,
+    pub free_gib: f64,
     pub total_gib: f64,
 }
 
@@ -112,9 +116,11 @@ pub fn parse_meminfo(text: &str) -> Option<Mem> {
         text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':')?.trim().trim_end_matches("kB").trim().parse::<f64>().ok())
     };
     let total = kb("MemTotal")?;
-    let available = kb("MemAvailable")?;
+    let free = kb("MemFree")?;
+    let cache = (kb("Buffers").unwrap_or(0.0) + kb("Cached").unwrap_or(0.0) + kb("SReclaimable").unwrap_or(0.0) - kb("Shmem").unwrap_or(0.0)).max(0.0);
+    let programs = (total - free - cache).max(0.0);
     let gib = 1024.0 * 1024.0;
-    Some(Mem { used_gib: (total - available) / gib, total_gib: total / gib })
+    Some(Mem { programs_gib: programs / gib, cache_gib: cache / gib, free_gib: free / gib, total_gib: total / gib })
 }
 
 /// First `cpu` line of /proc/stat: user nice system idle iowait irq softirq steal; idle and iowait count as not busy.

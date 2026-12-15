@@ -28,7 +28,9 @@ pub struct GpuOut {
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct RamOut {
-    pub used_gib: f64,
+    pub programs_gib: f64,
+    pub cache_gib: f64,
+    pub free_gib: f64,
     pub total_gib: f64,
 }
 
@@ -103,7 +105,7 @@ pub fn build(i: &Inputs, now: u64) -> Status {
         vram_used_gib: round1(g.vram_used_mib / 1024.0),
         vram_total_gib: round1(g.vram_total_mib / 1024.0),
     });
-    let ram = i.mem.as_ref().map(|m| RamOut { used_gib: round1(m.used_gib), total_gib: round1(m.total_gib) });
+    let ram = i.mem.as_ref().map(|m| RamOut { programs_gib: round1(m.programs_gib), cache_gib: round1(m.cache_gib), free_gib: round1(m.free_gib), total_gib: round1(m.total_gib) });
     let cpu_pct = i.cpu_pct.map(round1);
     let Some(models) = &i.models else {
         return Status {

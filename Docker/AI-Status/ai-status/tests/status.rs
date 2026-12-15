@@ -62,7 +62,12 @@ fn parses_gpu_and_memory() {
     assert!(parse_dcgm("").is_none());
     let m = parse_meminfo(MEMINFO).unwrap();
     assert!((m.total_gib - 247.0).abs() < 0.1, "{m:?}");
-    assert!((m.used_gib - 8.58).abs() < 0.01, "{m:?}");
+    // cache = Buffers + Cached + SReclaimable - Shmem = 244.6 M kB; programs = total - free - cache
+    assert!((m.cache_gib - 233.26).abs() < 0.01, "{m:?}");
+    assert!((m.programs_gib - 10.87).abs() < 0.01, "{m:?}");
+    assert!((m.free_gib - 2.86).abs() < 0.01, "{m:?}");
+    assert!((m.programs_gib + m.cache_gib + m.free_gib - m.total_gib).abs() < 0.001, "{m:?}");
+    assert!(parse_meminfo("MemTotal: 1 kB\nMemFree: 1 kB\n").is_some(), "old kernels without Shmem/SReclaimable still parse");
 }
 
 #[test]
@@ -139,7 +144,7 @@ fn machine_values_are_rounded_gib_and_percent() {
     let g = s.gpu.unwrap();
     assert_eq!((g.load_pct, g.vram_used_gib, g.vram_total_gib), (31.0, 11.0, 11.7));
     let r = s.ram.unwrap();
-    assert_eq!((r.used_gib, r.total_gib), (8.6, 247.0));
+    assert_eq!((r.programs_gib, r.cache_gib, r.free_gib, r.total_gib), (10.9, 233.3, 2.9, 247.0));
     assert_eq!(s.cpu_pct, Some(12.5));
 }
 
@@ -180,7 +185,7 @@ fn status_holds_no_user_chat_or_text() {
         }
         let allowed = [
             "state", "running", "waiting", "wait_s", "model", "model_id", "switching_to", "work", "benchmark_series", "gpu", "load_pct",
-            "vram_used_gib", "vram_total_gib", "cpu_pct", "ram", "used_gib", "total_gib", "speed", "read_tok_s", "write_tok_s", "updated",
+            "vram_used_gib", "vram_total_gib", "cpu_pct", "ram", "programs_gib", "cache_gib", "free_gib", "total_gib", "speed", "read_tok_s", "write_tok_s", "updated",
         ];
         for key in &k {
             assert!(allowed.contains(&key.as_str()), "unexpected field {key}");
