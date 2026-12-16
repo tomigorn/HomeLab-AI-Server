@@ -16,6 +16,8 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
       ENABLE_OLLAMA_API: "false"
       OPENAI_API_BASE_URL: ${OPENAI_API_BASE_URL}
+      # Fair queue (Docker/Llama-Queue at 172.30.10.10): the user's email tells the queue whose turn it is; the queue keeps it only as a hash in RAM and never passes it to llama. Also reaches llama-task and web-fetch, which ignore and never log it.
+      ENABLE_FORWARD_USER_INFO_HEADERS: "true"
       ENABLE_SIGNUP: "false"
       ENABLE_LOGIN_FORM: "false"
       ENABLE_PASSWORD_AUTH: "false"

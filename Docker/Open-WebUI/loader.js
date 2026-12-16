@@ -65,9 +65,14 @@
     return `~${Math.round(s / 60)} min (rough)`;
   }
 
+  function mins(s) {
+    return s < 60 ? '<1 min' : `~${Math.round(s / 60)} min`;
+  }
+
   // [full text, compact text for narrow screens]
   function pillText(d) {
     if (!d) return ['⚪ status unavailable', '⚪ n/a'];
+    if (d.mine && d.mine.position > 0) return [`⏳ you're #${d.mine.position}, ${mins(d.mine.wait_s)}`, `⏳ #${d.mine.position} ${mins(d.mine.wait_s)}`];
     switch (d.state) {
       case 'free': return ['🟢 free', '🟢 free'];
       case 'busy': return [`🟡 busy: ${d.running} running, ${d.waiting} waiting`, `🟡 busy ${d.running}+${d.waiting}`];
@@ -134,6 +139,12 @@
     panel.append(row('State', state));
     panel.append(row('Queue', `${d.running} running, ${d.waiting} waiting`));
     panel.append(row('Wait for a new request', d.state === 'free' ? 'none' : wait(d.wait_s)));
+    if (d.mine) {
+      const m = d.mine, parts = [];
+      if (m.position > 0) parts.push(`#${m.position} in line, ${mins(m.wait_s)} (rough)`);
+      if (m.running > 0) parts.push(`${m.running} running`);
+      panel.append(row('Your requests', parts.length ? parts.join(', ') : 'none'));
+    }
     let model = d.model ? (d.model === d.model_id ? d.model : `${d.model} (${d.model_id})`) : 'none loaded';
     panel.append(row('Model', model));
     if (d.switching_to) panel.append(row('Switching to', d.switching_to));
@@ -150,7 +161,7 @@
       if (d.cpu_cores) panel.append(el('div', 'hint', 'AI uses one thread per physical core'));
     }
     if (d.ram) panel.append(ramBar(d.ram));
-    panel.append(el('div', 'note', 'Same view for everyone: counts only, no names, no chat content. Wait times are rough. Updates every 5 s.'));
+    panel.append(el('div', 'note', 'Counts only, no names, no chat content; "Your requests" is shown only to you. Chats go before background jobs, turns rotate between people. Wait times are rough. Updates every 5 s.'));
   }
 
   function render() {
