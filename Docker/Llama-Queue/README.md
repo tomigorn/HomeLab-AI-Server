@@ -1,0 +1,39 @@
+# Llama-Queue
+
+Fair queue in front of the llama.cpp router (spec `docs/specs/fair-queue.md`). Rust, `172.30.10.10:8080` on network `ai` (llama's old address) and `127.0.0.1:<port>` on the host; llama itself is only on the internal network `llama` (`172.30.11.10`), so nothing reaches it past the queue.
+
+## Rules
+| What | Rule |
+|---|---|
+| Slots | never more requests to a model than its `parallel` in `Llama-Cpp/models.ini` (aliases count as their model); llama batches them |
+| Model switch | the loaded model keeps taking requests while it has some; a request for another model that waited `MAX_WAIT_S` (300 s) stops new admissions; running answers finish (never cut), then the model with the longest-waiting request loads |
+| Per user | while others wait, one user holds at most `USER_CAP` (2) of 3 slots; free slots go round robin (least recently served first) |
+| Priority | interactive first; background only while no chat waits, never in the last free slot (`BACKGROUND_RESERVE` 1) |
+| Queued | POSTs whose JSON has a `model` from models.ini; everything else (GET `/models`, `/slots`, `/metrics`, `/health`) passes straight through |
+
+## Who is who
+| Client | Class | User |
+|---|---|---|
+| Open WebUI (`.11`) | interactive | `X-OpenWebUI-User-Email` (`ENABLE_FORWARD_USER_INFO_HEADERS`) |
+| Coding API via TLS proxy (`.30`) | interactive | `X-Queue-User`, else the client IP (`X-Forwarded-For`) |
+| Bench proxies on `ai`, scripts on the host | background | `X-Queue-User`, else the peer |
+| Models in `BACKGROUND_MODELS` (Flash-Next planner = 🎯 precise, Laguna) | background | as above |
+
+Header `X-Queue-Class: interactive|background` overrides the class (e.g. a coding agent run overnight: `background`). Identities live only as a hash (random key per start) in RAM; `X-OpenWebUI-*`, `X-Queue-*`, `X-Authentik-*` never reach llama; no request is logged.
+
+## Pill
+`/queue/status` (counts) and `/queue/mine` (header `X-Queue-Viewer`: one person's place, rough wait) answer only ai-status (`STATUS_PEERS`). ai-status adds `mine` for the signed-in viewer (`X-authentik-email` from Traefik) → pill `⏳ you're #2, ~1 min`.
+
+## Fail closed
+Queue down: Open WebUI shows a connection error, the coding API a 502. There is no path to llama without it.
+
+## Run
+| Task | Command (ai-server, `~/HomeLab-AI-Server/Docker/Llama-Queue`) |
+|---|---|
+| Deploy | `sudo docker compose up -d --build` (unit + proxy tests gate the build) |
+| Tests on fastpi | `cargo test` in `llama-queue/` |
+| Load tests (pass criteria) | `bash test-load.sh [alternate\|background\|starve\|all]` (needs the AI to itself, ~10 min) |
+| Rollback, quick | `bash rollback.sh` (llama back on `ai` at `.10`, model stays loaded) |
+| Rollback, lasting | revert the commits on fastpi, rsync, `sudo docker compose up -d` in `Docker/Llama-Cpp` |
+
+Start order on a fresh host: `Llama-Cpp` (creates network `llama`), then `Llama-Queue` (creates `ai`), then the rest.

@@ -1,0 +1,72 @@
+# =========================================================
+# Services ================================================
+# =========================================================
+services:
+# #########################################################
+# LLAMA-QUEUE #############################################
+# #########################################################
+  llama-queue:
+    # Fair queue in front of the llama router (spec docs/specs/fair-queue.md): holds llama's old address, so every client goes through it; llama itself is only on the internal network "llama"
+    build: ./llama-queue
+    image: llama-queue:1.0.0
+    container_name: llama-queue
+    restart: unless-stopped
+    environment:
+      LLAMA_URL: http://172.30.11.10:8080
+      MODELS_INI: /config/models.ini
+      MAX_WAIT_S: ${MAX_WAIT_S}
+      USER_CAP: ${USER_CAP}
+      BACKGROUND_RESERVE: ${BACKGROUND_RESERVE}
+      BACKGROUND_MODELS: ${BACKGROUND_MODELS}
+      WEBUI_PEER: 172.30.10.11
+      INTERACTIVE_PEERS: 172.30.10.11,172.30.10.30
+      STATUS_PEERS: 172.30.10.13
+      LISTEN: 0.0.0.0:8080
+    volumes:
+      - ${LLAMA_KEY_FILE}:/run/secrets/api-keys:ro # leak-check: ok
+      - ${MODELS_INI}:/config/models.ini:ro
+    ports:
+      - ${API_PORT}:8080
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # request bodies (chat history, images) are held in RAM until the request is sent
+    mem_limit: 512m
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "/llama-queue", "health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      ai:
+        ipv4_address: 172.30.10.10
+      llama:
+        ipv4_address: 172.30.11.2
+
+# =========================================================
+# Networks ================================================
+# =========================================================
+networks:
+  # Shared network of the stack (Open WebUI, TLS proxy, ai-status, ...); created here since llama moved to "llama"
+  ai:
+    name: ai
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+  # Created by Docker/Llama-Cpp: only the queue reaches llama
+  llama:
+    external: true
+
+# =========================================================
+# Volumes =================================================
+# =========================================================
+# (none)
