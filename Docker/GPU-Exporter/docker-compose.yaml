@@ -10,7 +10,7 @@ services:
     image: nvcr.io/nvidia/k8s/dcgm-exporter:4.8.0-4.10.0-distroless@sha256:6cb85cec88759cd5c71565db2dc9b77588ab3a43981bdc87ac5258589bdee1ed
     container_name: dcgm-exporter
     restart: unless-stopped
-    command: ["-f", "/etc/dcgm-exporter/ai-counters.csv"]
+    command: ["-f", "/etc/dcgm-exporter/ai-counters.csv", "-c", "1000"] # collect every 1 s (default 30 s: the usage pill showed stale GPU load)
     volumes:
       - ./counters.csv:/etc/dcgm-exporter/ai-counters.csv:ro
     ports:
