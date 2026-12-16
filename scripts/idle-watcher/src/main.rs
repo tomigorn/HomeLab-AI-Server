@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use verdict::Busy;
 
+const LOCAL: [u8; 4] = [127, 0, 0, 1];
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Conf(HashMap<String, String>);
@@ -70,11 +71,12 @@ fn run(cmd: &str, args: &[&str]) -> Option<String> {
 }
 
 /// Plain HTTP GET on the loopback; body of a 200 answer (chunked or not).
-fn http_get(port: u16, path: &str, key: &str) -> Option<String> {
-    let mut s = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), TIMEOUT).ok()?;
+fn http_get(host: [u8; 4], port: u16, path: &str, key: Option<&str>) -> Option<String> {
+    let mut s = TcpStream::connect_timeout(&(host, port).into(), TIMEOUT).ok()?;
     s.set_read_timeout(Some(TIMEOUT)).ok()?;
     s.set_write_timeout(Some(TIMEOUT)).ok()?;
-    write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\nUser-Agent: ai-idle\r\nConnection: close\r\n\r\n").ok()?;
+    let auth = key.map(|k| format!("Authorization: Bearer {k}\r\n")).unwrap_or_default();
+    write!(s, "GET {path} HTTP/1.1\r\nHost: {}.{}.{}.{}:{port}\r\n{auth}User-Agent: ai-idle\r\nConnection: close\r\n\r\n", host[0], host[1], host[2], host[3]).ok()?;
     let mut buf = Vec::new();
     s.take(4 << 20).read_to_end(&mut buf).ok()?;
     let text = String::from_utf8_lossy(&buf);
@@ -161,12 +163,12 @@ fn main() {
         .ok()
         .and_then(|k| k.lines().map(str::trim).find(|l| !l.is_empty()).map(str::to_string));
     let port = c.num("LLAMA_PORT", 8080) as u16;
-    match key.as_deref().and_then(|k| http_get(port, "/v1/models", k).map(|b| (k, b))) {
+    match key.as_deref().and_then(|k| http_get(LOCAL, port, "/v1/models", Some(k)).map(|b| (k, b))) {
         Some((k, body)) => {
             let mut total = 0.0;
             let mut active = 0.0;
             for (id, _) in verdict::models(&body).into_iter().filter(|(_, s)| s == "loaded") {
-                match http_get(port, &format!("/metrics?model={id}"), k).as_deref().and_then(verdict::llama_metrics) {
+                match http_get(LOCAL, port, &format!("/metrics?model={id}"), Some(k)).as_deref().and_then(verdict::llama_metrics) {
                     Some((a, tok)) => {
                         active += a;
                         total += tok;
@@ -185,18 +187,14 @@ fn main() {
         None => busy.set("probe_error", "llama /v1/models"),
     }
 
-    let since = state.get("last_run").copied().unwrap_or(t.saturating_sub(60)).to_string();
-    let webui = c.get("WEBUI_CONTAINER", "open-webui");
-    let ignore = c.get("WEBUI_IGNORE", "/health /_app/version.json /api/v1/notifications/inbox/count /ws/socket.io*");
-    let ignore: Vec<&str> = ignore.split_whitespace().collect();
-    match run("docker", &["logs", "--since", &since, &webui]) {
-        Some(log) => {
-            let n = verdict::webui_requests(&log, &ignore);
-            if n > 0 {
-                busy.set("webui", format!("{n} chat requests"));
-            }
-        }
-        None => busy.set("probe_error", "docker logs open-webui failed"),
+    // an open, visible tab polls /ai-status every 5 s; the ai-status service reports the age of the last poll, no ids
+    let status_ip = c.get("STATUS_IP", "172.30.10.13");
+    let ip: Option<[u8; 4]> = status_ip.split('.').map(|p| p.parse().ok()).collect::<Option<Vec<u8>>>().and_then(|v| v.try_into().ok());
+    let seen = c.num("TAB_OPEN_SECONDS", 90);
+    match ip.and_then(|ip| http_get(ip, c.num("STATUS_PORT", 8090) as u16, "/activity", None)).as_deref().and_then(|b| verdict::tab_open(b, seen)) {
+        Some(true) => busy.set("webui", "a chat tab is open (status polled)"),
+        Some(false) => {}
+        None => busy.set("probe_error", "ai-status /activity not readable"),
     }
 
     let last_busy = if busy.any() { t } else { state.get("last_busy").copied().unwrap_or(boot).max(boot) };

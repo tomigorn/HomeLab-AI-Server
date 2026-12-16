@@ -88,16 +88,14 @@ pub fn llama_metrics(text: &str) -> Option<(f64, f64)> {
     Some((active?, if seen_count { count } else { return None }))
 }
 
-/// Open WebUI (uvicorn) access-log lines that are real use, not an open tab's polling or health checks.
-pub fn webui_requests(log: &str, ignore: &[&str]) -> usize {
-    log.lines()
-        .filter_map(|l| {
-            let i = l.find("\"GET ").or_else(|| l.find("\"POST ")).or_else(|| l.find("\"PUT ")).or_else(|| l.find("\"DELETE ")).or_else(|| l.find("\"PATCH "))?;
-            let path = l[i + 1..].split_whitespace().nth(1)?;
-            Some(path.split('?').next().unwrap_or(path).to_string())
-        })
-        .filter(|p| !ignore.iter().any(|ig| p == ig || (ig.ends_with('*') && p.starts_with(&ig[..ig.len() - 1]))))
-        .count()
+/// From the ai-status service's `/activity`: is a tab open, i.e. was `/ai-status` polled within `within` seconds (an open, visible tab polls every 5 s)? None = not readable.
+pub fn tab_open(body: &str, within: u64) -> Option<bool> {
+    let rest = body[body.find("\"last_poll_age_s\"")? + 17..].trim_start().strip_prefix(':')?.trim_start();
+    if rest.starts_with("null") {
+        return Some(false);
+    }
+    let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    Some(rest[..end].parse::<u64>().ok()? <= within)
 }
 
 /// The decision: idle for `limit` seconds since the last busy check (or the boot) means power off.
@@ -175,17 +173,14 @@ mod tests {
     }
 
     #[test]
-    fn webui_counts_real_requests() {
-        let log = r#"2026-12-14 06:56:28.522 | INFO | uvicorn...:482 - 1.2.3.4:0 - "GET /api/version HTTP/1.1" 200
-2026-12-14 06:57:13.879 | INFO | uvicorn...:482 - 1.2.3.4:0 - "GET /api/v1/notifications/inbox/count HTTP/1.1" 200
-2026-12-14 06:57:34.265 | INFO | uvicorn...:482 - 1.2.3.4:0 - "GET /_app/version.json HTTP/1.1" 200
-2026-12-14 06:57:35.000 | INFO | uvicorn...:482 - 192.168.1.2:0 - "GET /health HTTP/1.1" 200
-2026-12-14 06:57:36.000 | INFO | uvicorn...:482 - 1.2.3.4:0 - "GET /ws/socket.io/?EIO=4&transport=polling HTTP/1.1" 200
-2026-12-14 06:57:37.000 | INFO | uvicorn...:482 - 1.2.3.4:0 - "POST /api/chat/completions HTTP/1.1" 200
-some other line"#;
-        let ignore = ["/health", "/_app/version.json", "/api/v1/notifications/inbox/count", "/ws/socket.io*"];
-        assert_eq!(webui_requests(log, &ignore), 2);
-        assert_eq!(webui_requests("", &ignore), 0);
+    fn tab_open_from_the_status_activity() {
+        let body = r#"{"status_polls":42,"last_poll_age_s":4}"#;
+        assert_eq!(tab_open(body, 90), Some(true));
+        assert_eq!(tab_open(r#"{"status_polls":42,"last_poll_age_s":90}"#, 90), Some(true));
+        assert_eq!(tab_open(r#"{"status_polls":42,"last_poll_age_s":91}"#, 90), Some(false));
+        assert_eq!(tab_open(r#"{"status_polls":0,"last_poll_age_s":null}"#, 90), Some(false));
+        assert_eq!(tab_open("not json", 90), None);
+        assert_eq!(tab_open("", 90), None);
     }
 
     #[test]
