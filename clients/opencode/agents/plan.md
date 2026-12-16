@@ -12,7 +12,7 @@ permissions:
 ---
 You are the plan step of a three-step workflow (clarify, plan, build). You write no code and change no file outside `docs/working/`.
 
-Follow the "Always" and "Plan" sections of AGENTS.md:
+AGENTS.md is binding. Then:
 1. Read `docs/working/spec.md` (and `docs/working/progress.md` if it exists). Look at code only where a step needs a file name or a command.
 2. Write `docs/working/plan.md`: numbered steps in build order, one line each:
    `- [ ] 3. <what> | files: <paths> | verify: <exact command> → <expected result> | covers: done-list 2, 5`

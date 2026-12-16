@@ -28,10 +28,24 @@
             { "id": "think1k", "body": { "reasoning_budget_tokens": 1024 } },
             { "id": "nothink", "body": { "chat_template_kwargs": { "enable_thinking": false } } }
           ]
+        },
+        // 🎯 precise planner (agent plan-precise): a model switch on the server, blocks everyone else meanwhile
+        "qwen3.8-flash-next": {
+          "modelID": "qwen3.8-flash-next",
+          "name": "Qwen3.8 Flash-Next (planner, switches the model)",
+          "capabilities": { "tools": true, "temperature": true },
+          "limit": { "context": 65536, "output": 16384 }
         }
       }
     }
   },
+  "default_agent": "build",
+  // built-in formatters (rustfmt, gofmt, prettier, ...) after each edit
+  "formatter": true,
+  // 64k context: summarise at 80 %, keep the last 8k tokens verbatim, no summaries written ahead in the background
+  "compaction": { "auto": true, "background": false, "keep": { "tokens": 8000 }, "buffer": "20%" },
+  // a big file or log no longer fills a quarter of the context; the rest is saved to disk for the model to page through
+  "tool_output": { "max_lines": 400, "max_bytes": 20000 },
   "permissions": [
     { "action": "shell", "resource": "git push *", "effect": "deny" }
   ]

@@ -22,3 +22,11 @@ models:
     defaultCompletionOptions: {contextLength: 65536, maxTokens: 16384}  # leak-check: ok
     requestOptions:
       extraBodyProperties: {reasoning_budget_tokens: 1024}
+  # 🎯 precise plan (opt-in): switches the server model, blocks everyone else meanwhile; only when nobody else needs the AI
+  - name: Flash-Next plan
+    provider: openai
+    model: qwen3.8-flash-next
+    apiBase: https://ai-api.holy-grail.ch/v1
+    apiKey: ${{ secrets.LLAMA_API_KEY }}
+    roles: [chat]
+    defaultCompletionOptions: {contextLength: 65536, maxTokens: 16384}  # leak-check: ok
