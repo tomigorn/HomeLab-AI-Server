@@ -2,7 +2,6 @@
 use_default_settings:
   engines:
     keep_only:
-      - mojeek
       - mwmbl
       - yacy
       - yahoo
@@ -33,9 +32,6 @@ outgoing:
   max_request_timeout: 8.0
 
 engines:
-  - name: mojeek
-    disabled: false
-    inactive: false
   - name: mwmbl
     disabled: false
     inactive: false

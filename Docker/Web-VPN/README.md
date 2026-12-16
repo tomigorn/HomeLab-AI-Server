@@ -21,7 +21,7 @@ One file: `engines.toml`. A profile is a set of engines the model picks per sear
 
 | Profile | Engines | For |
 |---|---|---|
-| `standard` (default) | Yahoo (weight 1.8), Mwmbl, Mojeek, YaCy (weight 0.3) | everything, incl. politics, drugs, health |
+| `standard` (default) | Yahoo (weight 1.8), Mwmbl, YaCy (weight 0.3) | everything, incl. politics, drugs, health |
 | `dmca` (restricted) | Yandex, YaCy | only content Western engines remove for copyright (films, music, books, software) |
 
 Checked from the VPN exit (2026-12-14, 3–6 real queries each):
@@ -31,7 +31,7 @@ Checked from the VPN exit (2026-12-14, 3–6 real queries each):
 | Yahoo | Bing's | answers, relevant; best of the three → weight 1.8 | `standard` |
 | Mwmbl | own (open) | answers, mostly relevant, some noise | `standard` |
 | YaCy | ours | answers, matches single words → weight 0.3 | both |
-| Mojeek | own (UK) | answered 2 queries, then `403` | `standard` (mostly suspended) |
+| Mojeek | own (UK) | answered 2 queries, then `403`, later `access denied` | ❌ (removed 2026-12-16 with `web-vpn-engine remove mojeek --profile standard`) |
 | Yandex | own (RU) | 4 of 4 answered, relevant (kernel.org, docs.python.org, meteoswiss, ubuntu mirrors); censored on politics by its country's law | `dmca` only |
 | DuckDuckGo, Qwant | Bing's + own | `403` bot wall | ❌ (removed 2026-12-14; `add` tests them again) |
 | Startpage | Google's | bot wall (Anubis) → parse error on 5 of 5 | ❌ |
@@ -48,6 +48,7 @@ A refused engine is suspended 180 s (SearXNG default), then asked again.
 | Rule | What |
 |---|---|
 | Private data | mail addresses, phone numbers, IP addresses, keys and tokens are cut from every query before it leaves; a query of only private data → `400` |
+| Measured values | cut for every model: blood pressure pairs (`152/97`, 60–300 / 30–200), any number with a lab or pulse unit (`mg/dl`, `mmol/l`, `ng/ml`, `mmHg`, `bpm`, …), a number after a lab or body term (`HbA1c`, `glucose`, `LDL`, `TSH`, `BMI`, `pulse`, `blood pressure`, …, with or without `%`), `kg`/`lb`/`cm` values only when the query has a body word (`weight`, `height`, `BMI`, `Gewicht`, …), full dates (`12.03.1980`, `1980-03-12`, `5 May 2026`, `March 12, 1980`), a year after `born`/`geboren`/`DOB`, ages (`43 years old`, `43-year-old`, `aged 43`, `Alter 43`, `43yo`). Kept: version numbers (`1.1.1`, `v2.5`, `570.86.16`), a bare year (`2026 news`), product numbers (`RTX 5090`), prices, `24/7`, `kg` or `cm` without a body word. The answer's `removed` counts them with the rest; the `🔎` line shows the cut query and `(removed: N)` |
 | Profile | unknown or missing → `standard`; a restricted profile (`restricted = true`, always `dmca`) with a sensitive (political) term from the private list → `standard` |
 | Engines | SearXNG is asked for the profile's engines only (`engines=`), `safesearch=0` |
 | Answer | with `profile` in the request: `{"profile","query","removed","results"}` (profile and query as really used); without it the plain list (Open WebUI's external search format) |
@@ -111,7 +112,6 @@ Expected: the engine under its profile with `answers (<n> results)`:
 standard
   yahoo        answers (7 results)
   mwmbl        answers (58 results)
-  mojeek       refused: access denied
   yacy         answers (7 results)
 dmca (restricted: political queries go to standard)
   yandex       answers (10 results)

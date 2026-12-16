@@ -9,7 +9,7 @@
 # ---------------------------------------------------------
 [profiles.standard]
 description = "Western engines plus our own index; everything, incl. politics, drugs (default)"
-engines = ["yahoo", "mwmbl", "mojeek", "yacy"]
+engines = ["yahoo", "mwmbl", "yacy"]
 
 [profiles.dmca]
 description = "Only content Western engines remove for copyright (films, music, books, software)"
@@ -30,10 +30,6 @@ weight = 1.8
 
 [engines.mwmbl]
 checked = "2026-12-14: answers, mostly relevant"
-
-# inactive upstream (blocked for many instances); from our exit it answers at times, then 403
-[engines.mojeek]
-checked = "2026-12-14: answered 2 queries, then 403"
 
 # Own index in the same netns, still small and matches single words: weight 0.3 keeps it below the web engines' hits
 [engines.yacy]
