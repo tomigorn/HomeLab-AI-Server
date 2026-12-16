@@ -52,7 +52,7 @@ numbers() {
 # strict: the marker must not appear anywhere, and every key must be on the allow-list (no user/chat/prompt/content key, at any depth); values are not matched by word
 PRIVACY_PY='
 import json,sys
-ALLOWED={"state","running","waiting","wait_s","model","model_id","switching_to","work","benchmark_series","gpu","load_pct","vram_used_gib","vram_total_gib","cpu_pct","cpu_cores","ram","programs_gib","cache_gib","free_gib","total_gib","speed","read_tok_s","write_tok_s","updated"}
+ALLOWED={"state","running","waiting","wait_s","model","model_id","switching_to","work","benchmark_series","gpu","load_pct","vram_used_gib","vram_total_gib","cpu_pct","cpu_cores","ram","programs_gib","cache_gib","free_gib","total_gib","speed","read_tok_s","write_tok_s","updated","mine","position"}
 raw,mark=sys.argv[1],sys.argv[2]
 if mark in raw: sys.exit(2)
 def keys(o):
@@ -77,7 +77,8 @@ privacy_selftest() {
 }
 
 ask() { # background chat request with the marker in the prompt
-  curl -s -o /dev/null -H "Authorization: Bearer $key" -H 'Content-Type: application/json' "$LLAMA/v1/chat/completions" \
+  # scripts on the host are background for the fair queue (Docker/Llama-Queue); this test stands in for chats
+  curl -s -o /dev/null -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -H 'X-Queue-Class: interactive' "$LLAMA/v1/chat/completions" \
     -d "{\"model\":\"$1\",\"max_tokens\":600,\"messages\":[{\"role\":\"user\",\"content\":\"$MARK Count from 1 to 150, one number per line.\"}],\"chat_template_kwargs\":{\"enable_thinking\":false}}" &
 }
 
@@ -94,7 +95,7 @@ case $mode in
     ;;
   full)
     [ -e /etc/ai-status/benchmark ] && { echo "/etc/ai-status/benchmark is set: run this after the benchmarks (sudo rm /etc/ai-status/benchmark)"; exit 1; }
-    extra=$(sudo -n docker ps --format '{{.Names}}' | grep -vxE 'llama-server|open-webui|dcgm-exporter|tls-proxy|ai-status|aider-proxy|web-vpn-.*')
+    extra=$(sudo -n docker ps --format '{{.Names}}' | grep -vxE 'llama-server|llama-queue|llama-task|open-webui|dcgm-exporter|tls-proxy|ai-status|aider-proxy|web-vpn-.*')
     [ -n "$extra" ] && { echo "other containers run ($extra): a benchmark may still be going; stop"; exit 1; }
     s=$(wait_for 30 'd["state"]=="free"') && ok "idle -> free (🟢)" || { bad "not free when idle: $s"; exit 1; }
     m=$(field "$s" model_id); [ "$m" = None ] && m=qwen4-35b-a3b

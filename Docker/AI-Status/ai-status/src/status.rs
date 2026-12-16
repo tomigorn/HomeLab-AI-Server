@@ -1,6 +1,6 @@
 //! The status every user sees: counts, model, rough wait and machine load. Built only from numbers; nothing about who asked or what.
 
-use crate::source::{Gpu, Mem, Metrics, ModelState, Slot};
+use crate::source::{Gpu, Mem, Metrics, Mine, ModelState, QueueCounts, Slot};
 use serde::Serialize;
 
 pub struct Loaded {
@@ -18,16 +18,18 @@ pub struct Inputs {
     pub cpu_cores: Option<u32>,
     pub mem: Option<Mem>,
     pub benchmark_flag: bool,
+    /// Docker/Llama-Queue counts; `None` = queue not answering, llama's own counters are used.
+    pub queue: Option<QueueCounts>,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct GpuOut {
     pub load_pct: f64,
     pub vram_used_gib: f64,
     pub vram_total_gib: f64,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct RamOut {
     pub programs_gib: f64,
     pub cache_gib: f64,
@@ -35,13 +37,13 @@ pub struct RamOut {
     pub total_gib: f64,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Speed {
     pub read_tok_s: f64,
     pub write_tok_s: f64,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Status {
     pub state: &'static str,
     pub running: u32,
@@ -58,6 +60,8 @@ pub struct Status {
     pub ram: Option<RamOut>,
     pub speed: Option<Speed>,
     pub updated: u64,
+    /// Only the viewer's own place in the queue, added per request (never cached or shared).
+    pub mine: Option<Mine>,
 }
 
 /// Models offered in Open WebUI and their short names; any other model is only reachable through the coding API.
@@ -85,15 +89,20 @@ fn round1(x: f64) -> f64 {
 }
 
 /// Rough wait for a new request: what the running requests still have to read plus a typical answer, a typical request per waiting one, and a model switch.
-fn wait_secs(loaded: &[Loaded], switching: bool) -> f64 {
+fn wait_secs(loaded: &[Loaded], queued: Option<u32>, switching: bool) -> f64 {
     let mut secs = 0.0;
-    for l in loaded {
+    for (n, l) in loaded.iter().enumerate() {
         let read = rate(l.metrics.read_tokens, l.metrics.read_secs, DEFAULT_READ_TOK_S);
         let write = rate(l.metrics.write_tokens, l.metrics.write_secs, DEFAULT_WRITE_TOK_S);
         for s in l.slots.iter().filter(|s| s.processing) {
             secs += s.prompt_left as f64 / read + (s.gen_left as f64).min(TYPICAL_ANSWER_TOKENS) / write;
         }
-        secs += l.metrics.deferred as f64 * (TYPICAL_PROMPT_TOKENS / read + TYPICAL_ANSWER_TOKENS / write);
+        let waiting = match queued {
+            Some(q) if n == 0 => q,
+            Some(_) => 0,
+            None => l.metrics.deferred,
+        };
+        secs += waiting as f64 * (TYPICAL_PROMPT_TOKENS / read + TYPICAL_ANSWER_TOKENS / write);
     }
     if switching {
         secs += SWITCH_SECS;
@@ -126,12 +135,13 @@ pub fn build(i: &Inputs, now: u64) -> Status {
             ram,
             speed: None,
             updated: now,
+            mine: None,
         };
     };
     let loading = models.iter().find(|m| m.status == "loading");
     let switching = loading.is_some();
     let running: u32 = i.loaded.iter().map(|l| l.metrics.processing.max(l.slots.iter().filter(|s| s.processing).count() as u32)).sum();
-    let waiting: u32 = i.loaded.iter().map(|l| l.metrics.deferred).sum();
+    let waiting: u32 = i.queue.map(|q| q.waiting).unwrap_or_else(|| i.loaded.iter().map(|l| l.metrics.deferred).sum());
     let busy = running + waiting > 0;
     let current = i.loaded.first();
     let state = match (i.benchmark_flag && (busy || switching), switching, busy) {
@@ -156,7 +166,7 @@ pub fn build(i: &Inputs, now: u64) -> Status {
         state,
         running,
         waiting,
-        wait_s: wait_secs(&i.loaded, switching).round() as u64,
+        wait_s: wait_secs(&i.loaded, i.queue.map(|q| q.waiting), switching).round() as u64,
         model: current.map(|l| label(&l.id)),
         model_id: current.map(|l| l.id.clone()),
         switching_to: loading.map(|m| label(&m.id)),
@@ -168,5 +178,6 @@ pub fn build(i: &Inputs, now: u64) -> Status {
         ram,
         speed,
         updated: now,
+        mine: None,
     }
 }

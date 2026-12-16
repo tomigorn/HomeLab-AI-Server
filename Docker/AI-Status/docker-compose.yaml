@@ -6,15 +6,17 @@ services:
 # AI-STATUS ###############################################
 # #########################################################
   ai-status:
-    # Live usage for the chat pill (spec docs/specs/ai-usage-status.md): only GETs llama.cpp /models, /slots, /metrics (autoload=false), dcgm-exporter, /proc; counts only, no user or chat data
+    # Live usage for the chat pill (spec docs/specs/ai-usage-status.md): only GETs llama.cpp /models, /slots, /metrics (autoload=false), the queue's counts, dcgm-exporter, /proc; counts only, plus the viewer's own queue place (login header X-authentik-email, never stored or logged)
     build: ./ai-status
-    image: ai-status:1.0.0
+    image: ai-status:1.1.0
     container_name: ai-status
     restart: unless-stopped
     mem_limit: 64m
     pids_limit: 32
     environment:
+      # 172.30.10.10 is Docker/Llama-Queue: llama's GETs pass through it; /queue/status and /queue/mine answer only this container
       LLAMA_URL: http://172.30.10.10:8080
+      QUEUE_URL: http://172.30.10.10:8080
       DCGM_URL: http://172.30.10.12:9400/metrics
       BENCHMARK_FLAG: /flags/benchmark
       LISTEN: 0.0.0.0:8090

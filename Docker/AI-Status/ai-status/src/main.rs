@@ -1,6 +1,6 @@
 use ai_status::activity::Activity;
 use ai_status::source::{self, CpuSample};
-use ai_status::status::{self, Inputs, Loaded};
+use ai_status::status::{self, Inputs, Loaded, Status};
 use http_body_util::Full;
 use hyper::body::{Bytes, Incoming};
 use hyper::server::conn::http1;
@@ -24,20 +24,28 @@ fn env(key: &str, default: &str) -> String {
 struct State {
     client: reqwest::Client,
     llama: String,
+    queue: String,
     key: String,
     dcgm: String,
     flag: String,
     proc_dir: String,
-    cache: Mutex<Option<(Instant, Bytes)>>,
+    cache: Mutex<Option<(Instant, Status)>>,
     cpu: Mutex<Option<(Instant, CpuSample, Option<f64>)>>,
     activity: std::sync::Mutex<Activity>,
 }
 
 impl State {
     async fn get(&self, url: &str, auth: bool) -> Option<String> {
+        self.get_with(url, auth, None).await
+    }
+
+    async fn get_with(&self, url: &str, auth: bool, viewer: Option<&str>) -> Option<String> {
         let mut r = self.client.get(url);
         if auth {
             r = r.header("authorization", format!("Bearer {}", self.key));
+        }
+        if let Some(v) = viewer {
+            r = r.header("x-queue-viewer", v);
         }
         let res = r.send().await.ok()?;
         if !res.status().is_success() {
@@ -88,8 +96,9 @@ impl State {
         }
     }
 
-    async fn collect(&self) -> Bytes {
+    async fn collect(&self) -> Status {
         let models = self.get(&format!("{}/models", self.llama), true).await.and_then(|b| source::parse_models(&b));
+        let queue = self.get(&format!("{}/queue/status", self.queue), false).await.and_then(|b| source::parse_queue(&b));
         let mut loaded = vec![];
         for m in models.iter().flatten().filter(|m| m.status == "loaded") {
             if let Some(l) = self.loaded(&m.id).await {
@@ -105,21 +114,29 @@ impl State {
             cpu_cores,
             mem: std::fs::read_to_string(format!("{}/meminfo", self.proc_dir)).ok().and_then(|t| source::parse_meminfo(&t)),
             benchmark_flag: std::path::Path::new(&self.flag).exists(),
+            queue,
         };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        Bytes::from(serde_json::to_vec(&status::build(&inputs, now)).unwrap_or_default())
+        status::build(&inputs, now)
     }
 
-    async fn status(&self) -> Bytes {
-        let mut cache = self.cache.lock().await;
-        if let Some((t, body)) = cache.as_ref()
-            && t.elapsed() < CACHE
-        {
-            return body.clone();
+    /// The shared status (cached) plus the viewer's own queue place, asked per request and never cached.
+    async fn status(&self, viewer: Option<&str>) -> Bytes {
+        let mut st = {
+            let mut cache = self.cache.lock().await;
+            match cache.as_ref() {
+                Some((t, s)) if t.elapsed() < CACHE => s.clone(),
+                _ => {
+                    let s = self.collect().await;
+                    *cache = Some((Instant::now(), s.clone()));
+                    s
+                }
+            }
+        };
+        if let Some(v) = viewer.filter(|v| !v.trim().is_empty()) {
+            st.mine = self.get_with(&format!("{}/queue/mine", self.queue), false, Some(v)).await.and_then(|b| source::parse_mine(&b));
         }
-        let body = self.collect().await;
-        *cache = Some((Instant::now(), body.clone()));
-        body
+        Bytes::from(serde_json::to_vec(&st).unwrap_or_default())
     }
 }
 
@@ -153,7 +170,9 @@ async fn handle(st: Arc<State>, req: Request<Incoming>) -> Result<Reply, std::co
             if let Ok(mut a) = st.activity.lock() {
                 a.record(unix_now());
             }
-            reply(StatusCode::OK, "application/json", st.status().await)
+            // set by Traefik's login check (client copies are removed there), passed on by the TLS proxy
+            let viewer = req.headers().get("x-authentik-email").and_then(|v| v.to_str().ok()).map(str::to_string);
+            reply(StatusCode::OK, "application/json", st.status(viewer.as_deref()).await)
         }
         // for the idle watcher on the host: counts only, never itself counted as a poll
         (&Method::GET, "/activity") => {
@@ -184,6 +203,7 @@ fn serve() -> ExitCode {
     let st = Arc::new(State {
         client,
         llama: env("LLAMA_URL", "http://172.30.10.10:8080"),
+        queue: env("QUEUE_URL", "http://172.30.10.10:8080"),
         key,
         dcgm: env("DCGM_URL", "http://172.30.10.12:9400/metrics"),
         flag: env("BENCHMARK_FLAG", "/flags/benchmark"),

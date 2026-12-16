@@ -22,6 +22,7 @@ fn inputs(models: &str, id: &str, slots: &str, metrics: &str, flag: bool) -> Inp
         cpu_cores: Some(20),
         mem: parse_meminfo(MEMINFO),
         benchmark_flag: flag,
+        queue: None,
     }
 }
 
@@ -136,7 +137,7 @@ fn loading_model_is_switching() {
 
 #[test]
 fn router_down_is_offline() {
-    let i = Inputs { models: None, loaded: vec![], gpu: None, cpu_pct: None, cpu_cores: None, mem: None, benchmark_flag: false };
+    let i = Inputs { models: None, loaded: vec![], gpu: None, cpu_pct: None, cpu_cores: None, mem: None, benchmark_flag: false, queue: None };
     let s = build(&i, 1);
     assert_eq!(s.state, "offline");
 }
@@ -194,8 +195,16 @@ fn keys(v: &serde_json::Value, out: &mut Vec<String>) {
 // Spec item 3: the slots fixture carries a prompt, an answer, a user and chat/conversation ids; none of it may reach the status.
 #[test]
 fn status_holds_no_user_chat_or_text() {
-    for i in [idle(), one_running(), one_waiting(), inputs(MODELS_LOADED, "laguna-s-2.1", SLOTS_BUSY, METRICS_BUSY, true)] {
-        let json = serde_json::to_string(&build(&i, 1)).unwrap();
+    for (i, mine) in [
+        (idle(), None),
+        (one_running(), None),
+        (one_waiting(), None),
+        (inputs(MODELS_LOADED, "laguna-s-2.1", SLOTS_BUSY, METRICS_BUSY, true), None),
+        (queued(2), parse_mine(r#"{"position":2,"running":1,"wait_s":61}"#)),
+    ] {
+        let mut st = build(&i, 1);
+        st.mine = mine;
+        let json = serde_json::to_string(&st).unwrap();
         for secret in ["SECRET", "diary", "alice", "c0ffee", "conv-5678", "<think>", "177"] {
             assert!(!json.contains(secret), "{secret} leaked: {json}");
         }
@@ -208,10 +217,37 @@ fn status_holds_no_user_chat_or_text() {
         }
         let allowed = [
             "state", "running", "waiting", "wait_s", "model", "model_id", "switching_to", "work", "benchmark_series", "gpu", "load_pct",
-            "vram_used_gib", "vram_total_gib", "cpu_pct", "cpu_cores", "ram", "programs_gib", "cache_gib", "free_gib", "total_gib", "speed", "read_tok_s", "write_tok_s", "updated",
+            "vram_used_gib", "vram_total_gib", "cpu_pct", "cpu_cores", "ram", "programs_gib", "cache_gib", "free_gib", "total_gib", "speed", "read_tok_s", "write_tok_s", "updated", "mine", "position",
         ];
         for key in &k {
             assert!(allowed.contains(&key.as_str()), "unexpected field {key}");
         }
     }
+}
+
+fn queued(waiting: u32) -> Inputs {
+    let mut i = one_running();
+    i.queue = parse_queue(&format!(r#"{{"running":3,"waiting":{waiting},"model":"qwen4-35b-a3b"}}"#));
+    i
+}
+
+// Fair queue (spec docs/specs/fair-queue.md): requests wait in the queue, not in llama, so "waiting" comes from the queue.
+#[test]
+fn waiting_comes_from_the_queue() {
+    assert_eq!(parse_queue(r#"{"running":3,"waiting":2,"model":"x"}"#), Some(QueueCounts { running: 3, waiting: 2 }));
+    assert_eq!(parse_queue("nope"), None);
+    let s = build(&queued(2), 1);
+    assert_eq!((s.state, s.waiting), ("busy", 2));
+    // one running (122 s, as above) + two typical requests (65 s each)
+    assert_eq!(s.wait_s, 252);
+    let idle_llama_but_queued = Inputs { queue: parse_queue(r#"{"running":0,"waiting":1,"model":null}"#), ..idle() };
+    assert_eq!(build(&idle_llama_but_queued, 1).state, "busy");
+}
+
+#[test]
+fn mine_is_parsed_to_three_numbers() {
+    assert_eq!(parse_mine(r#"{"position":2,"running":0,"wait_s":61,"extra":"x"}"#), Some(Mine { position: 2, running: 0, wait_s: 61 }));
+    assert_eq!(parse_mine("{}"), None);
+    let s = build(&idle(), 1);
+    assert_eq!(s.mine, None, "nobody's own data unless the caller adds the viewer's");
 }

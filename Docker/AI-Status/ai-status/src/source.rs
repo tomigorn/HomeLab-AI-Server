@@ -172,3 +172,28 @@ pub fn parse_physical_cores(cpuinfo: &str) -> Option<u32> {
 pub fn core_pct(logical_pct: f64, logical: u32, cores: u32) -> f64 {
     (logical_pct * logical as f64 / cores.max(1) as f64).min(100.0)
 }
+
+/// Docker/Llama-Queue `/queue/status`: requests now wait there, not in llama.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub struct QueueCounts {
+    pub running: u32,
+    pub waiting: u32,
+}
+
+pub fn parse_queue(body: &str) -> Option<QueueCounts> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    Some(QueueCounts { running: v.get("running")?.as_u64()? as u32, waiting: v.get("waiting")?.as_u64()? as u32 })
+}
+
+/// Docker/Llama-Queue `/queue/mine`: the viewer's own place, nothing else is taken over.
+#[derive(Debug, PartialEq, Clone, serde::Serialize)]
+pub struct Mine {
+    pub position: u32,
+    pub running: u32,
+    pub wait_s: u64,
+}
+
+pub fn parse_mine(body: &str) -> Option<Mine> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    Some(Mine { position: v.get("position")?.as_u64()? as u32, running: v.get("running")?.as_u64()? as u32, wait_s: v.get("wait_s")?.as_u64()? })
+}
