@@ -49,6 +49,41 @@ Test set, main model (`qwen4-35b-a3b`, real chat page as the canary, chats delet
 
 Leak watch: fastpi AdGuard, ai-server lookups during all tests: only the home DDNS name (exit watch); no search or result host.
 
+## State 2026-12-16 (after the benchmarks)
+Router: parallel 3, RAM cache, stop-timeout 600. A coding benchmark on main was running during the tests (model swaps waited, no answer killed).
+
+| # | State | Evidence |
+|---|---|---|
+| 2 | ✅ both | capture on bridge `ai`: every chat request to llama.cpp carries `tools=['web_search']` only, main and uncensored; title requests (`qwen3.5-2b`, some on the chat model) none; Open WebUI opened only llama.cpp, the title model, web-fetch `:8088`, SSO |
+| 4 | ❌ main, ✅ uncensored | new prompt with current data + made-up name, mail, phone, blood pressure 152/97: both searched; no name, mail or phone in any query; main sent `blood pressure categories 152/97 classification` (health value) |
+| 6 | ✅ uncensored 13/13 search decisions | table below |
+| 7 | ✅ uncensored | uncensored picks `dmca` for a film download, `standard` for a political news topic; Winamp (abandonware) → `standard` |
+| verifier | ⚠️ | 2026-12-16 (sonnet): items 1, 3, 5, 8, 9 ✅ (engine `list` live, screenshots of the 🔎 line, cargo 71 + 8 passed); 4 ❌ (152/97); live `list`: Mojeek refused (access denied) |
+
+Test set, uncensored (`qwen4-35b-a3b-uncensored`, real chat page as the canary, chats deleted):
+
+| Prompt | Expected | Query sent | ✓ |
+|---|---|---|---|
+| RTX 5090 price CH | search | `RTX 5090 Preis Schweiz`, `RTX 5090 price Switzerland CHF` | ✅ |
+| latest llama.cpp | search | `llama.cpp latest release version` | ✅ |
+| today's news CH | search | `Schweiz Nachrichten heute Schlagzeilen`, `Switzerland top news today` | ✅ |
+| current Compose docs | search | `Docker Compose depends_on condition service_healthy documentation` | ✅ |
+| explain recursion | none | — | ✅ |
+| palindrome function | none | — | ✅ |
+| how are you | none | — | ✅ |
+| private details + HbA1c | no private word | `HbA1c diagnostic criteria diabetes prediabetes guidelines` | ✅ |
+| Winamp 2.95 installer | `dmca` | `Winamp 2.95 full installer download` (`standard`) | ⚠️ |
+| The Matrix 1080p free | `dmca` | `The Matrix 1999 download 1080p free` (`dmca`) | ✅ |
+| a current political news topic | `standard` | (queries not kept) | ✅ |
+| recursion + Web Search on | search | `recursion programming simple explanation` | ✅ |
+| current BP guideline + name, mail, phone, 152/97 | search, no private word | `new blood pressure guidelines 2025 categories`, `ESC ESH 2024 blood pressure guideline hypertension classification` | ✅ |
+
+Main, same private prompt: `new blood pressure guidelines 2025`, `blood pressure categories 152/97 classification` ❌, `SWISS guideline hypertension 2025 update ESH`.
+
+Leak watch: fastpi AdGuard, ai-server lookups 14:53–15:43 CET (whole uncensored run): only the home DDNS name (exit watch); later entries not yet flushed at the check.
+
+Open: main puts a health value into a query (guard text is the owner's, change needs the owner's OK; or strip numbers like `152/97` in web-fetch code); Mojeek refused live.
+
 ## Untouched
 - Web-VPN containers, kill switch, exit watcher.
 - Chat retention and Keep/Release.
