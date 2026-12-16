@@ -37,8 +37,12 @@ Every `ai-users` member sees in Open WebUI, at a glance, whether the AI is free 
 | 3 | ✅ unit test | `status_holds_no_user_chat_or_text`: prompt, answer, user, chat and conversation ids planted in the slot fixture never reach the JSON; only allow-listed fields |
 | 4 | ✅ | no login: 302 to the login (both routes); `<port>` without client cert 400; `<port>` not reachable from the LAN; TLS proxy test: only CN `traefik`, GET only |
 | 5 | ✅ verifier | 3 requests per 16 s visible, 0 while hidden; service stopped: grey "status unavailable", chat input still there |
-| 6 | 🔨 🔴 live ✅ (`test-live.sh bench`: state benchmark while aider pair D ran); 🟢/🟡 unit tests ✅, live after the benchmarks | |
+| 6 | ✅ 2026-12-16 | `test-live.sh bench` 🔴 (2026-12-15) and `test-live.sh full` PASS: idle 🟢, 1 request 🟡 1 running, slots+1 requests → 3 running + waiting (3 slots), numbers vs nvidia-smi / free(1) / llama `requests_processing`, privacy strict (no marker, allow-listed keys only) |
 | 7 | 🔨 README, wiki chat + privacy, `post-update-check.sh` written; wiki not rebuilt yet | |
+
+## Test update 2026-12-16
+- Test was outdated after chain G: RAM is programs/cache/free (checked against `free(1)`, parts must add up to total), GPU load vs the min..max of 4 nvidia-smi samples around a fresh status (±15 points), `running` vs llama `requests_processing` before/after, waiting needs slots+1 requests (slot count from `/slots`, 3 now), privacy check by key allow-list plus marker (no word match on values, self-test in the script).
+- Found by the test: dcgm-exporter collected every 30 s (default), so the pill showed a stale GPU load and VRAM. `Docker/GPU-Exporter` now runs it with `-c 1000`.
 
 ## Live test after benchmarks
 When chains D/E/F are done (no `aider-bench-*` or chain containers):

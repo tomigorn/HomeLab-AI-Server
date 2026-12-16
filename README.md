@@ -204,7 +204,7 @@ Spec `docs/specs/ai-usage-status.md`. Every chat page (new and existing chats) s
 docker run --rm -v "$PWD/ai-status":/src -w /src rust:1.100-alpine sh -c 'apk add -q musl-dev && cargo test'
 # fastpi: layout check as the canary (desktop, Pixel 7, iPhone 14; canary-enable + canary-groups add ai-users first, remove/disable after): LOCAL_LOADER=1 node Docker/AI-Status/browser-test/layout.cjs <shots-dir>
 # fastpi: loader.js is a single-file bind mount, rsync it with --inplace (a new inode is not seen by the running container until `docker restart open-webui`); Open WebUI serves a copy made at its start, so without a restart also `ssh ai-server-direct 'sudo docker exec -u root open-webui sh -c "cat /app/build/static/loader.js > /app/backend/open_webui/static/loader.js"'`
-# ai-server: live check (bench = read-only, now; full = after the benchmarks, sends 2 small chat requests)
+# ai-server: live check (bench = read-only, now; full = after the benchmarks, sends slots+1 small chat requests, PASS 2026-12-16)
 bash ~/HomeLab-AI-Server/Docker/AI-Status/test-live.sh bench
 bash ~/HomeLab-AI-Server/Docker/AI-Status/test-live.sh full
 # fastpi, ~/HomeLab-AI-Server: TLS proxy rules incl. /ai-status
@@ -275,7 +275,7 @@ Grafana dashboard **AI** (`https://grafana.holy-grail.ch/d/ai-stats`, LAN + VPN)
 | Part | What |
 |---|---|
 | llama.cpp | `metrics = true` in `models.ini` `[*]`; router `/metrics?model=<id>` per loaded model (key needed), `/models` for loaded/unloaded |
-| GPU | `dcgm-exporter` `<port>` (no `SYS_ADMIN`: only `DCGM_FI_PROF_*` needs it, not on GeForce) |
+| GPU | `dcgm-exporter` `<port>`, collects every 1 s (`-c 1000`; default 30 s showed a stale load) (no `SYS_ADMIN`: only `DCGM_FI_PROF_*` needs it, not on GeForce) |
 | Pull | fastpi user service `ai-stats` (fastpi repo `Docker/grafana/ai-stats`, Rust) every 15 s → `ai_stats.prom` for node-exporter, label `scope="ai"`; wall power from Home Assistant's `sensor.ai_power` (InfluxDB). Never wakes ai-server; no firewall opening needed |
 | Access | Grafana datasource `prometheus-ai` goes through `ai-prom-proxy` (prom-label-proxy, only `scope="ai"`) |
 
