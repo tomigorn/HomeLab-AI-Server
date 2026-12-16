@@ -3,7 +3,8 @@
   "share": "disabled",
   "enabled_providers": ["llama"],
   "model": "llama/qwen4-35b-a3b",
-  "small_model": "llama/qwen4-35b-a3b",
+  // title and summary calls: no thinking (without a variant the server default thinks up to 8k)
+  "small_model": "llama/qwen4-35b-a3b#nothink",
   "providers": {
     "llama": {
       "name": "llama.cpp on ai-server",
