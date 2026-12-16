@@ -19,6 +19,7 @@ Local LLM box for chat and coding: llama.cpp + Open WebUI on `ai-server` (192.16
 | Docker | Docker CE + Compose plugin (download.docker.com), NVIDIA Container Toolkit (nvidia.github.io) |
 | `Docker/Llama-Cpp` | `llama.cpp:server-cuda-v1.1.1` in router mode, two models (see [Models](#models)) |
 | `Docker/Open-WebUI` | Open WebUI 0.14.0, functions `answer_stats`, `web_search_guide` and tool `web_search` (`functions/`) |
+| `Docker/Llama-Task` | `llama-task`: second llama.cpp on the CPU only (`qwen3.5-2b`, 8 threads, `172.30.10.14`), Open WebUI's task model (chat titles) via a hidden second OpenAI connection; chain F: main speed -1 % worst case, titles 0.5-5 s (spot check 2026-12-16: -5 % with titles back to back). Undo: Admin Settings → Interface task model empty, remove the connection `http://172.30.10.14:8080/v1`, `docker compose down` |
 | `Docker/GPU-Exporter` | NVIDIA `dcgm-exporter` 4.8.0-4.10.0 (`<port>`, GPU fields from `counters.csv`) |
 | `Docker/TLS-Proxy` | nginx 1.31.7 (unprivileged): TLS 1.3 + client certificate in front of every port fastpi uses, see [Backend TLS](#backend-tls) |
 | `Docker/Web-VPN` | web search of every model only through a VPN tunnel: gluetun v3.41.3, SearXNG, own `web-fetch` (Rust, profiles `standard` / `dmca`, `web-vpn-engine`); status `<port>` ([README](Docker/Web-VPN/README.md)) |
@@ -86,7 +87,7 @@ ssh ai-server-direct 'cd ~/HomeLab-AI-Server/Docker/AI-Status && sudo docker bui
 ```
 - `ai` is not in the `docker` group: always `sudo docker`.
 - `custom.css` changes: Cloudflare caches `/static/custom.css` (Open WebUI sends no `Cache-Control`; edge default TTL, browser `max-age=14400`), so browsers outside the LAN keep the old copy even after a hard reload. Purge `https://ai.holy-grail.ch/static/custom.css` in Cloudflare (Caching → Configuration → Custom Purge) or wait; `post-update-check.sh` flags it (`css.edge`). Lasting fix would be a `Cache-Control: no-cache` header on that path in Traefik (`HomeLab-FastPi`, `dynamic/ai.yml`).
-- Llama-Cpp creates the network `ai` (172.30.10.0/24); Open-WebUI and GPU-Exporter join it. Fixed IPs: llama-server `.10`, open-webui `.11`, dcgm-exporter `.12`, ai-status `.13`, web-vpn gluetun `.20`, tls-proxy `.30`.
+- Llama-Cpp creates the network `ai` (172.30.10.0/24); Open-WebUI and GPU-Exporter join it. Fixed IPs: llama-server `.10`, open-webui `.11`, dcgm-exporter `.12`, ai-status `.13`, llama-task `.14`, web-vpn gluetun `.20`, tls-proxy `.30`.
 - Secrets (gitignored): `Llama-Cpp/secrets/api-keys`, `Open-WebUI/secrets/open-webui.env` (`WEBUI_SECRET_KEY`, `OPENAI_API_KEY`, `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `WEBUI_ADMIN_EMAIL`, `WEBUI_ADMIN_NAME`, `WEBUI_ADMIN_PASSWORD`, `EXTERNAL_WEB_SEARCH_API_KEY`, `EXTERNAL_WEB_LOADER_API_KEY`), `Web-VPN/secrets/` (see its README).
 
 ## Idle off and wake

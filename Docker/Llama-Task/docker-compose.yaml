@@ -1,0 +1,68 @@
+# =========================================================
+# Services ================================================
+# =========================================================
+services:
+# #########################################################
+# LLAMA-TASK: Open WebUI's title model, CPU only ##########
+# #########################################################
+  llama-task:
+    # Open WebUI task model (chat titles), CPU only; chain F chose qwen3.5-2b (docs/specs/tuning-round-g.md); IP .14 (.13 is ai-status: chain F failed on that clash)
+    image: ghcr.io/ggml-org/llama.cpp:server-v1.1.1@sha256:274fd90110965ee3c3bf519894745d139eb537c2ea045225c86a9fec8601a21c
+    container_name: llama-task
+    restart: unless-stopped
+    command:
+      - -m
+      - /models/qwen3.5-2b/Qwen3.5-2B-UD-Q4_K_XL.gguf
+      - --alias
+      - qwen3.5-2b
+      - --n-gpu-layers
+      - "0"
+      - --threads
+      - "8"
+      - --threads-batch
+      - "8"
+      - --ctx-size
+      - "16384"
+      - --parallel
+      - "1"
+      - --reasoning-budget
+      - "0"
+      - --chat-template-kwargs
+      - '{"enable_thinking":false}'
+      - --metrics
+      - --no-webui
+      - --api-key-file
+      - /run/secrets/api-keys
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+    volumes:
+      - /srv/models:/models:ro
+      - ../Llama-Cpp/secrets/api-keys:/run/secrets/api-keys:ro # leak-check: ok
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
+    networks:
+      ai:
+        ipv4_address: 172.30.10.14
+
+# =========================================================
+# Networks ================================================
+# =========================================================
+networks:
+  ai:
+    external: true
