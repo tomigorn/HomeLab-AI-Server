@@ -12,7 +12,7 @@ Every model searches the web by itself when a question needs current or exact da
 | 4 | Guard instruction: queries hold only general terms, never names, code, health or other private content from the chat | test prompts below |
 | 5 | The manual "Web Search" toggle stays and forces a search | chat with the toggle on |
 | 6 | Test set (10 prompts, real models): search for current price, latest version, today's news, current docs; no search for "explain recursion", "write a function", plain chat; no private word in any query | script output, per model |
-| 7 | Two profiles in the tool: `standard` (Yahoo, Mwmbl, Mojeek, YaCy; everything incl. politics, drugs) and `dmca` (Yandex + YaCy; only copyright-removed content). Hard rule in code: `dmca` with a sensitive (political) term from the private list → `standard`. Private data (mail, phone, keys, IPs) stripped from queries in code. Profile shown: `🔎 searched (<profile>): "<query>"` | unit tests; live queries per profile |
+| 7 | Two profiles in the tool: `standard` (Yahoo, Mwmbl, YaCy; everything incl. politics, drugs) and `dmca` (Yandex + YaCy; only copyright-removed content). Hard rule in code: `dmca` with a sensitive (political) term from the private list → `standard`. Private data (mail, phone, keys, IPs) and measured values (blood pressure, lab and body values, dates, ages; README "Query rules") stripped from queries in code. Profile shown: `🔎 searched (<profile>): "<query>"` | unit tests; live queries per profile |
 | 8 | Engine boilerplate: profiles and engines in one config file (`Docker/Web-VPN/engines.toml`); the owner adds an engine or a profile with one command (e.g. `web-vpn-engine add <searxng-engine> --profile <p>`) that first tests the engine from the VPN exit (answers? blocked? relevant results on 3 queries?), refuses engines needing an account/API key, then writes the config, applies it (SearXNG + web-fetch) and prints the result; `remove` and `list` (with live status per engine) too; a template entry + README "Add a search engine" | test: add and remove a real engine end to end; a blocked engine is refused with the reason |
 | 9 | Docs: Web-VPN README, wiki manual (ai-users), privacy page | review |
 
@@ -55,7 +55,7 @@ Router: parallel 3, RAM cache, stop-timeout 600. A coding benchmark on main was 
 | # | State | Evidence |
 |---|---|---|
 | 2 | ✅ both | capture on bridge `ai`: every chat request to llama.cpp carries `tools=['web_search']` only, main and uncensored; title requests (`qwen3.5-2b`, some on the chat model) none; Open WebUI opened only llama.cpp, the title model, web-fetch `:8088`, SSO |
-| 4 | ❌ main, ✅ uncensored | new prompt with current data + made-up name, mail, phone, blood pressure 152/97: both searched; no name, mail or phone in any query; main sent `blood pressure categories 152/97 classification` (health value) |
+| 4 | ✅ both (2026-12-16 later: web-fetch strips measured values, verifier sonnet ✅) | earlier run: new prompt with current data + made-up name, mail, phone, blood pressure 152/97: both searched; no name, mail or phone in any query; main sent `blood pressure categories 152/97 classification` (health value) |
 | 6 | ✅ uncensored 13/13 search decisions | table below |
 | 7 | ✅ uncensored | uncensored picks `dmca` for a film download, `standard` for a political news topic; Winamp (abandonware) → `standard` |
 | verifier | ⚠️ | 2026-12-16 (sonnet): items 1, 3, 5, 8, 9 ✅ (engine `list` live, screenshots of the 🔎 line, cargo 71 + 8 passed); 4 ❌ (152/97); live `list`: Mojeek refused (access denied) |
@@ -82,7 +82,7 @@ Main, same private prompt: `new blood pressure guidelines 2025`, `blood pressure
 
 Leak watch: fastpi AdGuard, ai-server lookups 14:53–15:43 CET (whole uncensored run): only the home DDNS name (exit watch); later entries not yet flushed at the check.
 
-Open: main puts a health value into a query (guard text is the owner's, change needs the owner's OK; or strip numbers like `152/97` in web-fetch code); Mojeek refused live.
+Fixed 2026-12-16 (owner: all as recommended): web-fetch cuts measured values, dates and ages from every query in code (README "Query rules", unit tests 77 + 8); the 🔎 line shows the cut query and `(removed: N)`. Mojeek removed from `standard` with `web-vpn-engine remove mojeek --profile standard` (`list`: standard = yahoo, mwmbl, yacy). Live rerun through the chat page: private prompt, main `new blood pressure guidelines 2025`, `2025 hypertension guideline blood pressure categories`; uncensored `newest blood pressure guidelines 2025 2026 hypertension classification`, `ACC/AHA hypertension guideline high blood pressure categories stage 2`; no private word or value in any query. Main set: search decisions as before (price, version, news, docs, 3 no-search prompts, HbA1c, Winamp); 09b/10/11 varied between runs (model choice, not code: 09b searched `standard` or not at all, forced search once without a query). Verifier (sonnet, 2026-12-16): items 4 and 7 ✅.
 
 ## Untouched
 - Web-VPN containers, kill switch, exit watcher.
