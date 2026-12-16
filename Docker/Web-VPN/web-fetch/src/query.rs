@@ -83,6 +83,14 @@ const LAB_TERMS: &[&str] = &[
     "hba1c", "a1c", "glucose", "glukose", "blutzucker", "cholesterol", "cholesterin", "ldl", "hdl", "triglycerides", "triglyceride", "triglyzeride", "creatinine", "kreatinin", "ferritin", "tsh", "crp", "bmi",
     "pulse", "puls", "heartrate", "hemoglobin", "haemoglobin", "hämoglobin", "egfr", "bilirubin", "blutdruck", "blutdruckwerte",
 ];
+/// Body terms whose bare number (30–300: kg, lb or cm) is a measured value.
+const BODY_TERMS: &[&str] = &["weight", "gewicht", "körpergewicht", "koerpergewicht", "height", "poids"];
+/// Words that may stand between a term and its value: `HbA1c is 6.9`, `glucose level is now 140`.
+const LINK_WORDS: &[&str] = &[
+    "is", "was", "of", "=", ":", "ist", "war", "von", "are", "were", "sind", "waren", "at", "about", "around", "approx", "ca", "etwa", "um", "bei", "now", "currently", "jetzt", "aktuell",
+    "level", "levels", "value", "values", "reading", "result", "wert", "werte", "spiegel", "est", "était", "de",
+];
+const MAX_LINK_WORDS: usize = 3;
 const BORN_WORDS: &[&str] = &["born", "geboren", "geb", "dob", "birthday", "geburtstag", "geburtsdatum", "birth", "né", "née", "nato", "nata"];
 const BORN_PREPS: &[&str] = &["am", "in", "on", "im", "en", "le", "il", "den", "on:"];
 const AGE_WORDS: &[&str] = &["age", "aged", "alter", "âge", "agé", "agée", "età"];
@@ -133,6 +141,43 @@ fn is_year(s: &str) -> bool {
     s.len() == 4 && int_in(s, 1900, 2099)
 }
 
+enum Term {
+    None,
+    Lab { gap: usize, bp: bool },
+    Body,
+}
+
+/// `Some(is blood pressure)` for a lab term, also as `HbA1c-Wert`.
+fn lab_term(t: &str, before: &str) -> Option<bool> {
+    let bp = matches!(t, "blutdruck" | "blutdruckwerte") || (t == "pressure" && before == "blood");
+    let lab = bp || LAB_TERMS.iter().any(|&w| t == w || t.strip_prefix(w).is_some_and(|r| r.starts_with('-')));
+    lab.then_some(bp)
+}
+
+/// The lab or body term right before `i` or at most `MAX_LINK_WORDS` link words before it.
+fn term_before(tokens: &[&str], i: usize) -> Term { // leak-check: ok
+    let at = |k: usize| lower(tokens[k]).trim_end_matches([':', '=']).to_string();
+    for k in (i.saturating_sub(MAX_LINK_WORDS + 1)..i).rev() {
+        let t = at(k);
+        let before = k.checked_sub(1).map(at).unwrap_or_default();
+        if let Some(bp) = lab_term(&t, &before) {
+            return Term::Lab { gap: i - 1 - k, bp };
+        }
+        if BODY_TERMS.contains(&t.as_str()) {
+            return Term::Body;
+        }
+        if !t.is_empty() && !LINK_WORDS.contains(&t.as_str()) {
+            break;
+        }
+    }
+    Term::None
+}
+
+/// `HbA1c=6.9`, `glucose:110`, `HbA1c=6.9%`
+fn joined_value(l: &str) -> bool {
+    l.split_once(['=', ':']).is_some_and(|(t, v)| lab_term(t, "").is_some() && split_num(v).is_some_and(|(_, r)| r.is_empty() || r == "%"))
+}
+
 /// How many tokens from `i` on are a measured value or other personal number, 0 if none.
 fn measured_len(tokens: &[&str], i: usize, body: bool) -> usize {
     let at = |k: usize| tokens.get(k).map(|t| lower(t));
@@ -147,7 +192,7 @@ fn measured_len(tokens: &[&str], i: usize, body: bool) -> usize {
             return if l == bp && next == "mmhg" { 2 } else { 1 };
         }
     }
-    if numeric_date(&l) {
+    if numeric_date(&l) || joined_value(&l) {
         return 1;
     }
     let third = at(i + 2).unwrap_or_default();
@@ -180,13 +225,19 @@ fn measured_len(tokens: &[&str], i: usize, body: bool) -> usize {
             }
         }
         let (unit, unit_len) = if rest.is_empty() { (next.as_str(), 2) } else { (rest, 1) };
-        let term = LAB_TERMS.contains(&prev.as_str()) || (prev == "pressure" && prev2 == "blood");
-        if MED_UNITS.contains(&unit) || (body && BODY_UNITS.contains(&unit)) || (term && unit == "%") {
+        let term = term_before(tokens, i);
+        if MED_UNITS.contains(&unit) || (body && BODY_UNITS.contains(&unit)) || (matches!(term, Term::Lab { .. }) && unit == "%") {
             return unit_len;
         }
-        if term && rest.is_empty() {
-            let bp_term = prev == "blutdruck" || prev == "pressure";
-            return if bp_term && split_num(&next).is_some_and(|(n, r)| r.is_empty() && int_in(n, 30, 300)) { 2 } else { 1 };
+        if rest.is_empty() {
+            match term {
+                Term::Lab { gap, .. } if gap > 0 && is_year(num) => {}
+                Term::Lab { bp, .. } => {
+                    return if bp && split_num(&next).is_some_and(|(n, r)| r.is_empty() && int_in(n, 30, 300)) { 2 } else { 1 };
+                }
+                Term::Body if num.replace(',', ".").parse::<f64>().is_ok_and(|n| (30.0..=300.0).contains(&n)) => return 1,
+                _ => {}
+            }
         }
     }
     0
@@ -409,6 +460,31 @@ mod tests {
         assert_eq!(clean("Gewicht 85kg abnehmen"), "Gewicht abnehmen");
         assert_eq!(sanitize("GPU cooler 2 kg"), ("GPU cooler 2 kg".into(), 0));
         assert_eq!(sanitize("shelf 180 cm wide"), ("shelf 180 cm wide".into(), 0));
+    }
+
+    #[test]
+    fn values_a_few_link_words_after_a_term_are_removed() {
+        assert_eq!(sanitize("HbA1c is 6.9 meaning"), ("HbA1c is meaning".into(), 1));
+        assert_eq!(clean("my HbA1c was 6.9 % last year"), "my HbA1c was last year");
+        assert_eq!(clean("HbA1c of 6.9 prediabetes"), "HbA1c of prediabetes");
+        assert_eq!(clean("HbA1c = 6.9 meaning"), "HbA1c = meaning");
+        assert_eq!(clean("HbA1c: 6.9 meaning"), "HbA1c: meaning");
+        assert_eq!(clean("HbA1c : 6,9 Bedeutung"), "HbA1c : Bedeutung");
+        assert_eq!(clean("HbA1c=6.9 meaning"), "meaning");
+        assert_eq!(clean("Blutzucker ist 110 nüchtern"), "Blutzucker ist nüchtern");
+        assert_eq!(clean("HbA1c-Wert war 7,1 Diabetes"), "HbA1c-Wert war Diabetes");
+        assert_eq!(clean("LDL von 160 zu hoch"), "LDL von zu hoch");
+        assert_eq!(clean("glucose level is now 140 fasting"), "glucose level is now fasting");
+        assert_eq!(clean("blood pressure was 150 95 what now"), "blood pressure was what now");
+        assert_eq!(clean("my weight is 92 diet plan"), "my weight is diet plan");
+        assert_eq!(clean("Gewicht ist 85 abnehmen"), "Gewicht ist abnehmen");
+    }
+
+    #[test]
+    fn numbers_after_other_words_or_long_gaps_stay() {
+        for q in ["HbA1c test takes 2 hours", "cholesterol guidelines 2026", "LDL of 2026 guidelines", "glucose meter is 50 CHF", "HbA1c is the average of 3 months", "TSH and T4 thyroid", "weight of 3 boxes shipping", "pulse oximeter v2 review"] {
+            assert_eq!(sanitize(q), (q.to_string(), 0), "{q}");
+        }
     }
 
     #[test]
