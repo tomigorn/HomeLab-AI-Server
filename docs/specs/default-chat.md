@@ -15,6 +15,9 @@ The default chat in Open WebUI answers everyday questions quickly and correctly,
 | 7 | Test set: simple factual questions < 15 s to the full answer; current questions search; a small code question is answered in the chat; "build me a web app with login" shows the 💻 hint; normal questions show no hint | script output per model (main, Uncensored) |
 | 8 | Docs: Open-WebUI README, wiki manual (ai-users): which model when, what the hint means | review |
 
+## First step
+- The thinking cap does not hold in OpenCode on the 3-slot router (coding-setup measurement 2026-12-16: 57k characters of thinking with a 1k cap; direct API calls with `reasoning_budget_tokens` still hold). Find the cause before choosing the chat budget (item 1), and fix it for every client.
+
 ## Untouched
 - Coding setup (OpenCode/VS Code), fair queue, Web-VPN engines.
 - Uncensored warning, Keep/Release, purge.
