@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# After any Open WebUI image update (and after `docker compose up -d`): fails loudly when custom.css or loader.js (usage pill) no longer matches the built frontend. Read-only. Run on ai-server: bash post-update-check.sh
+# After any Open WebUI image update (and after `docker compose up -d`): fails loudly when custom.css or loader.js (usage pill) no longer matches the built frontend, or the tool privacy hook lost its place. Read-only. Run on ai-server: bash post-update-check.sh
 set -u
 C=open-webui
 dk() { sudo -n docker "$@"; }
@@ -58,4 +58,16 @@ PY
 )
 echo "${k:-FAIL  keepbtn.scan: no output}"
 case "$k" in *FAIL*|'') fail=1;; esac
-[ $fail = 0 ] && echo "all ok" || { echo "FAILED: the banner X, the Activity feed or both Keep/Release buttons may be visible again (fix custom.css), or the usage pill is gone (loader.js, ai-status)"; exit 1; }
+# Privacy for tools (functions/tool_privacy.py) wraps the chat's tools from a "request" filter: needs tools in the metadata before that filter runs, and get_updated_tool_function
+p=$(dk exec -i $C python - 2>/dev/null <<'PY'
+import inspect
+from open_webui.utils import middleware, tools
+src = inspect.getsource(middleware.process_chat_payload)
+a, b = src.find("metadata['tools'] = tools_dict"), src.find("filter_type='request'")
+print(("ok    " if 0 <= a < b else "FAIL  ") + "privacy.request-after-tools")
+print(("ok    " if hasattr(tools, "get_updated_tool_function") else "FAIL  ") + "privacy.updated-tool-function")
+PY
+)
+echo "${p:-FAIL  privacy.scan: no output}"
+case "$p" in *FAIL*|'') fail=1;; esac
+[ $fail = 0 ] && echo "all ok" || { echo "FAILED: the banner X, the Activity feed or both Keep/Release buttons may be visible again (fix custom.css), or the usage pill is gone (loader.js, ai-status), or tool_privacy no longer sees the tools (privacy.*: tool arguments would leave unscrubbed, only web-fetch's own /search and /load rules still apply)"; exit 1; }

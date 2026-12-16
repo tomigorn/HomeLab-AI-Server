@@ -82,7 +82,7 @@ services:
       ENABLE_RETRIEVAL_QUERY_GENERATION: "false"
       DEFAULT_MODEL_METADATA: '{"builtinTools":{"knowledge":false,"chats":false,"users":false,"notes":false,"skills":false,"tools":false,"models":false,"todos":false,"user_input":false,"automations":false,"calendar":false,"tasks":false,"notifications":false,"memory":false,"code_interpreter":false,"image_generation":false,"channels":false,"files":false,"subagents":false,"time":false,"video_generation":false,"visualizations":false,"web_search":false},"capabilities":{"web_search":true,"builtin_tools":false},"toolIds":["web_search"]}'
       DEFAULT_MODEL_PARAMS: '{"function_calling":"native"}'
-      # Web search on demand through Docker/Web-VPN (gluetun tunnel, fail closed) for every model: native function calling with only our web_search tool (functions/web_search.py), every built-in tool off (builtin_tools false: no fetch_url from the home IP); seed only, the live values are set by functions/web_search_models.py.
+      # Web search on demand through Docker/Web-VPN (gluetun tunnel, fail closed) for every model: native function calling with only our web_search tool (functions/web_search.py), every built-in tool off (builtin_tools false: no fetch_url from the home IP); seed only, the live values (now also read_link, everyday, the skills) are set by functions/chat_models.py.
       # Engine "external" = web-fetch: it asks SearXNG and loads the pages itself, so Open WebUI never resolves or fetches a result URL (bypass loader).
       ENABLE_WEB_SEARCH: "true"
       WEB_SEARCH_ENGINE: external
