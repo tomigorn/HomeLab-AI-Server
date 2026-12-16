@@ -1,3 +1,4 @@
+use ai_status::activity::Activity;
 use ai_status::source::{self, CpuSample};
 use ai_status::status::{self, Inputs, Loaded};
 use http_body_util::Full;
@@ -29,6 +30,7 @@ struct State {
     proc_dir: String,
     cache: Mutex<Option<(Instant, Bytes)>>,
     cpu: Mutex<Option<(Instant, CpuSample, Option<f64>)>>,
+    activity: std::sync::Mutex<Activity>,
 }
 
 impl State {
@@ -130,6 +132,10 @@ fn encode(s: &str) -> String {
         .collect()
 }
 
+fn unix_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 type Reply = Response<Full<Bytes>>;
 
 fn reply(code: StatusCode, kind: &str, body: Bytes) -> Reply {
@@ -143,7 +149,17 @@ fn reply(code: StatusCode, kind: &str, body: Bytes) -> Reply {
 
 async fn handle(st: Arc<State>, req: Request<Incoming>) -> Result<Reply, std::convert::Infallible> {
     Ok(match (req.method(), req.uri().path()) {
-        (&Method::GET, "/ai-status") => reply(StatusCode::OK, "application/json", st.status().await),
+        (&Method::GET, "/ai-status") => {
+            if let Ok(mut a) = st.activity.lock() {
+                a.record(unix_now());
+            }
+            reply(StatusCode::OK, "application/json", st.status().await)
+        }
+        // for the idle watcher on the host: counts only, never itself counted as a poll
+        (&Method::GET, "/activity") => {
+            let out = st.activity.lock().map(|a| a.out(unix_now())).unwrap_or_default();
+            reply(StatusCode::OK, "application/json", Bytes::from(serde_json::to_vec(&out).unwrap_or_default()))
+        }
         (&Method::GET, "/healthz") => reply(StatusCode::OK, "text/plain", Bytes::from_static(b"ok\n")),
         (&Method::GET, _) => reply(StatusCode::NOT_FOUND, "text/plain", Bytes::from_static(b"not found\n")),
         _ => reply(StatusCode::METHOD_NOT_ALLOWED, "text/plain", Bytes::from_static(b"GET only\n")),
@@ -174,6 +190,7 @@ fn serve() -> ExitCode {
         proc_dir: env("PROC_DIR", "/proc"),
         cache: Mutex::new(None),
         cpu: Mutex::new(None),
+        activity: std::sync::Mutex::new(Activity::default()),
     });
     let listen = env("LISTEN", "0.0.0.0:8090");
     let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
