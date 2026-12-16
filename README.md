@@ -110,6 +110,8 @@ ssh ai-server-direct 'journalctl -u ai-idle -n 5 -o cat'       # verdict per min
 
 Wall power vs speed log and the scripts to measure it: [docs/power-and-speed.md](docs/power-and-speed.md)
 
+All benchmarks and results (variants, quality, power, Claude/frontier comparison, timeline, other hardware): [docs/benchmarks.md](docs/benchmarks.md)
+
 ## Models
 | Model id (API `model`, Open WebUI) | Files under `/srv/models` | Source |
 |---|---|---|
