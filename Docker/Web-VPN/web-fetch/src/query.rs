@@ -150,7 +150,7 @@ enum Term {
 /// `Some(is blood pressure)` for a lab term, also as `HbA1c-Wert`.
 fn lab_term(t: &str, before: &str) -> Option<bool> {
     let bp = matches!(t, "blutdruck" | "blutdruckwerte") || (t == "pressure" && before == "blood");
-    let lab = bp || LAB_TERMS.iter().any(|&w| t == w || t.strip_prefix(w).is_some_and(|r| r.starts_with('-')));
+    let lab = bp || (t == "sugar" && before == "blood") || LAB_TERMS.iter().any(|&w| t == w || t.strip_prefix(w).is_some_and(|r| r.starts_with('-')));
     lab.then_some(bp)
 }
 
@@ -478,11 +478,13 @@ mod tests {
         assert_eq!(clean("blood pressure was 150 95 what now"), "blood pressure was what now");
         assert_eq!(clean("my weight is 92 diet plan"), "my weight is diet plan");
         assert_eq!(clean("Gewicht ist 85 abnehmen"), "Gewicht ist abnehmen");
+        assert_eq!(clean("blood sugar is currently 8.2 normal"), "blood sugar is currently normal");
+        assert_eq!(clean("blood sugar 140 after meal"), "blood sugar after meal");
     }
 
     #[test]
     fn numbers_after_other_words_or_long_gaps_stay() {
-        for q in ["HbA1c test takes 2 hours", "cholesterol guidelines 2026", "LDL of 2026 guidelines", "glucose meter is 50 CHF", "HbA1c is the average of 3 months", "TSH and T4 thyroid", "weight of 3 boxes shipping", "pulse oximeter v2 review"] {
+        for q in ["HbA1c test takes 2 hours", "cholesterol guidelines 2026", "LDL of 2026 guidelines", "glucose meter is 50 CHF", "HbA1c is the average of 3 months", "TSH and T4 thyroid", "weight of 3 boxes shipping", "pulse oximeter v2 review", "sugar is 2 times sweeter"] {
             assert_eq!(sanitize(q), (q.to_string(), 0), "{q}");
         }
     }
