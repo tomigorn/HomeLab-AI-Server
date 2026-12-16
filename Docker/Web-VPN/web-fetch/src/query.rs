@@ -192,9 +192,120 @@ fn measured_len(tokens: &[&str], i: usize, body: bool) -> usize {
     0
 }
 
-/// Removes mail addresses, phone numbers, IP addresses, keys/tokens and measured or personal numbers (blood pressure pairs, lab and body values with a unit or after a lab term, full dates, birth years, ages); returns the query and how many items were removed. The result is cut to `MAX_QUERY_CHARS` on a word.
-pub fn sanitize(query: &str) -> (String, usize) {
-    let tokens: Vec<&str> = query.split_whitespace().collect();
+/// `CH93 0076 2011 6238 5295 7` or `DE89370400440532013000`: tokens from `i` on that join to a valid IBAN (length 15–34, mod-97 check), 0 if none.
+fn iban_len(tokens: &[&str], i: usize) -> usize { // leak-check: ok
+    let first = trim_token(tokens[i]);
+    let b = first.as_bytes();
+    if b.len() < 4 || !b[0].is_ascii_alphabetic() || !b[1].is_ascii_alphabetic() || !b[2].is_ascii_digit() || !b[3].is_ascii_digit() {
+        return 0;
+    }
+    let mut joined = String::new();
+    let mut best = 0;
+    for (k, t) in tokens[i..].iter().enumerate() {
+        let t = trim_token(t);
+        if t.is_empty() || !t.chars().all(|c| c.is_ascii_alphanumeric()) || (k > 0 && t.len() > 4) {
+            break;
+        }
+        joined.push_str(t);
+        if (15..=34).contains(&joined.len()) && iban_valid(&joined) {
+            best = k + 1;
+        }
+        if joined.len() > 34 {
+            break;
+        }
+    }
+    best
+}
+
+fn iban_valid(s: &str) -> bool {
+    let s = s.to_ascii_uppercase();
+    let (head, rest) = s.split_at(4);
+    let mut r: u32 = 0;
+    for c in rest.chars().chain(head.chars()) {
+        let v = match c {
+            '0'..='9' => c as u32 - '0' as u32,
+            'A'..='Z' => c as u32 - 'A' as u32 + 10,
+            _ => return false,
+        };
+        r = if v >= 10 { (r * 100 + v) % 97 } else { (r * 10 + v) % 97 };
+    }
+    r == 1
+}
+
+/// German street compounds: `Bahnhofstrasse`, `Seeweg`, `Marktplatz`
+const STREET_SUFFIXES: &[&str] = &["strasse", "straße", "str.", "gasse", "weg", "platz", "allee", "ring", "rain", "graben", "quai"];
+/// A separate street word after the name: `Baker Street`, `Obere Gasse`
+const STREET_WORDS: &[&str] = &["street", "st.", "road", "rd.", "avenue", "ave.", "lane", "drive", "boulevard", "strasse", "straße", "gasse", "weg", "platz", "allee"];
+/// A street word before the name: `Rue du Rhône`, `via Roma`
+const STREET_LEADS: &[&str] = &["rue", "via", "chemin", "avenue", "viale", "piazza", "place", "calle"];
+
+fn capitalized(t: &str) -> bool {
+    t.chars().next().is_some_and(char::is_uppercase)
+}
+
+/// `12`, `4a`, `221b`, `15,`
+fn house_number(t: &str) -> bool {
+    let t = t.trim_end_matches(',');
+    let digits = t.chars().take_while(char::is_ascii_digit).count();
+    (1..=3).contains(&digits) && t.len() - digits <= 1 && t[digits..].chars().all(|c| c.is_ascii_alphabetic())
+}
+
+/// `8001 Zürich`, `CH-3011 Bern`
+fn postcode_len(tokens: &[&str], i: usize) -> usize { // leak-check: ok
+    let Some(t) = tokens.get(i).map(|t| trim_token(t)) else { return 0 };
+    let code = t.strip_prefix("CH-").or_else(|| t.strip_prefix("D-")).or_else(|| t.strip_prefix("A-")).unwrap_or(t);
+    let city = tokens.get(i + 1).map(|t| trim_token(t)).unwrap_or_default();
+    if (4..=5).contains(&code.len()) && all_digits(code) && capitalized(city) { 2 } else { 0 }
+}
+
+/// A street with its house number (and a postcode with city right after it): tokens from `i` on, 0 if none.
+fn address_len(tokens: &[&str], i: usize) -> usize { // leak-check: ok
+    let at = |k: usize| tokens.get(k).map(|t| trim_token(t)).unwrap_or_default();
+    let low = |k: usize| at(k).to_lowercase();
+    let street_word = |k: usize| STREET_WORDS.contains(&low(k).trim_end_matches(','));
+    let compound = |k: usize| {
+        let l = low(k);
+        capitalized(at(k)) && STREET_SUFFIXES.iter().any(|s| l.ends_with(s) && l.len() > s.len() + 2)
+    };
+    let mut n = 0;
+    if compound(i) && house_number(at(i + 1)) {
+        n = 2;
+    } else if capitalized(at(i)) && street_word(i + 1) && house_number(at(i + 2)) {
+        n = 3;
+    } else if house_number(at(i)) && (compound(i + 1) || (capitalized(at(i + 1)) && street_word(i + 2))) {
+        n = if compound(i + 1) { 2 } else { 3 };
+    } else if STREET_LEADS.contains(&low(i).as_str()) {
+        let name = (1..=3).find(|&k| house_number(at(i + k)) && capitalized(at(i + k - 1)));
+        if let Some(k) = name {
+            n = k + 1;
+        }
+    } else if house_number(at(i)) && STREET_LEADS.contains(&low(i + 1).as_str()) && capitalized(at(i + 2)) {
+        n = 3;
+    }
+    if n > 0 {
+        n += postcode_len(tokens, i + n);
+    }
+    n
+}
+
+/// A URL whose host, path or query holds a mail address, IP address, key, phone number or IBAN.
+fn url_private(t: &str) -> bool {
+    let Some((_, rest)) = t.split_once("://") else { return false };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    if is_ip(host) || is_ip(host.trim_start_matches('[').split(']').next().unwrap_or(host)) || rest.split(['/', '?', '#']).next().is_some_and(|h| h.contains('@')) {
+        return true;
+    }
+    let parts: Vec<String> = rest.split(['/', '?', '&', '=', '#', ';']).map(|p| p.replace("%40", "@").replace("%2B", "+").replace("%2b", "+")).collect();
+    parts.iter().any(|p| {
+        let p = p.as_str();
+        !p.is_empty() && (is_mail(p) || is_key(p) || (phone_part(p) && phone_run(&[p])) || iban_len(&[p], 0) > 0)
+    })
+}
+
+/// Removes private data like `sanitize`, without the length cut: for any text that leaves the box (tool arguments, URLs).
+pub fn scrub(text: &str) -> (String, usize) {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
     let mut keep: Vec<&str> = Vec::new();
     let mut removed = 0;
     let mut i = 0;
@@ -205,7 +316,7 @@ pub fn sanitize(query: &str) -> (String, usize) {
             i += 1;
             continue;
         }
-        let n = measured_len(&tokens, i, body);
+        let n = measured_len(&tokens, i, body).max(iban_len(&tokens, i)).max(address_len(&tokens, i));
         if n > 0 {
             removed += 1;
             i += n;
@@ -223,16 +334,25 @@ pub fn sanitize(query: &str) -> (String, usize) {
                 continue;
             }
         }
-        if is_mail(t) || is_ip(t) || is_key(t) {
+        if is_mail(t) || is_ip(t) || is_key(t) || url_private(t) {
             removed += 1;
         } else {
             keep.push(tokens[i]);
         }
         i += 1;
     }
+    (keep.join(" "), removed)
+}
+
+/// Removes mail addresses, phone numbers, IP addresses, keys/tokens, IBANs, street addresses and measured or personal numbers (blood pressure pairs, lab and body values with a unit or after a lab term, full dates, birth years, ages); returns the query and how many items were removed. The result is cut to `MAX_QUERY_CHARS` on a word.
+pub fn sanitize(query: &str) -> (String, usize) {
+    let (text, removed) = scrub(query);
     let mut out = String::new();
-    for w in keep {
+    for w in text.split(' ') {
         let w = w.trim_end_matches(',');
+        if w.is_empty() {
+            continue;
+        }
         if out.chars().count() + w.chars().count() + 1 > MAX_QUERY_CHARS {
             break;
         }
@@ -351,6 +471,59 @@ mod tests {
         assert_eq!(clean("uuid 550e8400-e29b-41d4-a716-446655440000 lookup"), "uuid lookup");
         assert_eq!(clean("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abc decode"), "jwt decode");
         assert_eq!(clean("secret Zx9Qw2Er7Ty4Ui1Op leaked"), "secret leaked");
+    }
+
+    #[test]
+    fn ibans_are_removed_with_or_without_spaces() {
+        assert_eq!(sanitize("pay CH93 0076 2011 6238 5295 7 today"), ("pay today".into(), 1));
+        assert_eq!(clean("IBAN DE89370400440532013000 check"), "IBAN check");
+        assert_eq!(clean("transfer to GB82 WEST 1234 5698 7654 32 fee"), "transfer to fee");
+        assert_eq!(sanitize("CH12 3456 7890 not an iban"), ("CH12 3456 7890 not an iban".into(), 0));
+    }
+
+    #[test]
+    fn street_addresses_are_removed() {
+        assert_eq!(sanitize("doctor near Bahnhofstrasse 12 8001 Zürich opening hours"), ("doctor near opening hours".into(), 1));
+        assert_eq!(clean("parking Seeweg 4a Thun"), "parking Thun");
+        assert_eq!(clean("noise at Obere Gasse 5 rules"), "noise at rules");
+        assert_eq!(clean("flat 221b Baker Street London"), "flat London");
+        assert_eq!(clean("Main Street 15, 3011 Bern tax"), "tax");
+        assert_eq!(clean("Rue du Rhône 12 Genève parking"), "Genève parking");
+        assert_eq!(clean("pizza via Roma 5 menu"), "pizza menu");
+    }
+
+    #[test]
+    fn street_like_words_without_an_address_stay() {
+        for q in ["Route 66 road trip", "Abbey Road 1969 album", "Platz 3 ranking", "Strasse 5 Sterne", "Wall Street news", "Bahnhofstrasse shops", "street fighter 6 combos", "10 Downing Street history"] {
+            let (out, n) = sanitize(q);
+            if q == "10 Downing Street history" {
+                assert_eq!((out.as_str(), n), ("history", 1), "{q}");
+            } else {
+                assert_eq!((out.as_str(), n), (q, 0), "{q}");
+            }
+        }
+    }
+
+    #[test]
+    fn scrub_keeps_long_text_and_counts() {
+        let text = format!("{} mail max@example.com end", "word ".repeat(100));
+        let (out, n) = scrub(&text);
+        assert_eq!(n, 1);
+        assert!(out.chars().count() > MAX_QUERY_CHARS);
+        assert!(out.ends_with("mail end"));
+    }
+
+    #[test]
+    fn urls_with_private_data_count() {
+        assert_eq!(scrub("https://example.org/news/2026/12/16/story").1, 0);
+        assert_eq!(scrub("https://en.wikipedia.org/wiki/Zürich").1, 0);
+        assert_eq!(scrub("https://shop.example/track?mail=max@example.com").1, 1);
+        assert_eq!(scrub("http://192.168.1.2/admin").1, 1);
+        assert_eq!(scrub("https://api.example/v1?key=sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8t").1, 1);
+        assert_eq!(scrub("https://crm.example/contact?tel=0791234567").1, 1);
+        assert_eq!(scrub("https://bank.example/pay?iban=CH9300762011623852957").1, 1);
+        assert_eq!(scrub("https://user:pw@example.org/").1, 1);
+        assert_eq!(scrub("https://medium.com/@someone/a-story-1a2b").1, 0);
     }
 
     #[test]

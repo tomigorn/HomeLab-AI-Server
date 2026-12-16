@@ -38,6 +38,17 @@ pub struct LoadRequest {
     pub urls: Vec<String>,
 }
 
+#[derive(Deserialize)]
+pub struct ScrubRequest {
+    pub texts: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct ScrubAnswer {
+    pub texts: Vec<String>,
+    pub removed: usize,
+}
+
 #[derive(Serialize)]
 pub struct LoadItem {
     pub page_content: String,

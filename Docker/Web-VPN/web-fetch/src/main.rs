@@ -11,7 +11,7 @@ use std::net::TcpStream;
 use std::process::{Command, ExitCode};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use web_fetch::api::{self, LoadItem, LoadMeta, LoadRequest, SearchAnswer, SearchItem, SearchRequest};
+use web_fetch::api::{self, LoadItem, LoadMeta, LoadRequest, ScrubAnswer, ScrubRequest, SearchAnswer, SearchItem, SearchRequest};
 use web_fetch::engines::Config;
 use web_fetch::query;
 use web_fetch::exit::{self, ExitRefusal, PublicIp, WatchAction};
@@ -211,11 +211,17 @@ async fn search(st: &State, req: SearchRequest) -> Reply {
     }
 }
 
+/// URLs holding private data (same rules as a search query) are dropped before anything leaves.
 async fn load(st: &State, req: LoadRequest) -> Reply {
+    let asked = req.urls.len().min(api::MAX_URLS);
+    let urls: Vec<String> = req.urls.into_iter().take(api::MAX_URLS).filter(|u| query::scrub(u).1 == 0).collect();
+    if urls.is_empty() && asked > 0 {
+        return reply(StatusCode::BAD_REQUEST, r#"{"error":"every URL holds private data (mail, phone, IBAN, key, address or a measured value)"}"#);
+    }
     if !st.exit.ok(st).await {
         return reply(StatusCode::SERVICE_UNAVAILABLE, EXIT_REFUSED);
     }
-    let urls: Vec<String> = req.urls.into_iter().take(api::MAX_URLS).collect();
+    let urls_len = urls.len();
     let pages = join_all(urls.iter().map(|u| st.fetcher.page(u))).await;
     let items: Vec<LoadItem> = urls
         .into_iter()
@@ -225,8 +231,23 @@ async fn load(st: &State, req: LoadRequest) -> Reply {
             Some(LoadItem { page_content: p.text, metadata: LoadMeta { title: p.title.unwrap_or_else(|| u.clone()), source: u } })
         })
         .collect();
-    eprintln!("load: {} pages loaded", items.len());
+    eprintln!("load: {} pages loaded, {} URLs refused for private data", items.len(), asked - urls_len);
     json(&items)
+}
+
+/// The query rules for any text a tool sends out (Open WebUI filter "Privacy for tools"); nothing leaves the box here, so no exit check.
+fn scrub(req: ScrubRequest) -> Reply {
+    let mut removed = 0;
+    let texts = req
+        .texts
+        .iter()
+        .map(|t| {
+            let (out, n) = query::scrub(t);
+            removed += n;
+            out
+        })
+        .collect();
+    json(&ScrubAnswer { texts, removed })
 }
 
 async fn status(st: &State) -> Reply {
@@ -261,6 +282,10 @@ async fn handle(st: Arc<State>, status_port: bool, req: Request<Incoming>) -> Re
         },
         (Method::POST, "/load") => match read_json(req).await {
             Some(r) => load(&st, r).await,
+            None => reply(StatusCode::BAD_REQUEST, "{}"),
+        },
+        (Method::POST, "/scrub") => match read_json(req).await {
+            Some(r) => scrub(r),
             None => reply(StatusCode::BAD_REQUEST, "{}"),
         },
         _ => reply(StatusCode::NOT_FOUND, "{}"),
@@ -537,6 +562,20 @@ mod tests {
         let st = State { engines_file: "/nonexistent/engines.toml".into(), ..state() };
         let (status, text) = body(search(&st, SearchRequest { query: "q".into(), count: None, profile: None }).await).await;
         assert_eq!((status, text.as_str()), (StatusCode::INTERNAL_SERVER_ERROR, r#"{"error":"engine config unreadable"}"#));
+    }
+
+    #[tokio::test]
+    async fn load_refuses_urls_with_private_data_before_the_exit_check() {
+        let req = LoadRequest { urls: vec!["https://shop.example/track?mail=max@example.com".into(), "http://192.168.1.2/".into()] };
+        let (status, text) = body(load(&state(), req).await).await;
+        assert_eq!((status, text.as_str()), (StatusCode::BAD_REQUEST, r#"{"error":"every URL holds private data (mail, phone, IBAN, key, address or a measured value)"}"#));
+    }
+
+    #[tokio::test]
+    async fn scrub_cleans_every_text_without_the_exit_check() {
+        let req = ScrubRequest { texts: vec!["HbA1c 6.9 meaning".into(), "call +41 79 123 45 67 now".into(), "plain".into()] };
+        let (status, text) = body(scrub(req)).await;
+        assert_eq!((status, text.as_str()), (StatusCode::OK, r#"{"texts":["HbA1c meaning","call now","plain"],"removed":2}"#));
     }
 
     #[tokio::test]
