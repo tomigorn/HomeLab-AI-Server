@@ -26,8 +26,7 @@ services:
       - /srv/models:/models:ro
       - ./secrets/api-keys:/run/secrets/api-keys:ro # leak-check: ok
       - ./models.ini:/config/models.ini:ro
-    ports:
-      - ${API_PORT}:8080
+    # No published port: only Docker/Llama-Queue reaches it (network "llama"); the queue holds the old address 172.30.10.10:8080 and the host port
     deploy:
       resources:
         reservations:
@@ -52,18 +51,20 @@ services:
       start_period: 300s
       retries: 3
     networks:
-      ai:
-        ipv4_address: 172.30.10.10
+      llama:
+        ipv4_address: 172.30.11.10
 
 # =========================================================
 # Networks ================================================
 # =========================================================
 networks:
-  ai:
-    name: ai
+  # Internal: no route out, only the queue (172.30.11.2) and llama; the shared network "ai" is created by Docker/Llama-Queue
+  llama:
+    name: llama
+    internal: true
     ipam:
       config:
-        - subnet: 172.30.10.0/24
+        - subnet: 172.30.11.0/24
 
 # =========================================================
 # Volumes =================================================
