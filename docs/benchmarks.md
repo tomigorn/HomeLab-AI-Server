@@ -465,7 +465,7 @@ Image models are compute-bound, not bandwidth-bound like LLM generation: a big N
 
 ## 10. Per request: local vs cloud
 
-Local side measured; Wh = mean wall W of the window (`power-window.sh`) × seconds / 3600. Cloud columns (Claude Haiku/Sonnet/Opus 5.5, GPT-6.3, Gemini 4: output tok/s, time to first token) ⏳ pending a sourced lookup.
+Local side measured; Wh = mean wall W of the window (`power-window.sh`) × seconds / 3600. Cloud: Artificial Analysis (read 2026-12-17, pages undated; "first answer token" includes thinking).
 
 | Request | Local: first token | Local: total | Local tok/s | Local W | Local Wh per request | Src |
 |---|---|---|---|---|---|---|
@@ -478,9 +478,46 @@ Local side measured; Wh = mean wall W of the window (`power-window.sh`) × secon
 | Big coding task (replay V2-orch) | – | 77 min | – | 236.0 | 304 | D, PW |
 | Same task, Claude (Opus 5.5) | – | 0.94 h active (pure coding ~25 min) | – | cloud | – | REF |
 
+| Cloud model (effort) | Output tok/s | First answer token | Short chat (~200 tokens), est. | Src |
+|---|---|---|---|---|
+| Claude Opus 5.5 (Max / Xhigh / High / Medium / Low) | 113 / 111 / 111 / 107 / 109 | 391.9 / 98.2 / 36.4 / 16.9 / 6.4 s | ~8 s at Low, ~19 s at Medium (est.) | [AA Opus 5.5](https://artificialanalysis.ai/models/claude-opus-5-5) |
+| Claude Sonnet 5.5 (Max) | not found | 271.2 s | – | [AA leaderboard](https://artificialanalysis.ai/leaderboards/models) |
+| Claude Haiku 5.5 (Max) | not found | 192.8 s | – | same |
+| GPT-6.3 Astra (Max) | not found | 134.5 s | – | same |
+| Gemini 4 Neon (Xhigh) / Carbon (High) | not found | 53.7 / 66.0 s | – | same |
+| Qwen4-35B-A3B (Xhigh, cloud host) | 117 (FR) | 50.2 s | – | same |
+| **Local Qwen4 (chat, 1,024 thinking)** | 34–41 | ~0.2 s to the first token | 5.3–8.9 s | E, CB |
+
+Cloud models answer about 3× faster per token; at max effort they think minutes before the first answer token, the local chat (1k thinking cap) answers in seconds but with far less reasoning.
+
 ## 11. Payback vs a subscription
 
-⏳ Pending: needs sourced Claude / ChatGPT / Gemini plan prices and model access, a Swiss 2026 household kWh price (ElCom) and a dated USD→CHF rate. Inputs ready: local energy per day ≈ 0.62 kWh with idle power-off (2 h use at ~210 W + 30 min idle tail at 86 W + 7.1 W standby) or ≈ 2.32 kWh always on (2 h use + 22 h idle at 86.4 W) (arithmetic from 6.1); hardware prices in 8.3 (owner: Mac mini M5 Pro 64 GB CHF 2,699, +200 for the 20-core GPU; resale of the old parts CHF 650–800). Not priced: privacy (nothing leaves the house), uncensored model, offline use, no usage limits.
+Inputs (read 2026-12-17):
+
+| Input | Value | Source |
+|---|---|---|
+| Claude Pro | USD 20/month (17 annual), includes "Opus" (version not named), "more usage than Free"; Max USD 100, Ultra USD 200 | [claude.com/pricing](https://claude.com/pricing) (undated, excl. tax) |
+| ChatGPT | Go CHF 7, Plus CHF 20 (GPT-6.3 reasoning), Pro from CHF 83 | [chatgpt.com/pricing](https://chatgpt.com/pricing) (undated) |
+| Google AI Plus / Pro / Ultra | Gemini 4 Hydrogen / Neon / Carbon; prices not shown on the Swiss page | [one.google.com](https://one.google.com/about/google-ai-plans/) |
+| USD→CHF | 0.871 (ECB 2026-12-16: EUR/CHF 0.9326 ÷ EUR/USD 1.0704) → Claude Pro ≈ **CHF 17.4/month** | [ECB CHF](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-chf.en.html), [ECB USD](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/eurofxref-graph-usd.en.html) |
+| Electricity | **27.7 Rp./kWh**, ElCom median total tariff 2026, household profile H4 | [ElCom press release](https://www.admin.ch/de/newnsb/8nuE_fvwnfqCu8OHNOwKu) (2025-09-09) |
+| Use profile | 2 h active per day; rest idle-off (30 min idle tail, then standby) or always on | owner |
+| Resale of the old parts if replaced | CHF 650–800 | owner |
+
+Months to pay off = (price − resale) ÷ (CHF 17.4 − electricity per month). Power per option from 6.1 (ai-server) and 8.2; Mac and Ryzen idle watts not found → **est.** (Mac ~5–12 W idle; load: M5 Pro ~60 W, M5 Max ~100 W, M5 Ultra 160 W measured mean, Ryzen ~155 W).
+
+| Option | Price CHF | kWh per month | Electricity CHF/month | Months to pay off | Quality vs Claude Pro |
+|---|---|---|---|---|---|
+| ai-server as owned, idle-off (0.62 kWh/day) | 0 (sunk) | 18.8 | 5.2 | saves ~12/month from day one | far below (AA 25 vs Opus 59) |
+| ai-server as owned, always on (2.32 kWh/day) | 0 (sunk) | 70.5 | 19.5 | **never** (power costs more than the subscription) | far below |
+| Mac mini M5 Pro 64 GB (owner: 2,699; 20-core GPU +200) | 2,699 | ~7 (est.) | ~1.9 | ~123–132 (≈ 10–11 years) | far below (same Qwen4, faster) |
+| Ryzen AI Max+ 395 128 GB (GMKtec) | 3,599 | ~16 (est.) | ~4.5 | ~217–229 (≈ 18–19 years) | below (Flash-Next possible) |
+| Mac Studio M5 Max 128 GB | ~5,000 | ~13 (est.) | ~3.5 | ~302–313 (≈ 25 years) | below (Flash-Next fast) |
+| Mac Studio M5 Ultra 256 GB | ~10,000 | ~18 (est.) | ~4.9 | ~736–748 (≈ 61 years) | below (bigger models possible, none measured here) |
+| Mac Studio M5 Ultra 512 GB | ~23,000 | ~18 (est.) | ~4.9 | ~1,776–1,788 (≈ 148 years) | below |
+
+- On quality, no option pays off: the ~USD 20 plan already gives a frontier model (Opus, AA 59) that no local setup here reaches. Money-wise only the already-owned box with idle-off is cheaper per month.
+- Not priced, but real: privacy (nothing leaves the house, health and private topics), the uncensored model, offline use, no plan limits or account, fixed cost.
 
 ## Sources
 Result files on ai-server unless noted; all read 2026-12-17.
