@@ -1,7 +1,7 @@
 # Runs inside the open-webui container (stdin of `docker exec -i open-webui python -`). Two modes:
 # default (daily timer ai-purge-uncensored): destroys every chat that used MODEL once its last activity is older than DAYS (archived ones too, pinned ones never), with its files, vector entries, feedback and notifications, then rewrites the SQLite files so the deleted rows are gone from disk.
 # --deleted (timer ai-purge-deleted, every minute): when anything was deleted since the last run (flag from the delete_watch event function, or an id that vanished), removes what Open WebUI leaves behind (files of deleted chats or users, their vectors, feedback, notifications, links) and rewrites the SQLite files. Does nothing, and imports nothing of Open WebUI, when nothing was deleted.
-# Usage: python - [--dry-run] [--days 7] [--model qwen4-35b-a3b-uncensored] | python - --deleted
+# Usage: python - [--dry-run] [--days 7] [--model qwen4-35b-a3b-uncensored,image-uncensored] | python - --deleted
 # Logs counts only, never ids, titles or content.
 import argparse
 import asyncio
@@ -73,7 +73,7 @@ def file_ids_in(value):
 
 
 def plan(db, model, cutoff):
-    rows = db.execute(USES_MODEL, {"m": model}).fetchall()
+    rows = [r for m in model.split(",") for r in db.execute(USES_MODEL, {"m": m.strip()}).fetchall()]
     due = {cid: uid for cid, uid, last in rows if (last or 0) < cutoff}
     if not due:
         return due, {}, [], [], 0
@@ -352,7 +352,8 @@ async def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--deleted", action="store_true")
     ap.add_argument("--days", type=float, default=7)
-    ap.add_argument("--model", default="qwen4-35b-a3b-uncensored")
+    # comma list: the uncensored model and the presets on its weights (functions/image_setup.py)
+    ap.add_argument("--model", default="qwen4-35b-a3b-uncensored,image-uncensored")
     args = ap.parse_args()
     if args.deleted:
         await deleted_mode()

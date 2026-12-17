@@ -127,7 +127,7 @@ class Inlet(unittest.TestCase):
 
 class Uncensored(unittest.TestCase):
     def test_warning_only_for_uncensored_model(self):
-        for model, expect in ((UNCENSORED_MODEL, True), ("other-model", False)):
+        for model, expect in ((UNCENSORED_MODEL, True), ("image-uncensored", True), ("image", False), ("other-model", False)):
             body = {"model": model, "messages": [{"role": "assistant", "content": "x", "usage": TIMINGS}]}
             content = asyncio.run(Filter().outlet(body))["messages"][-1]["content"]
             self.assertEqual(content, "x" + FOOTER_START + LINE + FOOTER_END + (WARNING if expect else ""))

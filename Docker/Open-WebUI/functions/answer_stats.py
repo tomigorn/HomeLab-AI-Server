@@ -17,6 +17,8 @@ FOOTER = re.compile(r"\n\n---\n\*(?:⏱|⚡) [^\n]*\*\s*$")
 
 
 UNCENSORED_MODEL = "qwen4-35b-a3b-uncensored"
+# Presets on the uncensored weights follow the same 7-day rule (functions/image_setup.py, purge --model)
+UNCENSORED_MODELS = (UNCENSORED_MODEL, "image-uncensored")
 WARNING_LINE = "⚠️ UNCENSORED: this chat is deleted 7 days after the last message unless you press 📌 Keep. Deleting is final."
 KEPT_LINE = "📌 KEPT FOREVER: this uncensored chat will NOT be deleted automatically. Press 🗑️ Release to let it be deleted 7 days after the last message."
 WARNING = "\n\n> [!CAUTION]\n> **" + WARNING_LINE + "**"
@@ -113,7 +115,7 @@ class Filter:
         line = format_stats(usage, wall)
         if line:
             footer = FOOTER_START + line + FOOTER_END
-        if UNCENSORED_MODEL in (body.get("model"), last.get("model")):
+        if any(m in UNCENSORED_MODELS for m in (body.get("model"), last.get("model"))):
             footer += KEPT if await is_pinned(__metadata__) else WARNING
         if not footer:
             return body
