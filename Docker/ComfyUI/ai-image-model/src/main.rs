@@ -1,4 +1,4 @@
-use ai_image_model::{Cmd, HELP, apply_payload, b64, missing_files, names_for, parse, rows};
+use ai_image_model::{Cmd, HELP, apply_payload, b64, catalogue, missing_files, names_for, parse, rows};
 use serde_json::{Map, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -55,9 +55,34 @@ fn current(c: &Ctx) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
+/// The task's workflow and guide (the default model), the reviewer's checklist (prompting/review.md) and every installed model to choose from per image.
 fn payload(c: &Ctx, task: &str, name: &str) -> Result<Value, String> {
     let dir = c.repo.join("Docker/ComfyUI");
-    apply_payload(&c.reg, task, name, |p| std::fs::read_to_string(dir.join(p)).map_err(|e| format!("{p}: {e}")))
+    let read = |p: &str| std::fs::read_to_string(dir.join(p)).map_err(|e| format!("{p}: {e}"));
+    let mut v = apply_payload(&c.reg, task, name, read)?;
+    v["review"] = Value::String(read("prompting/review.md")?);
+    v["models"] = catalogue(&c.reg, |m| missing_files(m, &c.models_dir).is_empty(), read)?;
+    Ok(v)
+}
+
+/// Sends the guides (and workflows) of the models in use again: after editing prompting/*.md.
+fn refresh(c: &Ctx) -> Result<(), String> {
+    let cur = current(c)?;
+    let mut all = Map::new();
+    for t in ai_image_model::TASKS {
+        if let Some(name) = cur.get(t).and_then(Value::as_str) {
+            for (k, v) in payload(c, t, name)?.as_object().cloned().unwrap_or_default() {
+                all.insert(k, v);
+            }
+            println!("{t:<9} {name}: guide prompting/{name}.{t}.md");
+        }
+    }
+    if all.is_empty() {
+        return Err("no image model in use; first: sudo ai-image-model set generate <name>".into());
+    }
+    setup(c, &["apply"], Some(&Value::Object(all)))?;
+    println!("✓ guides loaded (chat presets, reviewer, button names). Nothing restarts.");
+    Ok(())
 }
 
 fn verb(task: &str) -> &'static str {
@@ -123,6 +148,7 @@ fn run(cmd: Cmd) -> Result<(), String> {
             println!("\nNext: sudo ai-image-model list");
         }
         Cmd::Set { task, name } => set(&c, &task, &name)?,
+        Cmd::Refresh => refresh(&c)?,
         Cmd::Test { task } => {
             let out = setup(&c, &["test", &task], None)?;
             println!("✓ test image ({task}) {} s", out.strip_prefix("ok ").unwrap_or("?"));

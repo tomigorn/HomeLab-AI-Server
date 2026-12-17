@@ -11,6 +11,7 @@ pub enum Cmd {
     Show,
     Set { task: String, name: String },
     Test { task: String },
+    Refresh,
     Help,
 }
 
@@ -20,6 +21,7 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         [] | ["-h"] | ["--help"] | ["help"] => Ok(Cmd::Help),
         ["list"] => Ok(Cmd::List),
         ["show"] => Ok(Cmd::Show),
+        ["refresh"] => Ok(Cmd::Refresh),
         ["set", task, name] if TASKS.contains(task) => Ok(Cmd::Set { task: task.to_string(), name: name.to_string() }),
         ["set", task, ..] if !TASKS.contains(task) => Err(format!("unknown task '{task}': use generate or edit")),
         ["set", ..] => Err("usage: ai-image-model set generate|edit <name>".into()),
@@ -37,6 +39,7 @@ Usage (ai-server, sudo):
   ai-image-model set generate <name>       use <name> to make new images (test image, rollback on failure)
   ai-image-model set edit <name>           use <name> to change uploaded photos (same)
   ai-image-model test generate|edit        make one test image with the current setting
+  ai-image-model refresh                   load edited guides (Docker/ComfyUI/prompting/) and model choices (models.json) for the chat AI
   ai-image-model -h | --help
 
 Models and their files: ~/HomeLab-AI-Server/Docker/ComfyUI/models.json (README ComfyUI, \"Switch the image model\").";
@@ -60,7 +63,7 @@ pub fn missing_files(model: &Value, models_dir: &Path) -> Vec<String> {
     model.get("files").and_then(Value::as_array).map(|fs| fs.iter().filter_map(Value::as_str).filter(|f| !models_dir.join(f).is_file()).map(str::to_string).collect()).unwrap_or_default()
 }
 
-/// The `apply` payload for image_setup.py: the task's workflow (read by `read`) and node mapping.
+/// The `apply` payload for image_setup.py: the task's workflow and prompting guide (read by `read`) and node mapping.
 pub fn apply_payload(reg: &Map<String, Value>, task: &str, name: &str, read: impl Fn(&str) -> Result<String, String>) -> Result<Value, String> {
     let m = reg.get(name).ok_or_else(|| format!("unknown model '{name}'"))?;
     let t = m.get(task).ok_or_else(|| format!("{name} cannot {task}; for {task}: {}", names_for(reg, task).join(", ")))?;
@@ -75,7 +78,29 @@ pub fn apply_payload(reg: &Map<String, Value>, task: &str, name: &str, read: imp
             }
         }
     }
-    Ok(json!({ task: {"name": name, "workflow": wf, "nodes": nodes} }))
+    let guide = match t.get("guide").and_then(Value::as_str) {
+        Some(p) => read(p)?,
+        None => String::new(),
+    };
+    Ok(json!({ task: {"name": name, "workflow": wf, "nodes": nodes, "guide": guide} }))
+}
+
+/// Every model for which `usable` holds, with each task it can do: workflow, node mapping, guide, when to choose it (`choose`), measured speed. The chat AI picks from these per image.
+pub fn catalogue(reg: &Map<String, Value>, usable: impl Fn(&Value) -> bool, read: impl Fn(&str) -> Result<String, String>) -> Result<Value, String> {
+    let mut out = Map::new();
+    for (name, m) in reg.iter().filter(|(_, m)| usable(m)) {
+        let mut entry = Map::new();
+        entry.insert("label".into(), m.get("label").cloned().unwrap_or(Value::Null));
+        for task in TASKS.iter().filter(|t| m.get(**t).is_some()) {
+            let mut t = apply_payload(reg, task, name, &read)?[*task].as_object().cloned().unwrap_or_default();
+            t.remove("name");
+            t.insert("choose".into(), m.pointer(&format!("/{task}/choose")).cloned().unwrap_or(Value::String(String::new())));
+            t.insert("measured".into(), m.pointer(&format!("/measured/{task}")).cloned().unwrap_or(Value::String(String::new())));
+            entry.insert(task.to_string(), Value::Object(t));
+        }
+        out.insert(name.clone(), Value::Object(entry));
+    }
+    Ok(Value::Object(out))
 }
 
 /// One line per (model, task): the table `list` prints.
@@ -125,6 +150,7 @@ mod tests {
     fn parses_commands() {
         assert_eq!(parse(&s(&["set", "generate", "a"])), Ok(Cmd::Set { task: "generate".into(), name: "a".into() }));
         assert_eq!(parse(&s(&["list"])), Ok(Cmd::List));
+        assert_eq!(parse(&s(&["refresh"])), Ok(Cmd::Refresh));
         assert_eq!(parse(&s(&[])), Ok(Cmd::Help));
         assert!(parse(&s(&["set", "draw", "a"])).unwrap_err().contains("generate or edit"));
         assert!(parse(&s(&["frobnicate"])).is_err());
@@ -136,6 +162,30 @@ mod tests {
         assert_eq!(p["generate"]["name"], "a");
         assert_eq!(p["generate"]["workflow"]["prompt"]["class_type"], "CLIPTextEncode");
         assert_eq!(p["generate"]["nodes"][0]["type"], "prompt");
+        assert_eq!(p["generate"]["guide"], "", "no guide in the registry: empty");
+    }
+
+    #[test]
+    fn catalogue_has_every_usable_model_and_task() {
+        let mut r = reg();
+        r["a"]["generate"]["choose"] = "fast".into();
+        let read = |_: &str| -> Result<String, String> { Ok(r#"{"prompt":{}}"#.into()) };
+        let c = catalogue(&r, |m| m["files"][0] == "x/a.bin", read).unwrap();
+        assert_eq!(c.as_object().unwrap().keys().collect::<Vec<_>>(), ["a"], "b is not usable");
+        assert_eq!(c["a"]["generate"]["choose"], "fast");
+        assert_eq!(c["a"]["generate"]["measured"], "7 s/image");
+        assert_eq!(c["a"]["edit"]["choose"], "");
+        assert!(c["a"]["generate"].get("name").is_none());
+        assert!(c["a"]["generate"]["workflow"].is_object());
+    }
+
+    #[test]
+    fn apply_payload_reads_the_guide() {
+        let mut r = reg();
+        r["a"]["generate"]["guide"] = "ga.md".into();
+        let p = apply_payload(&r, "generate", "a", |f| Ok(if f == "ga.md" { "## Model a".into() } else { r#"{"prompt":{}}"#.into() })).unwrap();
+        assert_eq!(p["generate"]["guide"], "## Model a");
+        assert!(apply_payload(&r, "generate", "a", |f| if f == "ga.md" { Err("ga.md: missing".into()) } else { Ok(r#"{"prompt":{}}"#.into()) }).is_err());
     }
 
     #[test]

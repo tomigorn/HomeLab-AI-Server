@@ -4,7 +4,7 @@ _ai_image_model() {
     _init_completion 2>/dev/null || { cur=${COMP_WORDS[COMP_CWORD]}; prev=${COMP_WORDS[COMP_CWORD-1]}; cword=$COMP_CWORD; words=("${COMP_WORDS[@]}"); }
     local reg=${AI_IMAGE_REPO:-/home/ai/HomeLab-AI-Server}/Docker/ComfyUI/models.json
     if [[ $cword -eq 1 ]]; then
-        COMPREPLY=($(compgen -W "list show set test --help" -- "$cur"))
+        COMPREPLY=($(compgen -W "list show set test refresh --help" -- "$cur"))
         return
     fi
     case ${words[1]} in

@@ -40,7 +40,9 @@
           ],
           "key": "noise_seed"
         }
-      ]
+      ],
+      "guide": "prompting/flux2-klein-4b.generate.md",
+      "choose": "Fast (about 25 s). Photos and photorealism, clean modern illustration, product and everyday scenes, short text in the image, good prompt following. Its training was filtered: weak or refusing on nudity and graphic content."
     },
     "edit": {
       "workflow": "workflows/flux2-klein-4b.edit.json",
@@ -66,7 +68,9 @@
           ],
           "key": "noise_seed"
         }
-      ]
+      ],
+      "guide": "prompting/flux2-klein-4b.edit.md",
+      "choose": "Fast (about 30 s). Whole-image changes: style transfer (into a painting, sketch, anime), mood, season, lighting, colour grading. Keeps faces and details less exactly."
     },
     "measured": {
       "generate": "25 s/image, 1.2 Wh",
@@ -119,7 +123,9 @@
           ],
           "key": "noise_seed"
         }
-      ]
+      ],
+      "guide": "prompting/chroma1-hd.generate.md",
+      "choose": "Slow (about 3 min). When FLUX cannot: nudity and adult themes, gore and dark horror, and a wide range of art styles (anime, manga, comic, painterly, retro, illustration styles FLUX makes too generic). The negative prompt really works here. Weaker at hands and text."
     },
     "measured": {
       "generate": "163 s/image, 11.3 Wh"
@@ -157,7 +163,9 @@
           ],
           "key": "seed"
         }
-      ]
+      ],
+      "guide": "prompting/qwen-image-edit-2511.edit.md",
+      "choose": "About 1 min. Precise local changes that keep everything else and the person's identity: replace or add an object, change clothing, background swap, edit or translate text in the image."
     },
     "measured": {
       "edit": "61 s/edit, 4.3 Wh"
