@@ -1,4 +1,5 @@
-# End-to-end test of the image actions on the live Open WebUI (spec docs/specs/image-generation.md items 4, 5, 7), run inside the container: python - setup | delete <json> | cleanup
+# End-to-end test of the image actions on the live Open WebUI (spec docs/specs/image-generation.md items 4, 5, 7), run inside the container: python - setup <blocked prompt, base64> | delete <json> | cleanup
+# The blocked prompt comes from the private hard-block cases (image_test.sh), so no real block words are in the repo.
 # setup: throwaway admin (like the owner), three chats whose answer holds an image block (generate, refused, edit of an uploaded photo), the installed 🎨 Generate action run on each; prints JSON for the checks.
 import asyncio
 import base64

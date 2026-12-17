@@ -3,9 +3,12 @@
 set -euo pipefail
 here="$(dirname "$(readlink -f "$0")")"
 run() { ssh ai-server-direct "sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - $*" < "$here/image_e2e.py" 2>/dev/null; }
+cases="$here/../../Llama-Queue/secrets/imageblock-cases.toml"
+[ -r "$cases" ] || { echo "FAIL  private hard-block cases missing: $cases"; exit 1; }
+blocked=$(python3 -c 'import base64,sys,tomllib;print(base64.b64encode(tomllib.load(open(sys.argv[1],"rb"))["e2e"]["blocked"].encode()).decode())' "$cases")
 trap 'run cleanup | tail -1' EXIT
 fail=0
-res=$(run setup | grep '^{')
+res=$(run setup "$blocked" | grep '^{')
 python3 - "$res" <<'PY' || fail=1
 import json, sys
 c = json.loads(sys.argv[1])["chats"]
