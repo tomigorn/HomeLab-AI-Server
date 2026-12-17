@@ -1,0 +1,8 @@
+[Unit]
+Description=ai-server health metrics (Open WebUI, queue, mounts, ECC) for Prometheus
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ai-health
+TimeoutStartSec=30
