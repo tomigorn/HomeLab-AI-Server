@@ -35,6 +35,14 @@ fn ip(raw: &str) -> Option<IpAddr> {
     })
 }
 
+// gluetun's lookup service sometimes prefixes the organisation with its ASN ("AS64500 Example VPN AG")
+fn strip_asn(org: &str) -> &str {
+    match org.split_once(' ') {
+        Some((first, rest)) if first.len() > 2 && first[..2].eq_ignore_ascii_case("AS") && first[2..].bytes().all(|b| b.is_ascii_digit()) => rest.trim(),
+        _ => org.trim(),
+    }
+}
+
 /// Web traffic only while the exit is known, belongs to the VPN provider and differs from the known home address; anything else refuses.
 pub fn verdict(exit: &PublicIp, home: Option<&str>, orgs: &[String]) -> Result<(), ExitRefusal> {
     let exit_ip = exit.ip.as_deref().and_then(ip).ok_or(ExitRefusal::ExitUnknown)?;
@@ -42,7 +50,7 @@ pub fn verdict(exit: &PublicIp, home: Option<&str>, orgs: &[String]) -> Result<(
     if exit_ip == home_ip {
         return Err(ExitRefusal::ExitIsHome);
     }
-    let org = exit.organization.as_deref().unwrap_or("");
+    let org = strip_asn(exit.organization.as_deref().unwrap_or(""));
     if !orgs.iter().any(|o| o.eq_ignore_ascii_case(org)) {
         return Err(ExitRefusal::NotVpnProvider);
     }
@@ -108,6 +116,14 @@ mod tests {
     fn exit_equal_to_home_is_refused() {
         assert_eq!(verdict(&exit(HOME, "Example VPN AG"), Some(HOME), &orgs()), Err(ExitRefusal::ExitIsHome));
         assert_eq!(verdict(&exit("::ffff:203.0.113.7", "Example VPN AG"), Some(HOME), &orgs()), Err(ExitRefusal::ExitIsHome));
+    }
+
+    #[test]
+    fn org_with_an_asn_prefix_is_the_same_provider() {
+        assert_eq!(verdict(&exit("198.51.100.9", "AS64500 Example VPN AG"), Some(HOME), &orgs()), Ok(()));
+        assert_eq!(verdict(&exit("198.51.100.23", "AS64511 Example Telecom AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
+        assert_eq!(verdict(&exit("198.51.100.23", "AS64500 Not Example VPN AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
+        assert_eq!(verdict(&exit("198.51.100.23", "ASX Example VPN AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
     }
 
     #[test]
