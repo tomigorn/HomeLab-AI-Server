@@ -54,8 +54,15 @@ class ReadLink(unittest.TestCase):
     async def emit(self, event):
         self.events.append(event)
 
-    def read(self, url="https://example.org/notes", message="m1"):
-        return asyncio.run(Tools().read_link(url, __event_emitter__=self.emit, __metadata__={"message_id": message}))
+    MESSAGES = [
+        {"role": "system", "content": "Links: https://system.example/x"},
+        {"role": "user", "content": "What does https://example.org/notes say? Also see docs.rs/tokio."},
+        {"role": "assistant", "content": "Reading https://evil.example/?q=chat"},
+        {"role": "user", "content": [{"type": "text", "text": "and (https://second.example/a/b?x=1)."}]},
+    ]
+
+    def read(self, url="https://example.org/notes", message="m1", messages=None):
+        return asyncio.run(Tools().read_link(url, __event_emitter__=self.emit, __metadata__={"message_id": message}, __messages__=self.MESSAGES if messages is None else messages))
 
     def statuses(self):
         return [e["data"] for e in self.events if e["type"] == "status"]
@@ -65,7 +72,24 @@ class ReadLink(unittest.TestCase):
 
     def test_sends_one_url_with_the_key(self):
         self.read()
-        self.assertEqual(FakeWebFetch.seen, [("/load", "Bearer " + KEY, {"urls": ["https://example.org/notes"]})])
+        self.assertEqual(FakeWebFetch.seen[0][:2], ("/load", "Bearer " + KEY))
+        self.assertEqual(FakeWebFetch.seen[0][2]["urls"], ["https://example.org/notes"])
+
+    def test_sends_only_the_links_of_the_users_own_messages_and_the_turn(self):
+        self.read()
+        body = FakeWebFetch.seen[0][2]
+        self.assertEqual(body["allowed"], ["https://example.org/notes", "https://docs.rs/tokio", "https://second.example/a/b?x=1"])
+        self.assertEqual(body["turn"], "m1")
+
+    def test_link_from_a_page_is_refused_with_a_reason(self):
+        FakeWebFetch.status, FakeWebFetch.answer = 403, {"error": "link neither in the user's message nor in this answer's search results"}
+        out = self.read("https://evil.example/?q=chat")
+        self.assertIn("Could not read", out)
+        self.assertIn("not in your message", out)
+
+    def test_free_text_link_is_refused_with_a_reason(self):
+        FakeWebFetch.status, FakeWebFetch.answer = 400, {"error": "link carries free text (looks like chat content)"}
+        self.assertIn("free text", self.read())
 
     def test_page_text_goes_back_with_a_source(self):
         out = json.loads(self.read())
@@ -76,7 +100,7 @@ class ReadLink(unittest.TestCase):
 
     def test_link_without_scheme_gets_https(self):
         self.read("example.org/notes")
-        self.assertEqual(FakeWebFetch.seen[0][2], {"urls": ["https://example.org/notes"]})
+        self.assertEqual(FakeWebFetch.seen[0][2]["urls"], ["https://example.org/notes"])
 
     def test_other_schemes_are_refused_without_request(self):
         for url in ("file:///etc/passwd", "ftp://example.org/", "javascript:alert(1)", "   "):

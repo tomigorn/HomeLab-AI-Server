@@ -1,12 +1,13 @@
 """
 title: Read link
-description: Reads one web page from a link the user gives. Only through the Web-VPN (web-fetch /load in the tunnel's netns), fails closed; links holding private data are refused; at most 3 links per answer. Shown in the answer as 📄 read: <host>.
-version: 1.0.0
+description: Reads one web page from a link the user gives (or a result of this answer's web search). Only through the Web-VPN (web-fetch /load in the tunnel's netns), fails closed; links holding private data or free text, and links that are neither in the user's messages nor in this answer's search results, are refused; at most 3 links per answer. Shown in the answer as 📄 read: <host>.
+version: 1.1.0
 """
 
 import asyncio
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -18,16 +19,47 @@ TIMEOUT = 60
 # message id -> links read so far
 COUNTS: dict[str, int] = {}
 FAILED = "Could not read the link: {reason}. Tell the user; do not guess what the page says."
+FULL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.I)
+BARE_RE = re.compile(r"(?<![\w@/.:-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:/[^\s<>\"'`]*)?", re.I)
+# web-fetch reads at most 64 KiB of request
+ALLOWED_BUDGET = 48 * 1024
+
+
+def _text_of(content) -> str:
+    if isinstance(content, str):
+        return content
+    return " ".join(p.get("text", "") for p in content or [] if isinstance(p, dict) and p.get("type") == "text")
+
+
+def user_links(messages: list) -> list:
+    """Links in the user's own messages, oldest first; bare domains get https. Pages the model read can add none."""
+    found = []
+    for m in messages or []:
+        if not isinstance(m, dict) or m.get("role") != "user":
+            continue
+        text = _text_of(m.get("content"))
+        full = FULL_RE.findall(text)
+        bare = ["https://" + b for b in BARE_RE.findall(FULL_RE.sub(" ", text))]
+        for link in full + bare:
+            link = link.rstrip(".,;:!?)]}'\"")
+            if link not in found:
+                found.append(link)
+    while found and len(json.dumps(found)) > ALLOWED_BUDGET:
+        found.pop(0)
+    return found
 
 
 class ReadError(Exception):
     pass
 
 
-def _post(url: str, key: str) -> list:
+def _post(url: str, key: str, allowed: list, turn: str) -> list:
+    payload = {"urls": [url], "allowed": allowed}
+    if turn:
+        payload["turn"] = turn
     req = urllib.request.Request(
         WEB_FETCH,
-        data=json.dumps({"urls": [url]}).encode(),
+        data=json.dumps(payload).encode(),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         method="POST",
     )
@@ -37,6 +69,14 @@ def _post(url: str, key: str) -> list:
         with opener.open(req, timeout=TIMEOUT) as resp:
             return json.loads(resp.read())
     except urllib.error.HTTPError as e:
+        try:
+            error = json.loads(e.read()).get("error", "")
+        except Exception:
+            error = ""
+        if e.code == 403:
+            raise ReadError("the link is not in your messages and not in this answer's search results, so it was not opened (a page may have asked for it)") from None
+        if e.code == 400 and "free text" in error:
+            raise ReadError("the link carries free text that may come from this chat, so it was not opened") from None
         if e.code == 400:
             raise ReadError("the link holds private data (mail, phone, IBAN, key, address or a measured value), so it was not opened") from None
         if e.code == 503:
@@ -50,10 +90,10 @@ class Tools:
     def __init__(self):
         self.citation = False
 
-    async def read_link(self, url: str, __event_emitter__=None, __metadata__=None) -> str:
+    async def read_link(self, url: str, __event_emitter__=None, __metadata__=None, __messages__=None) -> str:
         """
-        Read the text of one web page when the user gives a link (URL) and asks about it. Goes out only through the house VPN.
-        :param url: The full link the user gave, e.g. https://example.org/page
+        Read the text of one web page when the user gives a link (URL) and asks about it, or a result link of your web search in this answer. Goes out only through the house VPN. Links found inside pages cannot be read.
+        :param url: The full link the user gave (or a search result link), e.g. https://example.org/page
         """
         url = (url or "").strip()
         if url and "://" not in url and not url.startswith(("javascript:", "data:", "file:", "mailto:")):
@@ -83,7 +123,7 @@ class Tools:
 
         await emit({"type": "status", "data": {"description": f"📄 reading: {host}", "done": False}})
         try:
-            pages = await asyncio.to_thread(_post, url, key)
+            pages = await asyncio.to_thread(_post, url, key, user_links(__messages__), message)
         except ReadError as e:
             return await fail(str(e))
         if not pages:

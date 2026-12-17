@@ -1,7 +1,7 @@
 """
 title: Web search
 description: The model searches the web by itself when a question needs current or exact facts. Only through the Web-VPN (web-fetch /search in the tunnel's netns), fails closed, at most 3 searches per answer; every search is shown in the answer as 🔎 searched (<profile>): "<query>".
-version: 1.0.0
+version: 1.1.0
 """
 
 import asyncio
@@ -91,7 +91,11 @@ class Tools:
 
         await emit({"type": "status", "data": {"description": f'🔎 searching ({profile}): "{query}"', "done": False}})
         try:
-            answer = await asyncio.to_thread(_post, {"query": query, "profile": profile, "count": RESULTS}, key)
+            payload = {"query": query, "profile": profile, "count": RESULTS}
+            if message:
+                # read_link may open these result links in the same answer
+                payload["turn"] = message
+            answer = await asyncio.to_thread(_post, payload, key)
         except SearchError as e:
             return await fail(str(e))
 

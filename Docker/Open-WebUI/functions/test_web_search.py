@@ -77,7 +77,11 @@ class WebSearchTool(unittest.TestCase):
         self.search(profile="dmca")
         path, auth, body = FakeWebFetch.seen[0]
         self.assertEqual((path, auth), ("/search", "Bearer " + KEY))
-        self.assertEqual(body, {"query": "linux kernel latest version", "profile": "dmca", "count": web_search.RESULTS})
+        self.assertEqual(body, {"query": "linux kernel latest version", "profile": "dmca", "count": web_search.RESULTS, "turn": "m1"})
+
+    def test_without_a_message_id_no_turn_is_sent(self):
+        asyncio.run(Tools().web_search("q", __event_emitter__=self.emit, __metadata__={}))
+        self.assertNotIn("turn", FakeWebFetch.seen[0][2])
 
     def test_result_goes_back_to_the_model_with_sources(self):
         out = json.loads(self.search())
