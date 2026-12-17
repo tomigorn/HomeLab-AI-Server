@@ -14,6 +14,8 @@
 *.log
 *.swp
 *.tmp
+*.bak
+*.bak-*
 .DS_Store
 
 # AI working files
