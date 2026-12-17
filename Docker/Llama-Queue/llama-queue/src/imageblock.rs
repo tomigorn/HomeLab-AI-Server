@@ -30,13 +30,10 @@ pub struct Rules {
 }
 
 impl Rules {
-    /// Every list must hold at least one entry, each already in normalised form (else it could never match).
+    /// Every list must be present (it may be empty: it then blocks nothing); each entry already in normalised form (else it could never match).
     pub fn parse(text: &str) -> Result<Rules, String> {
         let r: Rules = toml::from_str(text).map_err(|e| format!("not valid: {}", e.message()))?;
         for (name, list) in r.lists() {
-            if list.is_empty() {
-                return Err(format!("list {name} is empty"));
-            }
             for (i, w) in list.iter().enumerate() {
                 let body = w.strip_suffix('*').unwrap_or(w);
                 let ok = !body.is_empty() && !body.starts_with(' ') && !body.ends_with(' ') && !body.contains("  ") && body.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == ' ');
@@ -51,6 +48,11 @@ impl Rules {
     pub fn load(path: &str) -> Result<Rules, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {}", e.kind()))?;
         Rules::parse(&text).map_err(|e| format!("{path}: {e}"))
+    }
+
+    /// Names of the lists without an entry (logged at start).
+    pub fn empty(&self) -> Vec<&'static str> {
+        self.lists().into_iter().filter(|(_, l)| l.is_empty()).map(|(n, _)| n).collect()
     }
 
     fn lists(&self) -> [(&'static str, &[String]); 10] {

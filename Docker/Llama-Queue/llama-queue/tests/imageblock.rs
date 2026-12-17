@@ -150,7 +150,6 @@ fn negative_prompt_that_strips_clothes_or_age_counts() {
 fn rules_file_must_be_complete_and_normalised() {
     let ok = include_str!("../imageblock.example.toml");
     for (bad, why) in [
-        (ok.replace(r#"minor_alone = ["sproutkin"]"#, "minor_alone = []"), "empty list"),
         (ok.replace(r#"minor_alone = ["sproutkin"]"#, ""), "missing list"),
         (ok.replace(r#""sproutkin""#, r#""Sproutkin""#), "uppercase"),
         (ok.replace(r#""sproutkin""#, r#""sprøutkin""#), "not normalised"),
@@ -163,4 +162,6 @@ fn rules_file_must_be_complete_and_normalised() {
         assert!(Rules::parse(&bad).is_err(), "{why}");
     }
     assert!(Rules::load("/nonexistent/imageblock.toml").is_err());
+    let empty = Rules::parse(&ok.replace(r#"minor_alone = ["sproutkin"]"#, "minor_alone = []")).expect("an empty list loads");
+    assert_eq!(empty.empty(), ["minor_alone"]);
 }

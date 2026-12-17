@@ -65,7 +65,12 @@ fn settings() -> Result<Settings, String> {
         current: None,
         comfy: std::env::var("COMFY_URL").ok().map(|u| u.trim_end_matches('/').to_string()).filter(|u| !u.is_empty()),
         image_rules: match ImageRules::load(&env("IMAGEBLOCK_RULES", "/config/imageblock/imageblock.toml")) {
-            Ok(r) => Some(r),
+            Ok(r) => {
+                if !r.empty().is_empty() {
+                    eprintln!("image hard block: some lists are empty");
+                }
+                Some(r)
+            }
             Err(e) => {
                 eprintln!("image hard block: rules not loaded ({e}); every image request is refused, chat is not affected");
                 None

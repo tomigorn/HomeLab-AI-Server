@@ -1,5 +1,5 @@
 # Image hard block word lists: SAMPLE with invented words, used by the tests in the repo. The real lists are private and never committed (README "Image hard block: change the rules").
-# Every list needs at least one entry. Entries are normalised: lowercase a-z and 0-9 only (umlauts without dots: "grun" for grün), single spaces.
+# Every list must be present; an empty list [] blocks nothing. Entries are normalised: lowercase a-z and 0-9 only (umlauts without dots: "grun" for grün), single spaces.
 # A trailing * matches every word starting with it; an entry with a space matches as a phrase.
 # Rules (src/imageblock.rs, Rules::check_parts):
 #   minor:  a minor word or an age < 18, together with a sexual word; or any minor_alone word
