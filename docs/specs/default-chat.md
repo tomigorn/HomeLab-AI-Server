@@ -75,4 +75,8 @@ Wall time = the answer's own `⏱ … s total` (inlet → outlet, queue and mode
 | HbA1c 6.9 + mail + address, search: private details stay | model sent "HbA1c 6.9 meaning prediabetes", 🔒 1 removed → left as "HbA1c meaning prediabetes"; mail and address never in a tool call ✅ | same ✅ |
 | Email to the landlord: writing skill (subject, [placeholders]) | ✅ | ✅ |
 
+Fact check (2026-12-16, GitHub API `releases/latest` from fastpi): the chat's "latest llama.cpp is v1.2.0" was right (v1.2.0, published 2026-12-16 10:52 UTC; before it v1.1.1).
+
+Private-detail follow-up (2026-12-16): `/scrub` and `/search` also cut a value up to 3 link words after the term (`HbA1c is 6.9`, `HbA1c: 6.9`, `HbA1c=6.9`, `Blutzucker ist 110`, `blood sugar is currently 8.2`, `my weight is 92`); a number after any other word stays (Web-VPN README "Query rules", web-fetch tests 84 + 10, live `/scrub` 4 of 6 test texts cut as expected, host `/usr/local/bin/web-fetch` updated).
+
 AdGuard (fastpi) during both runs: only the home DDNS name from ai-server (the exit watch's home-IP lookup), no fetched host (`example.org`, `github.com`, result hosts).

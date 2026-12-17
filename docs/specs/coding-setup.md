@@ -39,8 +39,24 @@ Conclusions: checking right after each edit keeps runs short and clean; fmt/clip
 - 2026-12-16, measured: `scout` is opt-in (repo-wide searches only). OpenCode runs subagents in the background and the main agent kept thinking meanwhile (13 min, 16k output limit in cs-B2).
 - 2026-12-16: the check plugin looks for the nearest `Cargo.toml` / `go.mod` / `tsconfig.json` above the edited file (cs-B2: project in a subfolder, plugin stayed silent).
 
-## Status (2026-12-16)
+## Status (2026-12-17)
 - Built and documented; measured: no gain shown (cs-B2 45 min: no build; cs-A2 old setup: 8 tests). Details: "Measured" in [`clients/README.md`](../../clients/README.md).
 - 🎯 precise works: Flash-Next writes a 13-step plan with OpenCode tools in 5 min incl. the switch.
-- Open: the 1k thinking cap does not hold in OpenCode on the 3-slot router (reasoning parts up to 57k chars; chain D ≤ 4.4k; direct API calls hold it). Biggest lever now; rerun A/B after it is fixed.
+- Thinking cap fixed (spec default-chat "Thinking cap"); A/B rerun 2026-12-17 with the cap holding: no difference between old and new setup, see below.
+
+### A/B rerun with the cap holding (2026-12-17)
+Same task, base start, 45 min, 64k, `--agent build`, no `--model` (the agent's `#think1k` is sent), interleaved A B A B; replay proxy sends `X-Queue-Class: background`; benchmark flag set by `/home/ai/bench/coding-ab.sh`; graded by `grade.sh`; results `/home/ai/bench/results/coding-setup/ab-20261216T214654Z/`. Thinking per model call = tokens of each reasoning part (`/home/ai/bench/oc-capture/think-per-step.py`, llama `/tokenize`).
+
+| Run | Setup | Build | Tests | Clippy / fmt | Rust LOC | Steps | Thinking per call (max) |
+|---|---|---|---|---|---|---|---|
+| cs-A3 | old | ✅ | ✗ (test file does not compile) | ✗ / ✗ | 458 | 97 | 1,024 |
+| cs-B3 | new | ✅ | 28 ✅ | ✗ / ✗ | 686 | 85 | 1,024 |
+| cs-A4 | old | ✅ | 28 ✅ | ✗ / ✗ | 822 | 87 | 1,024 |
+| cs-B4 | new | ✗ (E0716) | ✗ | ✗ / ✗ | 524 | 100 | 1,024 |
+| cs-A2 / cs-B2 (before the fix) | old / new | ✅ / ✗ | 8 / ✗ | ✗ / ✗ | 146 / 0 | 64 / 27 | 16,384 (10 / 6 calls over the cap) |
+
+- Cap holds: 0 of 266 calls over 1,024 thinking tokens; no step cut at the 16k output limit (was 1 per run). With the cap both setups reach 28 tests in one of two runs; before the fix the best was 8.
+- No gain shown for the new setup: 1 of 2 runs green in each arm, the spread between runs is larger than between setups. Neither arm runs `cargo fmt` or a clean `clippy` within 45 min (the `finish` skill was never reached).
+- Request capture (stub server, `/home/ai/bench/oc-capture/`): `build` steps send `reasoning_budget_tokens: 1024` in both arms; the title call sends `enable_thinking: false` in B (`small_model` `#nothink`), nothing in A (server default 8,192).
+- Harness 2026-12-17: `replay/run.sh` (with the `--agents` plugins/skills/`config.json` merge) had lost the `--model` fix that only `sandbox/run.sh` got; both are now the same file (backups `*.bak-ab`).
 - Replay harness: `run.sh --agents DIR` now also installs `plugins/`, `skills/` and merges `DIR/config.json` (ai-server only, backup `sandbox/run.sh.bak-coding`). The sandbox config has no thinking variants unless `config.json` adds them: without them `#think1k` silently means uncapped (cs-B).
