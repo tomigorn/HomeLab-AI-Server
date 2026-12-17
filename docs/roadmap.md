@@ -1,11 +1,11 @@
 # Roadmap (ai-server)
 
 ## AI stack
-- 🔨 AI stack: drives, Docker + NVIDIA toolkit, llama.cpp Qwen4-35B-A3B, Open WebUI + API → [spec](specs/ai-stack.md) (live 2026-12-14; open: WD Black, OpenCode check)
+- 🔨 AI stack: drives, Docker + NVIDIA toolkit, llama.cpp Qwen4-35B-A3B, Open WebUI + API → [spec](specs/ai-stack.md) (live 2026-12-14; open: OpenCode check on Bazzite)
 - ✅ Speed tuning: n-cpu-moe 38, batch 4096, MTP draft → prompt 199 → 792–1160 tok/s, generation 32 → 41 tok/s (2026-12-14)
 - ✅ Second model: uncensored Qwen4 (Heretic v3), GPU switching via llama.cpp router, ~7 s per switch (2026-12-14)
 - ✅ Power tracking: plug in Home Assistant, wall power per AI activity → [power and speed](power-and-speed.md) (2026-12-14)
-- ✅ WD Black 2 TB as `/srv/bulk`: SMART long test passed, ext4 `bulk`, fstab UUID `nofail` (2026-12-14; reboot test after the benchmarks)
+- ✅ WD Black 2 TB as `/srv/bulk`: SMART long test passed, LUKS2 `bulk` mounted at boot through Tang (2026-12-14; reboot test passed 2026-12-17)
 - 🔨 AI stats: readable speed line per answer (Open WebUI filter), Grafana dashboard AI (tok/s, tokens, model switches, VRAM, power, Wh/1k tokens), per-user counts in Open WebUI Analytics → [spec](specs/ai-stats.md) (2026-12-14: live for admins + homelab-users; open: ai-users access, see By hand)
 - ✅ Open WebUI privacy: both models for all `ai-users`, nobody (admins included) reaches other people's chats, files, notes or ratings; uncensored chats destroyed 7 days after last activity (`purge/`, daily timer) → README Open WebUI (2026-12-14)
 - 📋 Privacy options: private chats off the public path, web search via self-hosted SearXNG, RAM-only incognito instance, disk encryption (details in the private notes)
@@ -18,32 +18,33 @@
 - ✅ Fair parallel chats: several requests at once (llama.cpp slots, chain F) plus a fair queue across users and models (round robin, switch only between turns; spec `docs/specs/fair-queue.md`, owner "all as recommended" 2026-12-16) (live 2026-12-16, verifier pass)
 - ✅ Default chat: thinking 1,024 (measured) + Qwen4 Deep / Qwen4 Code presets, tools (read link via Web-VPN, date, calculator), filters (💻 code hint, privacy for tools via web-fetch `/scrub`), 4 skills, defaults for new models → [spec](specs/default-chat.md) (2026-12-16: test set passed on main and Uncensored, verifier ✅)
 - 📋 Image generation and editing (local, GPU taking turns, uncensored with hard legal block, owner-only first) → [spec](specs/image-generation.md) (2026-12-16, spec for OK)
-- 🔨 Disk encryption for Open WebUI data: LUKS2 file + Clevis/Tang (fastpi), data moved, plaintext shredded, unlock chain tested without reboot; open: reboot test, then delete the in-volume backup → README Encryption
-- 🔨 WD Black encrypted (whole partition LUKS2 + Clevis/Tang) and non-public data moved onto it (`scripts/bulk-luks/`) → README Encryption, Data classes (2026-12-14: scripts ready and checked; open: owner's format step, move after the benchmark chains, reboot test)
-- 🔨 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (2026-12-14: idle watcher `scripts/idle-watcher/` live in dry-run with `/etc/ai-keep-awake`; next: arm it after the benchmarks, real cold wake) (2026-12-16: watcher's webui probe now = open chat tab via ai-status `/activity`, dry-run; going live open)
+- 🔨 Disk encryption for Open WebUI data: LUKS2 file + Clevis/Tang (fastpi), data moved, plaintext shredded; reboot test passed 2026-12-17 (after the loop-unit fix, see README Incidents); open: delete the in-volume backups (owner's yes) → README Encryption
+- 🔨 WD Black encrypted (whole partition LUKS2 + Clevis/Tang) and non-public data moved onto it (`scripts/bulk-luks/`) → README Encryption, Data classes (2026-12-14: formatted, mounted at boot, YaCy on it; open: `move-ai-data.sh` for `/home/ai/bench` and `/home/ai/replay`)
+- 🔨 AI-Server-Waker: 30 min idle off, web wake, plug-cycle fallback → fastpi repo `docs/specs/ai-server-waker.md` (2026-12-14: idle watcher `scripts/idle-watcher/` live in dry-run with `/etc/ai-keep-awake`; next: arm it after the benchmarks, real cold wake) (2026-12-16: watcher's webui probe now = open chat tab via ai-status `/activity`, dry-run; going live open) (2026-12-17: wake gate live on the route; still `DRY_RUN=1` and `/etc/ai-keep-awake` set, no real cold wake yet)
+- 🔨 Hard reset 2026-12-17 (during the image bake-off; 36 corrected memory errors before): rasdaemon installed, no errors since, cause not decoded; image work paused → README Incidents
 
 - 📋 Physical-access protection: TPM 2.0 module (board header) + Secure Boot + full-disk LUKS (in place via cryptsetup reencrypt after a full backup, no reinstall), unlock only with Tang AND TPM (unattended wake keeps working); later (owner 2026-12-14). Until then Tang-only: protects against a stolen box, not against tampering at home
 
 ## Benchmarks and comparison
 - ✅ Speed: llama-bench Q4 / Q6 (Q6 −21 % generation, Q4 stays default) (2026-12-14)
-- ✅ HumanEval+ (EvalPlus, all 164): HumanEval 95.1 %, HumanEval+ 90.2 % (2026-12-14)
+- ✅ HumanEval+ (EvalPlus, all 164): HumanEval 95.1 %, HumanEval+ 89.6 % (EvalPlus output, 147 of 164; 2026-12-14)
 - ✅ Censorship and refusals: main vs uncensored, 30 prompts × 2 modes (2026-12-14)
-- 🔨 Replay of a real task: the MAM-Points Rust rewrite redone by the local model in an isolated sandbox, graded on features, stability and security against the original
-- 🔨 Orchestrated coding: clarify → plan → build agents for OpenCode, Cline, Continue → [clients](../clients/README.md) (2026-12-14: built, OpenCode config checked offline; measured as replay variant V2-orch in chain D)
-- 🔨 Aider Polyglot subset (60 exercises, seed 42): Qwen4 alone
-- 🔨 Planner/worker pairs on the same subset: Qwen4 thinking → Qwen4, Qwen3.8-Flash-Next → Qwen4, Laguna S 2.1 → Qwen4
-- 🔨 Tuning round G: ctx/n-cpu-moe, MTP draft, mlock with a HumanEval+ quality guard, then stop-timeout 600, API on loopback, chat thinking budget, re-measure, auto rollback → [spec](specs/tuning-round-g.md) (2026-12-15: prepared, starts by itself after chain F)
+- 🔨 Replay of a real task: the MAM-Points Rust rewrite redone by the local model in an isolated sandbox, graded on features, stability and security against the original (2026-12-16: V2 fresh 2 h 25 min and orchestrated 77 min built and tested; open: rubric grade vs Claude, see [benchmarks 3.4](benchmarks.md))
+- 🔨 Orchestrated coding: clarify → plan → build agents for OpenCode, Cline, Continue → [clients](../clients/README.md) (2026-12-14: built, OpenCode config checked offline; measured as replay variant V2-orch in chain D) (2026-12-16: measured as V2-orch, 77 min vs 2 h 25 min unorchestrated)
+- ✅ Aider Polyglot subset (60 exercises, seed 42): Qwen4 alone 45.0 % with thinking capped at 8k, 18.3 % without (2026-12-15)
+- ✅ Planner/worker pairs on the same subset: Qwen4 → Qwen4 43.3 %, Flash-Next → Qwen4 58.0 % (50 of 60 tasks), Laguna → Qwen4 35.9 % (stopped at 39 of 60) → [benchmarks 3.2](benchmarks.md) (2026-12-16)
+- ✅ Tuning round G: ctx/n-cpu-moe, MTP draft, mlock with a HumanEval+ quality guard, then stop-timeout 600, API on loopback, chat thinking budget, re-measure, auto rollback → [spec](specs/tuning-round-g.md) (2026-12-16: ran, live config n-cpu-moe 38, 3 slots × 64k, MTP off, stop-timeout 600, API on `127.0.0.1`; numbers in [benchmarks](benchmarks.md))
 - 📋 Comparison with Claude, ChatGPT and Gemini (today and on the 2023–2026 timeline): "about as strong as …"
 - 📋 Comparison with a Mac (unified memory): tok/s and watts
 
+
 ## Open questions
 - Which privacy options (private notes page `ai-server-privacy`)? Each has its own trade-off; the review marks a ⭐ per option.
-- Web search engines (2026-12-14): from the VPN exit only Yahoo (Bing's index) and Mwmbl answer reliably; Startpage, Google, DuckDuckGo, Qwant refuse, Brave gives cloaked links. Options: ⭐ keep as is and recheck monthly (works now, no new trust); another VPN server (may unblock Startpage/DDG, the key is bound to its config, may change again); wait for SearXNG's Brave link fix (searxng#7035); Yandex (your call). [README](../Docker/Web-VPN/README.md)
-- Security review, owner part (Cloudflare route vs WireGuard for friends, Claude access rule, log retention, Tuya plug, router DNS): options with ⭐ in the private notes (reminders, review page "Fix status").
+- Web search engines (2026-12-14): from the VPN exit only Yahoo (Bing's index) and Mwmbl answer reliably; Startpage, Google, DuckDuckGo, Qwant refuse, Brave gives cloaked links. Options: ⭐ keep as is and recheck monthly (works now, no new trust); another VPN server (may unblock Startpage/DDG, the key is bound to its config, may change again); wait for SearXNG's Brave link fix (searxng#7035); Yandex (decided 2026-12-16: profile `dmca` only, never for politics). [README](../Docker/Web-VPN/README.md)
+- Security review, owner part: Cloudflare route, Claude access rule (host file: never read chat data), log retention (Traefik 7 days, Authentik events 90 days) and AdGuard upstream (Quad9 DoH/DoT) are decided and done (2026-12-16); open: Tuya plug (owner buys a local one), router DHCP DNS → AdGuard (by hand), the restricted `ai-ops` account for Claude (last). Details with ⭐ in the private notes (review page "Fix status").
 
 ## By hand
 - ✋ Run OpenCode on Bazzite against the API (done-list 10).
-- ✋ Create the GitHub repo `tomigorn/HomeLab-AI-Server`, then the push, why: no `gh` on fastpi.
 - ✋ AI stats for `ai-users`: Grafana → Administration → Organizations → new org `AI` (id 2), then say yes to the staged Grafana patch (org mapping, datasource + dashboard for org 2) and to binding `ai-users` to the Authentik app `grafana`, why: org creation needs a Grafana admin login, SSO bindings need your yes. Grafana stays LAN + VPN only.
 
 

@@ -35,6 +35,7 @@ Every model (main, uncensored, future ones) can search the web and read pages, a
 - 2026-12-14: uncensored model `builtin_tools` off and legacy function calling: in native mode 0.14 gives the model `fetch_url`, which opens URLs from the home IP; users can switch function calling in chat controls, so the capability is what blocks it.
 - 2026-12-14 (owner): exit check like a kill switch: exit IP must be the VPN provider's and not home, else the search containers are stopped (`exit-watch`), web-fetch refuses as a second layer. mouse has no live IP check (only the post-update `mouse.vpn-egress`).
 - 2026-12-14: Brave web removed (cloaked `/go/v1/` links, searxng#6967); web-fetch drops links without a public host.
+- 2026-12-16: Mojeek removed (`403`, then `access denied` from the VPN exit); `standard` = Yahoo, Mwmbl, YaCy; `dmca` = Yandex, YaCy.
 - 2026-12-14 (owner): uncensored (safe search off), no engine with an account or API key, no Yandex; Startpage and Google wanted but both refuse this exit; engines: Yahoo, Mwmbl, Mojeek, DuckDuckGo, Qwant, YaCy (weight 0.3).
 - 2026-12-14: tested with a copy of mouse's key (owner). Mouse's forwarded port changed 40 s after the tunnel came up; the guard stopped it at once and port-updater repaired mouse. The copy was deleted; the tunnel waits for its own key.
 

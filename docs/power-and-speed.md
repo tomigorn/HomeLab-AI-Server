@@ -18,22 +18,8 @@ Wall power of ai-server from the Tuya plug in Home Assistant (`sensor.ai_power`)
 | Vision (image input) | 218.3 (max 243.0) | 2026-12-14 03:43:49-03:46:51 UTC, 26.4 tok/s, 2.30 Wh per 1k generated tokens |
 | Prompt + generation, baseline run | 178.6 | `moe=40 ub=512 b=2048 t=20 tb=20`, 2026-12-14 00:20:54-00:22:59 UTC |
 
-## Speed vs setup
-
-Wh per 1k generated tokens = wall W x 1000 / (gen tok/s x 3600).
-
-| Setting | VRAM / RAM split | Prompt tok/s | Gen tok/s | Wall W | Wh per 1k gen tokens |
-|---|---|---|---|---|---|
-| `moe=40 ub=512 b=2048 t=20 tb=20` | VRAM 5009 MiB | 199.4 | 31.97 | 178.6 | 1.55 |
-| | | | | | |
-
-## Comparison
-
-| Machine | Memory | Model / quant | Prompt tok/s | Gen tok/s | Wall W | Wh per 1k gen tokens |
-|---|---|---|---|---|---|---|
-| ai-server (RTX 3060 12 GB + 256 GB DDR4) | split VRAM/RAM | | | | | |
-| Mac mini | unified | | | | | |
-| MacBook | unified | | | | | |
+## Speed vs setup and comparison
+All tuning steps with wall power and Wh per 1k generated tokens (live: 3 slots, no MTP, ~34 tok/s, ~205-225 W working) are in [benchmarks.md](benchmarks.md) 2.1 and 6; other hardware (Mac, Strix Halo) in section 8 there. Wh per 1k generated tokens = wall W x 1000 / (gen tok/s x 3600).
 
 ## How to measure
 

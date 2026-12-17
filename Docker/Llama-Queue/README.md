@@ -2,6 +2,8 @@
 
 Fair queue in front of the llama.cpp router (spec `docs/specs/fair-queue.md`). Rust, `172.30.10.10:8080` on network `ai` (llama's old address) and `127.0.0.1:<port>` on the host; llama itself is only on the internal network `llama` (`172.30.11.10`), so nothing reaches it past the queue.
 
+Version 1.1.0 (2026-12-17) also holds the image gate for ComfyUI on `<port>` (`src/gate.rs`, `src/imageblock.rs`; [Docker/ComfyUI](../ComfyUI/README.md), spec `docs/specs/image-generation.md`): in progress and paused, no image request comes in yet. The fair-queue rules below are unchanged.
+
 ## Rules
 | What | Rule |
 |---|---|

@@ -9,7 +9,7 @@ Local LLM for chat and coding on ai-server: Qwen4-35B-A3B in llama.cpp (`server-
 | 1 | ✅ apt full-upgrade incl. security, rebooted, `dpkg --audit` clean (2026-12-13) | command |
 | 2 | ✅ NVIDIA driver `595-server-open` (`ubuntu-drivers install --gpgpu`) + `nvidia-utils-595-server`; `nvidia-smi` shows RTX 3060 12 GB (2026-12-13) | `nvidia-smi` |
 | 3 | vBIOS `94.06.14.40.45` (EVGA `3842:3657`, device `2503` = non-LHR) compared with the stock EVGA vBIOS on TechPowerUp; backup `nvflash --save` stored off the box; result noted in README | file + README |
-| 4 | WD Black 2 TB: SMART long self-test passed, then one ext4 partition, mounted `/srv/bulk` by UUID (`nofail`) | `smartctl -a`, `findmnt` after reboot |
+| 4 | WD Black 2 TB: SMART long self-test passed, then one partition, mounted `/srv/bulk` (`nofail`); since 2026-12-14 LUKS2 + Clevis/Tang (README Encryption) | `smartctl -a`, `findmnt` after reboot |
 | 5 | Crucial MX300 1 TB: SMART ok, one ext4 partition, `/srv/models` by UUID (`nofail`) | `smartctl -a`, `findmnt` after reboot |
 | 6 | Docker CE + Compose (official Docker apt repo) and NVIDIA Container Toolkit; `docker run --gpus all … nvidia-smi` works | command |
 | 7 | llama.cpp `server-cuda` image (pinned digest) serves Unsloth Qwen4-35B-A3B Q4 GGUF from `/srv/models`, `--n-cpu-moe`, 64k context; tok/s measured and noted | `curl /v1/chat/completions`, `llama-bench` numbers in README |

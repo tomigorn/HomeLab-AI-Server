@@ -32,6 +32,16 @@ A model switch asks the running instance to stop; after `stop-timeout` the route
 - Coding default "Flash-Next plans, Qwen4 codes" (chain C pair C: pass_rate_2 58.0 % vs 43.3 % for Qwen4 → Qwen4, ~2× the time per case): goes into `clients/` and the wiki manual after G, with a note for friends; each plan ↔ build step switches the GPU model, which blocks chat users for the load time.
 - Quality gains at equal speed: none of the swept flags change the model's math; the lever there is the thinking budget (item 7).
 
+## Status (2026-12-16)
+| # | State | Evidence |
+|---|---|---|
+| 1-3 | ✅ ran 2026-12-16 from 12:32 UTC | `results/chain-g/20261216T123204Z`; numbers in `docs/benchmarks.md` 2.4-2.6 |
+| 4, 5 | ✅ applied, no rollback | live: `n-cpu-moe 38`, 3 slots × 64k, MTP draft off (does not load with 3 slots), `stop-timeout 600`, API on `127.0.0.1:<port>` only; HumanEval+ 20: 20/20 before and after; `mlock` not applied (the container does not accept it) |
+| 6 | ➖ not triggered | |
+| 7 | ✅ changed by measurement | chat thinking cap 1,024 (not 8,192) for main and uncensored, Deep and Code 8,192 → `default-chat.md` |
+| 8 | ✅ | pill live test passed 2026-12-16 (the old test script failed on renamed fields and was rewritten) |
+| 9 | ✅ | README "Tuning", `docs/benchmarks.md` |
+
 ## Rollback by hand
 ```sh
 # ai-server, ~/HomeLab-AI-Server/Docker/Llama-Cpp (R = results/chain-g/<ts>):

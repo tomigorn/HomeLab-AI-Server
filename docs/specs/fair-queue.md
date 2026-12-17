@@ -37,6 +37,8 @@ Several people and programs share one GPU and one loaded model at a time. A smal
 - `Docker/Llama-Queue` 1.0.0 live 17:1x UTC; llama-server only on the internal network `llama` (`172.30.11.10`, no host port); ai-status 1.1.0 (`waiting` from the queue, `mine`); Open WebUI `ENABLE_FORWARD_USER_INFO_HEADERS=true` (backup `webui.db.bak-2026-12-16-fairqueue` in the data volume, checked: integrity ok).
 - Tests: 19 scheduler + 9 classing + 7 proxy tests against a fake llama (streaming, slots, model never doubled, headers stripped, wrong key, pass-through, hang-up while running and while waiting, `/queue/*` only for ai-status), ai-status 20 tests incl. the strict privacy test with `mine`; all gate the image builds.
 
+- 2026-12-17: `llama-queue:1.1.0` live; it also carries the image gate for ComfyUI (`<port>`, `gate.rs`, `imageblock.rs`), part of the image generation work that is in progress and paused (`image-generation.md`); the fair-queue rules above are unchanged.
+
 ## Status
 | # | Status | Evidence |
 |---|---|---|

@@ -8,7 +8,7 @@ Local LLM box for chat and coding: llama.cpp + Open WebUI on `ai-server` (192.16
 | GPU | RTX 3060 12 GB, EVGA `3842:3657`, device `2503`, vBIOS `94.06.14.40.45` |
 | Boot | Samsung 850 EVO 500 GB, `/` |
 | Models | Crucial MX300 1 TB, ext4 `/srv/models` (fstab by UUID, `nofail`) |
-| Bulk | WD Black 2 TB, `/srv/bulk`: ext4, LUKS2 planned (see Encryption; old drive: never the only copy) |
+| Bulk | WD Black 2 TB, `/srv/bulk`: LUKS2 + Clevis/Tang since 2026-12-14 (see Encryption; old drive: never the only copy) |
 | Power | Tuya plug "ai" in Home Assistant (`switch.ai_socket`); BIOS powers on after AC loss |
 
 ## Software
@@ -17,18 +17,20 @@ Local LLM box for chat and coding: llama.cpp + Open WebUI on `ai-server` (192.16
 | OS | Ubuntu Server 26.04 LTS |
 | NVIDIA driver | 595-server-open (`ubuntu-drivers install --gpgpu`) + `nvidia-utils-595-server` |
 | Docker | Docker CE + Compose plugin (download.docker.com), NVIDIA Container Toolkit (nvidia.github.io) |
-| `Docker/Llama-Cpp` | `llama.cpp:server-cuda-v1.1.1` in router mode, two models (see [Models](#models)) |
-| `Docker/Open-WebUI` | Open WebUI 0.14.0, functions `answer_stats`, `web_search_guide` and tool `web_search` (`functions/`) |
-| `Docker/Llama-Queue` | own fair queue (Rust) in front of llama: holds `172.30.10.10:8080` and `127.0.0.1:<port>`, llama only on the internal network `llama`; chats before background jobs, round robin per user, max 5 min wait for a model switch ([README](Docker/Llama-Queue/README.md), spec `docs/specs/fair-queue.md`) |
+| `Docker/Llama-Cpp` | `llama.cpp:server-cuda-v1.1.1` in router mode, one model on the GPU at a time (main + uncensored, two more under evaluation, see [Models](#models)); main and uncensored: `parallel 3` slots of 64k, RAM prompt cache `cache-ram 32768` (32 GiB of RAM at most), `stop-timeout 600`, MTP draft off (does not fit next to 3 slots), thinking cap default 8192 (see [Tuning](#tuning)) |
+| `Docker/Open-WebUI` | Open WebUI 0.14.0, own functions (`functions/`): filters `answer_stats`, `web_search_guide`, `code_hint`, `tool_privacy`, event `delete_watch`, actions `keep_chat`, `release_chat`; tools `web_search`, `read_link`, `everyday` |
+| `Docker/Llama-Queue` | own fair queue (Rust) in front of llama: holds `172.30.10.10:8080` and `127.0.0.1:<port>`, llama only on the internal network `llama`; chats before background jobs, round robin per user, max 5 min wait for a model switch; `llama-queue:1.1.0` also carries the image gate for ComfyUI (in progress, below) ([README](Docker/Llama-Queue/README.md), spec `docs/specs/fair-queue.md`) |
 | `Docker/Llama-Task` | `llama-task`: second llama.cpp on the CPU only (`qwen3.5-2b`, 8 threads, `172.30.10.14`), Open WebUI's task model (chat titles) via a hidden second OpenAI connection; chain F: main speed -1 % worst case, titles 0.5-5 s (spot check 2026-12-16: -5 % with titles back to back). Undo: Admin Settings → Interface task model empty, remove the connection `http://172.30.10.14:8080/v1`, `docker compose down` |
 | `Docker/GPU-Exporter` | NVIDIA `dcgm-exporter` 4.8.0-4.10.0 (`<port>`, GPU fields from `counters.csv`) |
 | `Docker/TLS-Proxy` | nginx 1.31.7 (unprivileged): TLS 1.3 + client certificate in front of every port fastpi uses, see [Backend TLS](#backend-tls) |
-| `Docker/Web-VPN` | web search of every model only through a VPN tunnel: gluetun v3.41.3, SearXNG, own `web-fetch` (Rust, profiles `standard` / `dmca`, `web-vpn-engine`); status `<port>` ([README](Docker/Web-VPN/README.md)) |
+| `Docker/Web-VPN` | web search of every model only through a VPN tunnel: gluetun v3.41.3, SearXNG, YaCy, own `web-fetch` 1.2.0 (Rust, profiles `standard` / `dmca`, `web-vpn-engine`); status `<port>` ([README](Docker/Web-VPN/README.md)) |
+| `Docker/ComfyUI` | **in progress, paused 2026-12-17, not live for users**: local image generation (spec `docs/specs/image-generation.md`); container `comfyui:v0.49.2` on the internal network `comfy`, no preset deployed ([README](Docker/ComfyUI/README.md)) |
+| `rasdaemon` 0.8.4 | logs memory, PCIe and machine-check errors (installed 2026-12-17 after the hard reset, see Incidents): `sudo ras-mc-ctl --summary` / `--errors` |
 
 ## Access
 | What | Where | Who |
 |---|---|---|
-| Chat | `https://ai.holy-grail.ch` (fastpi Traefik `ai.yml`, Authentik forward auth + OIDC `ai-login`) | Authentik group `ai-users` |
+| Chat | `https://ai.holy-grail.ch` (fastpi Traefik `ai.yml` on the LAN/VPN, `ai-direct.yml` from the internet: direct HTTPS, no Cloudflare since 2026-12-14; Authentik forward auth + OIDC `ai-login`, wake gate `ai-wake` after the login) | Authentik group `ai-users` |
 | API (OpenAI-compatible) | `https://ai-api.holy-grail.ch/v1` (fastpi Traefik `ai-api.yml`, `local-networks`, name only in AdGuard), header `Authorization: Bearer <key>` | LAN + VPN, key in `Docker/Llama-Cpp/secrets/api-keys` |
 
 Authentik setup: fastpi repo `Docker/Authentik/scripts/provision-ai-sso.py`.
@@ -85,7 +87,8 @@ rsync -a --inplace Docker/ ai-server-direct:HomeLab-AI-Server/Docker/   # --inpl
 ssh ai-server-direct 'cd ~/HomeLab-AI-Server/Docker && sudo docker compose --project-directory Llama-Cpp up -d && sudo docker compose --project-directory Open-WebUI up -d && sudo docker compose --project-directory GPU-Exporter up -d && sudo docker compose --project-directory AI-Status up -d'
 # ai-status image (own Rust code; the host firewall gives containers no egress, the build fetches crates; the unit tests gate the build):
 ssh ai-server-direct 'cd ~/HomeLab-AI-Server/Docker/AI-Status && sudo docker build --network host -t ai-status:1.1.0 ai-status && sudo docker compose up -d'
-ssh ai-server-direct 'cd ~/HomeLab-AI-Server/Docker/Llama-Queue && sudo docker build --network host -t llama-queue:1.0.0 llama-queue && sudo docker compose up -d'
+ssh ai-server-direct 'cd ~/HomeLab-AI-Server/Docker/Llama-Queue && sudo docker build --network host -t llama-queue:1.1.0 llama-queue && sudo docker compose up -d'
+# Llama-Task, TLS-Proxy, Web-VPN: same way, see their compose files and READMEs
 ```
 - `ai` is not in the `docker` group: always `sudo docker`.
 - `custom.css` changes: Cloudflare caches `/static/custom.css` (Open WebUI sends no `Cache-Control`; edge default TTL, browser `max-age=14400`), so browsers outside the LAN keep the old copy even after a hard reload. Purge `https://ai.holy-grail.ch/static/custom.css` in Cloudflare (Caching → Configuration → Custom Purge) or wait; `post-update-check.sh` flags it (`css.edge`). Lasting fix would be a `Cache-Control: no-cache` header on that path in Traefik (`HomeLab-FastPi`, `dynamic/ai.yml`).
@@ -93,7 +96,7 @@ ssh ai-server-direct 'cd ~/HomeLab-AI-Server/Docker/Llama-Queue && sudo docker b
 - Secrets (gitignored): `Llama-Cpp/secrets/api-keys`, `Open-WebUI/secrets/open-webui.env` (`WEBUI_SECRET_KEY`, `OPENAI_API_KEY`, `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `WEBUI_ADMIN_EMAIL`, `WEBUI_ADMIN_NAME`, `WEBUI_ADMIN_PASSWORD`, `EXTERNAL_WEB_SEARCH_API_KEY`, `EXTERNAL_WEB_LOADER_API_KEY`), `Web-VPN/secrets/` (see its README).
 
 ## Idle off and wake
-ai-server powers itself off after **30 min** idle and AI-Server-Waker on fastpi wakes it when a signed-in user opens `https://ai.holy-grail.ch` (about 4 min to the chat). Waker: fastpi repo `Docker/AI-Server-Waker` ([spec](https://github.com/tomigorn/HomeLab-FastPi/blob/main/docs/specs/ai-server-waker.md)).
+ai-server will power itself off after **30 min** idle and AI-Server-Waker on fastpi wakes it when a signed-in user opens `https://ai.holy-grail.ch` (about 4 min to the chat). **Not armed yet:** the watcher runs in dry-run (`DRY_RUN=1`, log only) and `/etc/ai-keep-awake` is set, so the box stays on; the wake gate is live, a real cold wake is still to be tested. Waker: fastpi repo `Docker/AI-Server-Waker` ([spec](https://github.com/tomigorn/HomeLab-FastPi/blob/main/docs/specs/ai-server-waker.md)).
 
 | Part | What |
 |---|---|
@@ -115,7 +118,7 @@ All benchmarks and results (variants, quality, power, Claude/frontier comparison
 ## Models
 | Model id (API `model`, Open WebUI) | Files under `/srv/models` | Source |
 |---|---|---|
-| `qwen4-35b-a3b` (default, loaded at start) | `qwen4-35b-a3b/` UD-Q4_K_XL + mmproj-F16 + `MTP/` draft | [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) |
+| `qwen4-35b-a3b` (default, loaded at start) | `qwen4-35b-a3b/` UD-Q4_K_XL + mmproj-F16 (+ `MTP/` draft on disk, not used since 3 slots) | [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) |
 | `qwen4-35b-a3b-uncensored` | `qwen4-35b-a3b-uncensored/` Heretic-v3 UD-Q4_K_XL (shard 2 and mmproj are hardlinks to the main's, same sha256) | [OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF](https://huggingface.co/OS-Software/Qwen4-35B-A3B-Uncensored-Heretic-v3-GGUF) @ `a31d288` |
 | `qwen4-35b-a3b-nothink` | alias of `qwen4-35b-a3b` (same instance, no switch); client sends `chat_template_kwargs: {"enable_thinking": false}` | – |
 | `qwen3.8-flash-next` (evaluation) | `qwen3.8-flash-next/` UD-Q4_K_XL, 4 shards, 111.3 GB on disk, no MTP | [unsloth/Qwen3.8-Flash-Next-GGUF](https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF) |
@@ -155,7 +158,7 @@ aider --architect --model openai/qwen3.8-flash-next --editor-model openai/qwen4-
 | What | How |
 |---|---|
 | Login | Authentik OIDC only (password login off); new accounts by OIDC signup. Back-channel to `sso.holy-grail.ch` over the LAN (`extra_hosts`, see Network) |
-| Sign-in and sessions (2026-12-14) | Authentik asks for the authenticator-app code (or passkey) on the first AI visit and again every 7 days per device (owner 2026-12-16; was 12 h), also when signed in on another app; no "stay signed in" for the AI. Open WebUI sign-in lasts 7 days (`auth.jwt_expiry`, live DB value set by `session_ttl.py`, 2026-12-16, checked: new token and cookie 7.00 days; compose `JWT_EXPIRES_IN` only seeds; was 12 h, before that 4 weeks). Cookies `token`, `oauth_session_id`, `oauth_id_token`: Secure, HttpOnly, SameSite=Lax (`WEBUI_AUTH_COOKIE_*`, `WEBUI_SESSION_COOKIE_*`). Authentik side: fastpi `Docker/Authentik/README.md`, "AI chat: MFA and sessions" |
+| Sign-in and sessions (2026-12-14) | Authentik asks for the authenticator-app code (or passkey) on the first AI visit and again every 7 days per device (owner 2026-12-16; was 12 h), also when signed in on another app; no "stay signed in" for the AI. Open WebUI sign-in lasts 7 days (`auth.jwt_expiry`, live DB value set by `session_ttl.py`, 2026-12-16, checked: new token and cookie 7.00 days; compose `JWT_EXPIRES_IN` only seeds; was 12 h, before that 4 weeks). Lockout on failed codes: Authentik reputation policy (2026-12-16, details in the private notes). Cookies `token`, `oauth_session_id`, `oauth_id_token`: Secure, HttpOnly, SameSite=Lax (`WEBUI_AUTH_COOKIE_*`, `WEBUI_SESSION_COOKIE_*`). Authentik side: fastpi `Docker/Authentik/README.md`, "AI chat: MFA and sessions" |
 | Roles | Authentik `groups` claim: `ai-users` -> user, `ai-admins` -> admin, others refused (`OAUTH_*_ROLES` in `.env`) |
 | First admin | `WEBUI_ADMIN_*` in `secrets/open-webui.env` seeded the owner as admin; the first OIDC login merged into it by email, then `OAUTH_MERGE_ACCOUNTS_BY_EMAIL` was switched off (2026-12-14) |
 | Model access | both models: read for every user (`user:*` in `access_grant`; only `ai-users` reach Open WebUI). The uncensored model is named "⚠️ UNCENSORED Qwen4 35B · deleted after 7 days unless 📌 Keep" (renamed 2026-12-14 via `/api/v1/models/model/update`, banner via `/api/v1/configs/banners`, backup `webui.db.bak-2026-12-14-keepname`) (always in the chat header and picker) with a red warning icon (PNG; 0.14 rejects SVG), and the description repeats it. Visible warnings: model name + icon in every chat, yellow `warning` banner without close X (see Customizations; only on the new-chat page, never in existing chats: `Navbar.svelte` shows banners only while the chat has no id), every answer from it ends with a red `[!CAUTION]` box from `answer_stats` (old and new chats, stripped from history), and a **📌 Keep** or **🗑️ Release** button under each answer (see Customizations). 0.14 has no per-model banner |
@@ -163,7 +166,7 @@ aider --architect --model openai/qwen3.8-flash-next --editor-model openai/qwen4-
 | Privacy: users | each user sees only their own chats, files, folders; sharing, channels, notes, comments, memories, status, rating off (`USER_PERMISSIONS_*`, `ENABLE_*` in compose). Any user can still list other users' names, mail and last-active time (`/api/v1/users/search`, `/api/v1/users/<id>/info`, no setting in 0.14; `privacy_check.py` reports them as WARN) |
 | Voice off (2026-12-14) | user permissions `chat.stt`, `chat.tts`, `chat.call` false: the browser speech engines (Chrome → Google, Safari → Apple) never get audio or text. Live value set by `voice_off.py` (admin API), compose `USER_PERMISSIONS_CHAT_*` only seeds. Server audio engines stay empty (admins still see the buttons) |
 | Privacy: admins | `ENABLE_ADMIN_CHAT_ACCESS=false` (chats, chat list per user, Analytics messages/sessions), `ENABLE_ADMIN_EXPORT=false` (chat and DB export), `BYPASS_ADMIN_ACCESS_CONTROL=false` (admins no longer list or search all users' files; reading a file by its id still works if the id is known), notes off (0.14 lets admins read every note), `ENABLE_MESSAGE_RATING=false` (ratings store a chat snapshot that admins can export) |
-| Privacy: logs | `GLOBAL_LOG_LEVEL=INFO`, `AUDIT_LOG_LEVEL=NONE`: `docker logs open-webui` has request paths (chat ids), client IPs and times, no prompts or answers (bodies only at DEBUG). llama-server logs timings only. `answer_stats` and the `ai-stats` collector log nothing / counts only |
+| Privacy: logs | `GLOBAL_LOG_LEVEL=WARNING`, `AUDIT_LOG_LEVEL=NONE`: `docker logs open-webui` has warnings and errors only, no access log, no prompts or answers. The fastpi Traefik access log (paths, client IPs, times) masks ids and `?q=` within 5 min and keeps 7 days (fastpi `Docker/Traefik/README.md`). llama-server logs timings only. `answer_stats` and the `ai-stats` collector log nothing / counts only |
 | Privacy: limits | root on ai-server (the owner) can read `webui.db`, uploads and the vector DB directly; disk encryption only protects a stolen disk ([Encryption](#encryption)). Freed blocks inside the volume are discarded (see Encryption), only file names can stay in the ext4 journal until it wraps; old ciphertext can stay in SSD cells (wear levelling). No backups of chats exist; the `webui.db.bak-*` files in the data volume are full DB copies from setup work (delete when no longer needed). Deleting a user leaves their uploaded files in 0.14; the delete cleaner removes them |
 | Container hardening | `cap_drop: ALL` (nothing added back), `no-new-privileges`, read-only rootfs with tmpfs `/tmp` and `open_webui/static` (re-copied at every start), `PYTHONDONTWRITEBYTECODE`. Process user and further hardening: private notes |
 | Purge uncensored chats | `purge/purge.py` (Python inside the container: it uses Open WebUI's own API and models), timer `ai-purge-uncensored` daily 04:17 UTC (`Persistent`, so it runs at the next boot when ai-server was off). Every chat with any message or model entry `qwen4-35b-a3b-uncensored` whose last activity is older than 7 days, archived ones too, **pinned ones never** (Pin = keep forever; pinning does not change the last activity, so a chat unpinned after 2 months goes at the next run): chat, messages, view state, tags, `chat_file`, its files (zeroed, then deleted via the API) and their `file-<id>` vector collections (0.14's file delete leaves them), feedback, notifications, TTS/STT cache > 7 days. Then `secure_delete`, FTS `optimize`, `VACUUM`, `wal_checkpoint(TRUNCATE)` on `webui.db` and `chroma.sqlite3` (safe while the app runs), then `fstrim /srv/webui` (both timers). Journal shows counts only |
@@ -225,16 +228,16 @@ After an Open WebUI image update `post-update-check.sh` also checks the pill (`p
 
 ## Encryption
 
-Open WebUI's data (`webui.db`, uploads, vector DB) lives in a LUKS2 volume that unlocks at boot only inside the home LAN (Clevis + Tang on fastpi). Since 2026-12-14; unlock chain tested without reboot (locked → Tang unlock → mount → container start), reboot test pending. Old plaintext volume and DB copies shredded, `fstrim` done.
+Open WebUI's data (`webui.db`, uploads, vector DB) lives in a LUKS2 volume that unlocks at boot only inside the home LAN (Clevis + Tang on fastpi). Since 2026-12-14; unlock chain tested without reboot (locked → Tang unlock → mount → container start). Reboot test passed 2026-12-17 (hard reset, see Incidents; needed the loop-unit fix below). Old plaintext volume and DB copies shredded, `fstrim` done.
 
 | Part | What |
 |---|---|
 | Volume | `/srv/open-webui.luks` on the boot SSD (20 GiB file, LUKS2, argon2id, aes-xts), mapper `open-webui`, ext4 mounted at `/srv/webui`, data in `/srv/webui/data` (bind mount into the container). Not on the WD: old drive, never the only copy |
-| Boot unlock | `open-webui-loop.service` attaches the file as a loop device → crypttab `open-webui UUID=… none luks,_netdev,nofail` → `clevis-luks-askpass.path` answers with the key from Tang (`http://192.168.1.2:7500`, signing key pinned by `thp`) → fstab `nofail,_netdev` mount → `open-webui-start.service` starts the container |
+| Boot unlock | `open-webui-loop.service` (after `systemd-remount-fs.service`: a loop set up while `/` is still read-only stays read-only, ext4 then needs a manual journal recovery; seen after the crash 2026-12-17) attaches the file as a loop device → crypttab `open-webui UUID=… none luks,_netdev,nofail` → `clevis-luks-askpass.path` answers with the key from Tang (`http://192.168.1.2:7500`, signing key pinned by `thp`) → fstab `nofail,_netdev` mount → `open-webui-start.service` starts the container |
 | Slots | 0 = recovery passphrase (owner's password manager), 1 = Clevis/Tang (token 0) |
 | Tang down / outside the LAN | box boots, Open WebUI stays stopped; llama-server unaffected. Recovery: `sudo systemd-tty-ask-password-agent` + passphrase, or `sudo cryptsetup open /srv/open-webui.luks open-webui` |
 | Files | `Docker/Open-WebUI/luks/` (units, `setup-fs.sh`); Tang: fastpi repo `Docker/Tang/` |
-| Backup | `/srv/webui/backup-2026-12-14-premove/` inside the volume: copy before the move + older DB copies (`extra/`); delete after the reboot test |
+| Backup | `/srv/webui/backup-2026-12-14-premove/` inside the volume: copy before the move + older DB copies (`extra/`); the reboot test passed, deleting them (data) waits for the owner's yes |
 | Trap | a stale `sck.*` in `/run/systemd/ask-password/` (left by a cryptsetup unit stopped while it waited) keeps `clevis-luks-askpass.path` firing until it hits the start limit (`failed`). Fix: `sudo rm` the stale socket (`ss -xlp` shows no owner), `sudo systemctl reset-failed clevis-luks-askpass.path clevis-luks-askpass.service`, `sudo systemctl start clevis-luks-askpass.path`. `/run` is cleared at boot |
 | Discard (2026-12-14) | `luks/discard.sh`: LUKS2 flag `allow-discards` + crypttab `discard`, the loop device punches holes in the backing file (21 → 2.7 GB on disk after the first trim). `fstrim /srv/webui` after every purge/cleaner run and weekly (`fstrim.timer`); `purge/test.sh` scans the raw volume for the deleted markers (`purge/raw_scan.py`). Trade-off, accepted: whoever has the disk sees which blocks are free (cryptsetup FAQ), not what was in them. Left: file names in the ext4 journal until it wraps |
 | Not encrypted | models, system, Docker logs (no chat text), `/tmp`; the running box: root and anyone with an SSH key read the mounted data. Protects a stolen or discarded disk, not a live box |
@@ -248,7 +251,7 @@ sudo clevis luks list -d /srv/open-webui.luks
 ```
 
 ### WD Black 2 TB (`/srv/bulk`)
-Whole partition LUKS2 (planned 2026-12-14, waits for the owner's format step). Same unlock chain as Open WebUI, without the loop device.
+Whole partition LUKS2, formatted and mounted 2026-12-14 (`/srv/bulk`, YaCy data and `ai/image-bakeoff` on it). Open: `move-ai-data.sh` for `/home/ai/bench` and `/home/ai/replay` (still plain directories on the boot SSD). Same unlock chain as Open WebUI, without the loop device.
 
 | Part | What |
 |---|---|
@@ -279,6 +282,11 @@ Rule: public model files may stay unencrypted; everything else we download or pr
 | Scratch | `/tmp` (tmpfs) | RAM |
 | Secrets (`Docker/*/secrets/`: API key, OIDC secret, TLS key, VPN env) | boot SSD, 600 | no: needed before Tang (llama-server, Web-VPN, TLS); rotate all on disk loss or disposal |
 | Docker logs (`json-file`, 3 × 10 MB), journald | boot SSD | no: timings and counts only, no chat or prompt text (checked 2026-12-14) |
+
+## Incidents
+| Date | What | Result |
+|---|---|---|
+| 2026-12-17 01:11 UTC | hard reset during the first image bake-off (journal ends 01:10:47, no clean shutdown); the boot before had 36 corrected memory errors, a machine check was logged at the next boot | after the boot `/srv/webui` was not mounted: the loop device had been attached while `/` was still read-only → `open-webui-loop.service` now waits for `systemd-remount-fs.service` (commit `3a755c1`), Open WebUI up again, the unlock reboot test passed with it. `rasdaemon` installed; it shows no memory, PCIe or machine-check errors since. Cause not decoded yet; watch `sudo ras-mc-ctl --summary` and the image work (paused) |
 
 ## Stats
 Grafana dashboard **AI** (`https://grafana.holy-grail.ch/d/ai-stats`, LAN + VPN): tok/s per model, tokens per hour/day, model on the GPU and switches, busy/queue, VRAM, GPU load, wall power, Wh per 1,000 tokens. Counts only, no chat text, no user names.
@@ -311,7 +319,9 @@ Measured with a ~10k-token coding prompt (explain + refactor, no prompt cache), 
 | 38 | 2048/2048 | 20/20 | n=2 | 519 | 41.4 | 9.7 GB |
 | **38** | **4096/4096** | **20/20** | **n=2** | **792** | **41.2** | **11.1 GB** |
 
-Chosen: last row. Large ubatch quadruples prompt speed, MTP draft adds ~20 % generation speed (about 70 % of drafts accepted), threads barely matter. A 52k-token prompt runs at 828 tok/s with 11.1 GB used (1.1 GB free).
+Chosen then: last row. Large ubatch quadruples prompt speed, MTP draft adds ~20 % generation speed (about 70 % of drafts accepted), threads barely matter. A 52k-token prompt runs at 828 tok/s with 11.1 GB used (1.1 GB free).
+
+**Live since chain F/G (2026-12-16):** 3 slots × 64k (`parallel 3`, `ctx-size 196608`), `n-cpu-moe 38`, MTP draft off (draft + 3 slots did not load), `cache-ram 32768` (a continued chat's second turn waits 0.7 s instead of 8.5 s), `stop-timeout 600`, `reasoning-budget 8192`; one user: prompt ~680 tok/s, generation 34 tok/s, VRAM peak ~10 GB (all numbers: [docs/benchmarks.md](docs/benchmarks.md)). The table above and the Resource split numbers with MTP are the 1-slot setup before.
 
 Uncensored model, same flags (router mode, prose prompts, thinking off): 9k-token prompt 970 tok/s, gen 33–34 tok/s (main 31 on the same short prompt), MTP drafts 41–52 % accepted, GPU memory peak 11.1 GB.
 
@@ -326,7 +336,7 @@ Where each model's parts live (measured live 2026-12-14 on the loaded `qwen4-35b
 | GPU VRAM (12 GB card) | attention, shared experts, routed experts of 10 of 48 layers, KV cache q8_0 at 64k ctx, MTP draft, 4096-token compute buffers; peak 11.1 GB (nvidia-smi 11,098 MiB of 12,288 MiB) | same layout, peak 11.1 GB | attention + shared experts + KV cache, all routed experts in RAM (`n-cpu-moe = 48`); peak ≤ 11.3 GB when tuned | same, `n-cpu-moe = 48` |
 | System RAM (256 GB) | routed experts of 38 layers (`n-cpu-moe = 38`), memory-mapped: process 33.8 GB RSS (31.6 GB mapped weights, 1.4 GB anonymous); the box shows 7 GB used, 236 GB page cache (all model files stay cached) | same layout (not loaded now) | nearly all of its weights (about 100 GB) | nearly all of its weights (about 70 GB) |
 | CPU threads | 20 generation + 20 batch, of 20 cores / 40 threads (10/20 was 8 % slower for generation, 16 or 40 no gain) | same | same | same |
-| Measured speed | prompt 792 tok/s at 10k tokens (up to 1160 on other prompts), 828 at 52k; generation 41 tok/s with MTP (35.8 without) | prompt 970, generation 33-34 tok/s | evaluation, not benchmarked here yet | evaluation, not benchmarked here yet |
+| Measured speed | 1 slot with MTP (until 2026-12-16): prompt 792 tok/s at 10k tokens (up to 1160 on other prompts), 828 at 52k; generation 41 tok/s with MTP (35.8 without). Live with 3 slots, no MTP: prompt ~680, generation 34 tok/s | prompt 970, generation 33-34 tok/s | evaluation, not benchmarked here yet | evaluation, not benchmarked here yet |
 
 The Q6 variant (`/srv/models/qwen4-35b-a3b-q6`, 49 GB on disk) is not in `models.ini`: not live.
 
