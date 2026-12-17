@@ -35,6 +35,28 @@ Local LLM box for chat and coding: llama.cpp + Open WebUI on `ai-server` (192.16
 
 Authentik setup: fastpi repo `Docker/Authentik/scripts/provision-ai-sso.py`.
 
+### Shell accounts
+| Account | Who | Rights |
+|---|---|---|
+| `ai` | owner (`ssh ai-server` wakes, `ai-server-direct` does not) | passwordless sudo: deploys (rsync), `docker exec`, privacy/purge scripts |
+| `ai-ops` | assistant sessions on fastpi (`ssh ai-server-ops`, key `from=` fastpi, `restrict,pty`) | no password, no groups; sudo allow-list `/etc/sudoers.d/ai-ops` (exact command lines, `NOEXEC`) + wrapper `/usr/local/sbin/ai-ops` |
+
+`ai-ops` may run only the exact command lines of a private allow-list (not in git). Wrapper commands (names only from the private list):
+```
+sudo ai-ops compose <project> up|ps|config   # up -d / ps / config --quiet (no secrets printed)
+sudo ai-ops logs <container> [n]             # never a container that holds chat text
+sudo ai-ops ps [container]
+sudo ai-ops journal <unit> [n]
+sudo ai-ops health                            # /run/ai-idle.prom + /run/ai-health.prom
+```
+Not: shell, `docker exec`, editors, anything off the list, `~ai` (750: repo and `Docker/*/secrets`), `/srv/webui/data` (700 root since 2026-12-17, was world-readable), `/srv/bulk/ai` (750 ai).
+```
+# fastpi, ~/HomeLab-AI-Server: tests (dry run), deploy, install (as ai)
+bash scripts/ai-ops/test_ai-ops.sh
+rsync -a scripts/ai-ops ai-server-direct:HomeLab-AI-Server/scripts/
+ssh ai-server-direct "sudo bash ~/HomeLab-AI-Server/scripts/ai-ops/install.sh '$(cat ~/.ssh/id_ed25519_ai_ops.pub)'"
+```
+
 ## Network and firewall (2026-12-14)
 | What | How |
 |---|---|
@@ -245,7 +267,7 @@ Open WebUI's data (`webui.db`, uploads, vector DB) lives in a LUKS2 volume that 
 | Backup | none inside the volume: the premove copy and all 46 `webui.db.bak-*`/chroma `.bak` files deleted 2026-12-17 (they kept deleted chats), `fstrim` done, raw scan for the old test markers 0. Rule: DB copies only in `/run`, deleted in the same session |
 | Trap | a stale `sck.*` in `/run/systemd/ask-password/` (left by a cryptsetup unit stopped while it waited) keeps `clevis-luks-askpass.path` firing until it hits the start limit (`failed`). Fix: `sudo rm` the stale socket (`ss -xlp` shows no owner), `sudo systemctl reset-failed clevis-luks-askpass.path clevis-luks-askpass.service`, `sudo systemctl start clevis-luks-askpass.path`. `/run` is cleared at boot |
 | Discard (2026-12-14) | `luks/discard.sh`: LUKS2 flag `allow-discards` + crypttab `discard`, the loop device punches holes in the backing file (21 → 2.7 GB on disk after the first trim). `fstrim /srv/webui` after every purge/cleaner run and weekly (`fstrim.timer`); `purge/test.sh` scans the raw volume for the deleted markers (`purge/raw_scan.py`). Trade-off, accepted: whoever has the disk sees which blocks are free (cryptsetup FAQ), not what was in them. Left: file names in the ext4 journal until it wraps |
-| Not encrypted | models, system, Docker logs (no chat text), `/tmp`; the running box: root and anyone with an SSH key read the mounted data. Protects a stolen or discarded disk, not a live box |
+| Not encrypted | models, system, Docker logs (no chat text), `/tmp`; the running box: root (account `ai`) reads the mounted data, `ai-ops` does not. Protects a stolen or discarded disk, not a live box |
 
 ```bash
 # ai-server: unlock test without reboot (Open WebUI stopped)
