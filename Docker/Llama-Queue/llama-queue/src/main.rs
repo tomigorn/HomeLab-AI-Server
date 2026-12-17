@@ -55,10 +55,12 @@ fn settings() -> Result<Settings, String> {
             webui,
             interactive_peers: ips("INTERACTIVE_PEERS", "172.30.10.11,172.30.10.30")?,
             background_models: env("BACKGROUND_MODELS", "qwen3.8-flash-next,laguna-s-2.1").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+            api_proxy: env("API_PROXY_PEER", "172.30.10.30").parse().map_err(|_| "API_PROXY_PEER: bad address".to_string())?,
+            trusted: ips("TRUSTED_PEERS", "172.30.10.1,172.30.11.1,172.30.12.1")?,
         },
         status_peers: ips("STATUS_PEERS", "172.30.10.13")?,
         cfg,
-        max_body: (num("MAX_BODY_MB", 100.0)? * 1024.0 * 1024.0) as usize,
+        max_body: (num("MAX_BODY_MB", 16.0)? * 1024.0 * 1024.0) as usize,
         current: None,
         comfy: std::env::var("COMFY_URL").ok().map(|u| u.trim_end_matches('/').to_string()).filter(|u| !u.is_empty()),
     })

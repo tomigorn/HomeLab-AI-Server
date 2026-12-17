@@ -11,6 +11,7 @@ use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -24,8 +25,151 @@ pub const IMAGE: &str = "image";
 const JOB_MAX: Duration = Duration::from_secs(30 * 60);
 /// ComfyUI acts on /free at its next idle tick (about 1 s).
 const FREE_SETTLE: Duration = Duration::from_millis(1500);
+/// Largest image upload (ComfyUI /upload/image), streamed through.
+const UPLOAD_MAX: usize = 32 << 20;
+/// Jobs and their files stay readable this long.
+const KEEP: Duration = Duration::from_secs(24 * 3600);
 const REFUSAL_MINOR: &str = "Refused: this image request involves minors in a sexual context. This is blocked and cannot be changed.";
 const REFUSAL_PERSON: &str = "Refused: sexual or compromising images of real, identifiable people (named people, or uploaded photos) are blocked. Describe an invented adult instead, without a real name or photo.";
+
+/// The ComfyUI calls Open WebUI needs; everything else is refused before it reaches ComfyUI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Route {
+    /// POST /prompt: hard block, then the GPU ticket
+    Prompt,
+    /// POST /image/check: the hard block alone (Open WebUI actions)
+    Check,
+    /// POST /upload/image: a photo to edit
+    Upload,
+    /// GET /view: an output file of a job of this gate
+    View,
+    /// GET /history/{id}: a job of this gate
+    History(String),
+    /// GET /ws: progress messages
+    Ws,
+    /// GET /object_info: models and nodes (image settings page)
+    ObjectInfo,
+}
+
+fn unhex(b: u8) -> Option<u8> {
+    (b as char).to_digit(16).map(|d| d as u8)
+}
+
+/// Percent-decoding once (`plus`: `+` is a space, as in a query); None for broken escapes or non-UTF-8.
+fn decode(s: &str, plus: bool) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' => {
+                out.push(unhex(*b.get(i + 1)?)? << 4 | unhex(*b.get(i + 2)?)?);
+                i += 3;
+            }
+            b'+' if plus => {
+                out.push(b' ');
+                i += 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn encode(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// The route of a request path, after decoding percent escapes once and lowering the case (ComfyUI's server decodes paths too).
+pub fn route(method: &Method, raw_path: &str) -> Option<Route> {
+    let decoded = decode(raw_path, false)?;
+    if decoded.contains('%') {
+        return None;
+    }
+    let lower = decoded.to_lowercase();
+    let p = lower.strip_prefix("/api").filter(|p| p.starts_with('/')).unwrap_or(&lower);
+    let r = match (method, p) {
+        (&Method::POST, "/prompt") => Route::Prompt,
+        (&Method::POST, "/image/check") => Route::Check,
+        (&Method::POST, "/upload/image") => Route::Upload,
+        (&Method::GET, "/view") => Route::View,
+        (&Method::GET, "/ws") => Route::Ws,
+        (&Method::GET, "/object_info") => Route::ObjectInfo,
+        (&Method::GET, h) => {
+            let id = h.strip_prefix("/history/")?;
+            if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+                return None;
+            }
+            Route::History(id.to_string())
+        }
+        _ => return None,
+    };
+    Some(r)
+}
+
+/// One output file: filename, subfolder, type.
+type File = (String, String, String);
+
+#[derive(Default)]
+pub struct Jobs {
+    ids: HashMap<String, Instant>,
+    files: HashMap<File, Instant>,
+}
+
+impl Jobs {
+    fn prune(&mut self) {
+        self.ids.retain(|_, t| t.elapsed() < KEEP);
+        self.files.retain(|_, t| t.elapsed() < KEEP);
+    }
+
+    fn add_job(&mut self, id: &str) {
+        self.prune();
+        self.ids.insert(id.to_string(), Instant::now());
+    }
+
+    fn known(&self, id: &str) -> bool {
+        self.ids.get(id).is_some_and(|t| t.elapsed() < KEEP)
+    }
+
+    /// The images listed in a /history answer for one of our jobs.
+    fn add_outputs(&mut self, id: &str, history: &Value) {
+        if !self.known(id) {
+            return;
+        }
+        let Some(outputs) = history.get(id).and_then(|e| e.get("outputs")).and_then(Value::as_object) else { return };
+        for node in outputs.values() {
+            for img in node.get("images").and_then(Value::as_array).into_iter().flatten() {
+                let f = |k: &str, d: &str| img.get(k).and_then(Value::as_str).unwrap_or(d).to_string();
+                self.files.insert((f("filename", ""), f("subfolder", ""), f("type", "output")), Instant::now());
+            }
+        }
+    }
+
+    fn has_file(&self, f: &File) -> bool {
+        self.files.get(f).is_some_and(|t| t.elapsed() < KEEP)
+    }
+}
+
+/// filename, subfolder, type of a /view query; None for a repeated or unknown parameter.
+fn view_file(query: &str) -> Option<File> {
+    let mut seen: HashMap<String, String> = HashMap::new();
+    for pair in query.split('&').filter(|p| !p.is_empty()) {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let (k, v) = (decode(k, true)?, decode(v, true)?);
+        if !matches!(k.as_str(), "filename" | "subfolder" | "type") || seen.insert(k, v).is_some() {
+            return None;
+        }
+    }
+    let filename = seen.remove("filename").filter(|f| !f.is_empty())?;
+    Some((filename, seen.remove("subfolder").unwrap_or_default(), seen.remove("type").unwrap_or_else(|| "output".into())))
+}
+
+fn not_found() -> Response<Body> {
+    error(StatusCode::NOT_FOUND, "image gate: not allowed")
+}
 
 fn empty() -> Body {
     Empty::<Bytes>::new().map_err(|e| match e {}).boxed()
@@ -47,33 +191,82 @@ fn refuse(app: &App, b: Block) {
     eprintln!("image request refused ({}), {n} since start", kind(b));
 }
 
-/// Prompt texts of a ComfyUI API workflow (the node with id "negative" excluded) and whether it edits a loaded image.
-pub fn texts_of(workflow: &serde_json::Map<String, Value>) -> (Vec<String>, bool) {
-    let mut texts = vec![];
-    let mut edit = false;
-    for (id, node) in workflow {
-        let ct = node.get("class_type").and_then(Value::as_str).unwrap_or("");
-        if ct.starts_with("LoadImage") {
-            edit = true;
-        }
-        if id == "negative" {
+/// Texts of a ComfyUI API workflow.
+#[derive(Debug, Default, PartialEq)]
+pub struct Texts {
+    pub positive: Vec<String>,
+    /// Texts of nodes that only feed a `negative` input (found by the links, not by the node's name).
+    pub negative: Vec<String>,
+    /// The workflow loads an image (an edit).
+    pub edit: bool,
+}
+
+fn link(v: &Value) -> Option<&str> {
+    match v.as_array().map(Vec::as_slice) {
+        Some([Value::String(id), n]) if n.is_u64() => Some(id),
+        _ => None,
+    }
+}
+
+/// Nodes linked from `todo`, directly or further up; `skip_negative`: not through `negative` inputs.
+fn reach(wf: &serde_json::Map<String, Value>, mut todo: Vec<String>, skip_negative: bool) -> std::collections::HashSet<String> {
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = todo.pop() {
+        if !seen.insert(id.clone()) {
             continue;
         }
-        if let Some(inputs) = node.get("inputs").and_then(Value::as_object) {
-            for (k, v) in inputs {
-                if let (Some(s), true) = (
-                    v.as_str(),
-                    matches!(
-                        k.as_str(),
-                        "text" | "prompt" | "text_g" | "text_l" | "instruction"
-                    ),
-                ) {
-                    texts.push(s.to_string());
-                }
+        for (k, v) in wf.get(&id).and_then(|n| n.get("inputs")).and_then(Value::as_object).into_iter().flatten() {
+            if skip_negative && k.starts_with("negative") {
+                continue;
+            }
+            if let Some(l) = link(v) {
+                todo.push(l.to_string());
             }
         }
     }
-    (texts, edit)
+    seen
+}
+
+/// Every string input of every node counts as prompt text, except in nodes that only feed `negative` inputs. Inputs that are neither a scalar nor a link to a node are refused (no hidden text).
+pub fn texts_of(wf: &serde_json::Map<String, Value>) -> Result<Texts, &'static str> {
+    let mut t = Texts::default();
+    let mut neg_roots = vec![];
+    for node in wf.values() {
+        let inputs = node.get("inputs").and_then(Value::as_object).ok_or("node without inputs")?;
+        if node.get("class_type").and_then(Value::as_str).unwrap_or("").starts_with("LoadImage") {
+            t.edit = true;
+        }
+        for (k, v) in inputs {
+            match v {
+                Value::Array(_) => {
+                    let id = link(v).filter(|id| wf.contains_key(*id)).ok_or("input is neither text nor a link")?;
+                    if k.starts_with("negative") {
+                        neg_roots.push(id.to_string());
+                    }
+                }
+                Value::Object(_) => return Err("input is neither text nor a link"),
+                _ => {}
+            }
+        }
+    }
+    let neg = reach(wf, neg_roots, false);
+    let pos_roots: Vec<String> = wf
+        .iter()
+        .filter(|(id, _)| !neg.contains(*id))
+        .flat_map(|(_, n)| n.get("inputs").and_then(Value::as_object).into_iter().flatten())
+        .filter(|(k, _)| !k.starts_with("negative"))
+        .filter_map(|(_, v)| link(v).map(str::to_string))
+        .collect();
+    let pos = reach(wf, pos_roots, true);
+    for (id, node) in wf {
+        let only_negative = neg.contains(id) && !pos.contains(id);
+        for v in node.get("inputs").and_then(Value::as_object).into_iter().flat_map(|i| i.values()) {
+            if let Some(s) = v.as_str() {
+                if only_negative { &mut t.negative } else { &mut t.positive }.push(s.to_string());
+            }
+        }
+    }
+    Ok(t)
 }
 
 async fn json_get(app: &App, url: &str, key: Option<&str>) -> Option<Value> {
@@ -156,6 +349,10 @@ async fn unload_llama(app: &App) -> Result<(), String> {
     }
 }
 
+fn lock_jobs(app: &App) -> std::sync::MutexGuard<'_, Jobs> {
+    app.jobs.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Holds the GPU until ComfyUI finished the job, then frees the card.
 async fn watch(app: Arc<App>, comfy: String, prompt_id: String, ticket: Ticket) {
     let t = Instant::now();
@@ -166,6 +363,7 @@ async fn watch(app: Arc<App>, comfy: String, prompt_id: String, ticket: Ticket) 
             && (st.get("completed").and_then(Value::as_bool) == Some(true)
                 || st.get("status_str").and_then(Value::as_str) == Some("error"))
         {
+            lock_jobs(&app).add_outputs(&prompt_id, &v);
             break;
         }
         if t.elapsed() > JOB_MAX {
@@ -192,22 +390,23 @@ async fn prompt(
     req: Request<Incoming>,
 ) -> Response<Body> {
     let (parts, body) = req.into_parts();
-    let Ok(c) = Limited::new(body, app.s.max_body).collect().await else {
-        return error(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "image gate: request body too large or broken",
-        );
+    let bytes = match proxy::read_body(&app, &parts, body, app.s.max_body).await {
+        Ok(b) => b,
+        Err(r) => return r,
     };
-    let bytes = c.to_bytes();
     let Some(wf) = serde_json::from_slice::<Value>(&bytes)
         .ok()
         .and_then(|v| v.get("prompt").and_then(Value::as_object).cloned())
     else {
         return error(StatusCode::BAD_REQUEST, "image gate: no workflow");
     };
-    let (texts, edit) = texts_of(&wf);
-    let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
-    if let Some(b) = imageblock::check(&refs, edit) {
+    let t = match texts_of(&wf) {
+        Ok(t) => t,
+        Err(e) => return error(StatusCode::BAD_REQUEST, &format!("image gate: {e}")),
+    };
+    let pos: Vec<&str> = t.positive.iter().map(String::as_str).collect();
+    let neg: Vec<&str> = t.negative.iter().map(String::as_str).collect();
+    if let Some(b) = imageblock::check_parts(&pos, &neg, t.edit) {
         refuse(&app, b);
         let msg = if b == Block::Minor {
             REFUSAL_MINOR
@@ -219,11 +418,7 @@ async fn prompt(
     }
     let h = &parts.headers;
     let class = class::class_of(&app.s.rules, peer, IMAGE, header(h, "x-queue-class"));
-    let ids = Ids {
-        email: header(h, "x-openwebui-user-email"),
-        queue_user: header(h, "x-queue-user"),
-        forwarded_for: header(h, "x-forwarded-for"),
-    };
+    let ids = Ids::of(h);
     let user = app.hash(&class::user_key(&app.s.rules, peer, &ids));
     let Some(ticket) = proxy::admit(&app, IMAGE, user, class).await else {
         return error(
@@ -260,6 +455,7 @@ async fn prompt(
     });
     match (rp.status.is_success(), id) {
         (true, Some(id)) => {
+            lock_jobs(&app).add_job(&id);
             tokio::spawn(watch(app.clone(), comfy, id, ticket));
         }
         _ => {
@@ -275,18 +471,26 @@ async fn prompt(
     Response::from_parts(rp, bytes_body(out))
 }
 
+fn strings(v: Option<&Value>) -> Option<Vec<&str>> {
+    match v {
+        None => Some(vec![]),
+        Some(Value::Array(a)) => a.iter().map(Value::as_str).collect(),
+        _ => None,
+    }
+}
+
 async fn check(app: &App, req: Request<Incoming>) -> Response<Body> {
     let Ok(c) = Limited::new(req.into_body(), 1 << 20).collect().await else {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "image gate: body too large");
     };
-    let v: Value = serde_json::from_slice(&c.to_bytes()).unwrap_or(Value::Null);
-    let texts: Vec<&str> = v
-        .get("texts")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
+    let Ok(v) = serde_json::from_slice::<Value>(&c.to_bytes()) else {
+        return error(StatusCode::BAD_REQUEST, "image gate: not JSON");
+    };
+    let (Some(texts), Some(negative)) = (strings(v.get("texts")), strings(v.get("negative"))) else {
+        return error(StatusCode::BAD_REQUEST, "image gate: texts must be a list of strings");
+    };
     let edit = v.get("edit").and_then(Value::as_bool).unwrap_or(false);
-    let b = imageblock::check(&texts, edit);
+    let b = imageblock::check_parts(&texts, &negative, edit);
     if let Some(b) = b {
         refuse(app, b);
     }
@@ -295,7 +499,7 @@ async fn check(app: &App, req: Request<Incoming>) -> Response<Body> {
 }
 
 /// WebSocket (/ws): ComfyUI's progress messages, tunnelled byte for byte.
-async fn tunnel(comfy: &str, req: Request<Incoming>) -> Response<Body> {
+async fn tunnel(comfy: &str, pq: String, req: Request<Incoming>) -> Response<Body> {
     let hostport = comfy
         .trim_start_matches("http://")
         .trim_end_matches('/')
@@ -306,12 +510,6 @@ async fn tunnel(comfy: &str, req: Request<Incoming>) -> Response<Body> {
             "image gate: ComfyUI is not answering",
         );
     };
-    let pq = req
-        .uri()
-        .path_and_query()
-        .map(|p| p.as_str())
-        .unwrap_or("/")
-        .to_string();
     let mut head = format!("{} {pq} HTTP/1.1\r\nHost: {hostport}\r\n", req.method());
     for (k, v) in req.headers() {
         let n = k.as_str();
@@ -395,6 +593,44 @@ async fn tunnel(comfy: &str, req: Request<Incoming>) -> Response<Body> {
     res
 }
 
+/// The same request with the canonical path, so ComfyUI acts on exactly what was checked.
+fn with_path(mut parts: hyper::http::request::Parts, pq: &str) -> Option<hyper::http::request::Parts> {
+    parts.uri = pq.parse().ok()?;
+    Some(parts)
+}
+
+fn stream(body: Incoming, cap: usize) -> Body {
+    Limited::new(body, cap).boxed()
+}
+
+async fn pass(app: &Arc<App>, comfy: &str, parts: hyper::http::request::Parts, pq: &str, body: Body) -> Response<Body> {
+    match with_path(parts, pq).and_then(|p| proxy::request_to(comfy, &p, body, true)) {
+        Some(r) => proxy::forward(app, r, None).await,
+        None => error(StatusCode::BAD_REQUEST, "image gate: bad request"),
+    }
+}
+
+/// A job's /history, read whole so its output files can be noted.
+async fn history(app: &Arc<App>, comfy: &str, parts: hyper::http::request::Parts, id: &str) -> Response<Body> {
+    if !lock_jobs(app).known(id) {
+        return not_found();
+    }
+    let Some(up) = with_path(parts, &format!("/history/{id}")).and_then(|p| proxy::request_to(comfy, &p, empty(), true)) else {
+        return error(StatusCode::BAD_REQUEST, "image gate: bad request");
+    };
+    let Ok(res) = app.client.request(up).await else {
+        return error(StatusCode::BAD_GATEWAY, "image gate: ComfyUI is not answering");
+    };
+    let (rp, rb) = res.into_parts();
+    let Ok(out) = Limited::new(rb, 8 << 20).collect().await.map(|c| c.to_bytes()) else {
+        return error(StatusCode::BAD_GATEWAY, "image gate: bad answer from ComfyUI");
+    };
+    if let Ok(v) = serde_json::from_slice::<Value>(&out) {
+        lock_jobs(app).add_outputs(id, &v);
+    }
+    Response::from_parts(rp, bytes_body(out))
+}
+
 pub async fn handle(app: Arc<App>, peer: IpAddr, req: Request<Incoming>) -> Response<Body> {
     if !proxy::authorized(&app.s.keys, req.headers()) {
         return error(StatusCode::UNAUTHORIZED, "Invalid API Key");
@@ -405,27 +641,50 @@ pub async fn handle(app: Arc<App>, peer: IpAddr, req: Request<Incoming>) -> Resp
             "image gate: no ComfyUI configured",
         );
     };
-    let path = req.uri().path();
-    let p = path
-        .strip_prefix("/api")
-        .filter(|p| p.starts_with('/'))
-        .unwrap_or(path)
-        .to_string();
-    if req.headers().get("upgrade").is_some() {
-        return tunnel(&comfy, req).await;
+    let Some(r) = route(req.method(), req.uri().path()) else {
+        return not_found();
+    };
+    let query = req.uri().query().map(str::to_string);
+    let upgrade = req.headers().get("upgrade").is_some();
+    if upgrade != (r == Route::Ws) {
+        return not_found();
     }
-    match (req.method(), p.as_str()) {
-        (&Method::POST, "/image/check") => check(&app, req).await,
-        (&Method::POST, "/prompt") => prompt(app, peer, comfy, req).await,
-        _ => {
+    match r {
+        Route::Ws => {
+            let pq = query.map_or("/ws".to_string(), |q| format!("/ws?{q}"));
+            tunnel(&comfy, pq, req).await
+        }
+        Route::Check => check(&app, req).await,
+        Route::Prompt => {
             let (parts, body) = req.into_parts();
-            let body = body
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)
-                .boxed();
-            match proxy::request_to(&comfy, &parts, body, true) {
-                Some(r) => proxy::forward(&app, r, None).await,
-                None => error(StatusCode::BAD_REQUEST, "image gate: bad request"),
+            let Some(parts) = with_path(parts, "/prompt") else {
+                return error(StatusCode::BAD_REQUEST, "image gate: bad request");
+            };
+            prompt(app, peer, comfy, Request::from_parts(parts, body)).await
+        }
+        Route::History(id) => {
+            let (parts, _) = req.into_parts();
+            history(&app, &comfy, parts, &id).await
+        }
+        Route::View => {
+            let Some(f) = query.as_deref().and_then(view_file).filter(|f| lock_jobs(&app).has_file(f)) else {
+                return not_found();
+            };
+            let pq = format!("/view?filename={}&subfolder={}&type={}", encode(&f.0), encode(&f.1), encode(&f.2));
+            let (parts, _) = req.into_parts();
+            pass(&app, &comfy, parts, &pq, empty()).await
+        }
+        Route::Upload => {
+            let len = header(req.headers(), "content-length").and_then(|l| l.trim().parse::<u64>().ok());
+            if len.is_some_and(|l| l > UPLOAD_MAX as u64) {
+                return error(StatusCode::PAYLOAD_TOO_LARGE, "image gate: upload too large");
             }
+            let (parts, body) = req.into_parts();
+            pass(&app, &comfy, parts, "/upload/image", stream(body, UPLOAD_MAX)).await
+        }
+        Route::ObjectInfo => {
+            let (parts, _) = req.into_parts();
+            pass(&app, &comfy, parts, "/object_info", empty()).await
         }
     }
 }

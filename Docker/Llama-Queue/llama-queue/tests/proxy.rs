@@ -115,7 +115,7 @@ async fn start(status_peers: Vec<&str>, cfg: Config) -> (SocketAddr, Arc<Mutex<F
         upstream: format!("http://{up}"),
         keys: vec!["k".into()],
         models: Models::parse(INI),
-        rules: Rules { webui: "127.0.0.1".parse().unwrap(), interactive_peers: vec!["127.0.0.1".parse().unwrap()], background_models: vec![] },
+        rules: Rules { webui: "127.0.0.1".parse().unwrap(), interactive_peers: vec!["127.0.0.1".parse().unwrap()], background_models: vec![], api_proxy: "127.0.0.2".parse().unwrap(), trusted: vec!["127.0.0.1".parse().unwrap()] },
         status_peers: status_peers.iter().map(|p| p.parse().unwrap()).collect(),
         cfg,
         max_body: 1 << 20,
@@ -285,4 +285,44 @@ async fn queue_info_only_for_ai_status_and_only_own_data() {
     assert!(!status.contains("example.org") && !mine.contains("example.org"));
     let nobody = get(addr, "/queue/mine", "X-Queue-Viewer: c@example.org\r\n").await;
     assert!(nobody.contains(r#""position":0"#), "{nobody}");
+}
+
+/// Only the head of a POST with a huge Content-Length: an answer before any body byte proves the body is never read or held.
+async fn head_only(addr: SocketAddr, auth: &str, len: usize) -> String {
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    s.write_all(format!("POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\n{auth}Content-Type: application/json\r\nContent-Length: {len}\r\n\r\n").as_bytes()).await.unwrap();
+    let mut buf = vec![0u8; 4096];
+    let n = tokio::time::timeout(Duration::from_secs(2), s.read(&mut buf)).await.expect("no answer before the body: the queue waits for it").unwrap();
+    String::from_utf8_lossy(&buf[..n]).to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unauthenticated_posts_are_refused_before_their_body_is_read() {
+    let (addr, fake) = start(vec![], Config::default()).await;
+    let all: Vec<_> = (0..10).map(|i| tokio::spawn(async move { head_only(addr, if i % 2 == 0 { "Authorization: Bearer nope\r\n" } else { "" }, 50 << 20).await })).collect();
+    for a in all {
+        let out = a.await.unwrap();
+        assert!(out.starts_with("HTTP/1.1 401"), "{out}");
+    }
+    assert!(fake.lock().unwrap().starts.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bodies_over_the_cap_are_refused_by_length_and_while_streaming() {
+    let (addr, fake) = start(vec![], Config::default()).await;
+    let out = head_only(addr, "Authorization: Bearer k\r\n", 50 << 20).await;
+    assert!(out.starts_with("HTTP/1.1 413"), "{out}");
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    s.write_all(b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer k\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").await.unwrap();
+    let chunk = format!("{:x}\r\n{}\r\n", 64 << 10, "a".repeat(64 << 10));
+    for _ in 0..40 {
+        if s.write_all(chunk.as_bytes()).await.is_err() {
+            break;
+        }
+    }
+    let mut out = vec![];
+    let _ = tokio::time::timeout(Duration::from_secs(3), s.read_to_end(&mut out)).await;
+    let out = String::from_utf8_lossy(&out);
+    assert!(out.starts_with("HTTP/1.1 413"), "{out}");
+    assert!(fake.lock().unwrap().starts.is_empty());
 }

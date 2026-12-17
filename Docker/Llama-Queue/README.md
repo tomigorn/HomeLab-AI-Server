@@ -2,7 +2,7 @@
 
 Fair queue in front of the llama.cpp router (spec `docs/specs/fair-queue.md`). Rust, `172.30.10.10:8080` on network `ai` (llama's old address) and `127.0.0.1:<port>` on the host; llama itself is only on the internal network `llama` (`172.30.11.10`), so nothing reaches it past the queue.
 
-Version 1.1.0 (2026-12-17) also holds the image gate for ComfyUI on `<port>` (`src/gate.rs`, `src/imageblock.rs`; [Docker/ComfyUI](../ComfyUI/README.md), spec `docs/specs/image-generation.md`): in progress and paused, no image request comes in yet. The fair-queue rules below are unchanged.
+Version 1.2.0 (2026-12-17, review fixes) also holds the image gate for ComfyUI on `<port>` (`src/gate.rs`, `src/imageblock.rs`; [Docker/ComfyUI](../ComfyUI/README.md), spec `docs/specs/image-generation.md`): in progress and paused, no image request comes in yet. The fair-queue rules below are unchanged.
 
 ## Rules
 | What | Rule |
@@ -17,11 +17,12 @@ Version 1.1.0 (2026-12-17) also holds the image gate for ComfyUI on `<port>` (`s
 | Client | Class | User |
 |---|---|---|
 | Open WebUI (`.11`) | interactive | `X-OpenWebUI-User-Email` (`ENABLE_FORWARD_USER_INFO_HEADERS`) |
-| Coding API via TLS proxy (`.30`) | interactive | `X-Queue-User`, else the client IP (`X-Forwarded-For`) |
-| Bench proxies on `ai`, scripts on the host | background | `X-Queue-User`, else the peer |
+| Coding API via TLS proxy (`.30`) | interactive | bearer key + client certificate CN (`X-Queue-Client`, set by nginx); `X-Queue-User` ignored |
+| Scripts on the host (`TRUSTED_PEERS`: bridge gateways) | background | `X-Queue-User`, else the peer |
+| Bench proxies and other peers on `ai` | background | the peer |
 | Models in `BACKGROUND_MODELS` (Flash-Next planner = 🎯 precise, Laguna) | background | as above |
 
-Header `X-Queue-Class: interactive|background` overrides the class (e.g. a coding agent run overnight: `background`). Identities live only as a hash (random key per start) in RAM; `X-OpenWebUI-*`, `X-Queue-*`, `X-Authentik-*` never reach llama; no request is logged.
+Header `X-Queue-Class: background` lowers any request (e.g. a coding agent run overnight); `interactive` counts only from the host. The bearer key and the body size (`MAX_BODY_MB`, 16 MiB; from `Content-Length` before reading) are checked before any body byte is read: `401`/`413`. Identities live only as a hash (random key per start) in RAM; `X-OpenWebUI-*`, `X-Queue-*`, `X-Authentik-*` never reach llama; no request is logged.
 
 ## Pill
 `/queue/status` (counts) and `/queue/mine` (header `X-Queue-Viewer`: one person's place, rough wait) answer only ai-status (`STATUS_PEERS`). ai-status adds `mine` for the signed-in viewer (`X-authentik-email` from Traefik) → pill `⏳ you're #2, ~1 min`.
@@ -32,7 +33,7 @@ Queue down: Open WebUI shows a connection error, the coding API a 502. There is 
 ## Run
 | Task | Command (ai-server, `~/HomeLab-AI-Server/Docker/Llama-Queue`) |
 |---|---|
-| Deploy | `sudo docker compose up -d --build` (unit + proxy tests gate the build) |
+| Deploy | `sudo docker build --network host -t llama-queue:1.2.0 llama-queue && sudo docker compose up -d` (unit + proxy tests gate the build; the build fetches crates) |
 | Tests on fastpi | `cargo test` in `llama-queue/` |
 | Load tests (pass criteria) | `bash test-load.sh [alternate\|background\|starve\|all]` (needs the AI to itself, ~10 min) |
 | Rollback, quick | `bash rollback.sh` (llama back on `ai` at `.10`, model stays loaded) |

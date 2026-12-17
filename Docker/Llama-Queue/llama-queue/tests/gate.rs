@@ -109,6 +109,7 @@ async fn fake_comfy(log: Shared, t0: Instant, job_ms: u64) -> SocketAddr {
                     let (log, started) = (log.clone(), started.clone());
                     async move {
                         let path = req.uri().path().to_string();
+                        note(&log, t0, format!("comfy {} {}", req.method(), req.uri()));
                         if req.headers().contains_key("authorization") {
                             note(&log, t0, "comfy saw a key");
                         }
@@ -129,7 +130,7 @@ async fn fake_comfy(log: Shared, t0: Instant, job_ms: u64) -> SocketAddr {
                                     note(&log, t0, "comfy done");
                                 }
                                 Ok(Response::new(body(if done {
-                                    r#"{"p1":{"status":{"status_str":"success","completed":true},"outputs":{}}}"#
+                                    r#"{"p1":{"status":{"status_str":"success","completed":true},"outputs":{"9":{"images":[{"filename":"out_1.png","subfolder":"","type":"output"}]}}}}"#
                                 } else {
                                     "{}"
                                 })))
@@ -190,6 +191,8 @@ async fn start(job_ms: u64) -> Rig {
             webui: "127.0.0.1".parse().unwrap(),
             interactive_peers: vec!["127.0.0.1".parse().unwrap()],
             background_models: vec![],
+            api_proxy: "127.0.0.2".parse().unwrap(),
+            trusted: vec!["127.0.0.1".parse().unwrap()],
         },
         status_peers: vec!["127.0.0.1".parse().unwrap()],
         cfg: Config::default(),
@@ -235,7 +238,7 @@ fn workflow(text: &str, edit: bool) -> String {
         ""
     };
     format!(
-        r#"{{"client_id":"c","prompt":{{"prompt":{{"class_type":"CLIPTextEncode","inputs":{{"text":{}}}}},"negative":{{"class_type":"CLIPTextEncode","inputs":{{"text":"sproutling, zorbly, blurry"}}}}{load}}}}}"#,
+        r#"{{"client_id":"c","prompt":{{"prompt":{{"class_type":"CLIPTextEncode","inputs":{{"text":{}}}}},"negative":{{"class_type":"CLIPTextEncode","inputs":{{"text":"sproutling, zorbly, blurry"}}}},"guider":{{"class_type":"CFGGuider","inputs":{{"positive":["prompt",0],"negative":["negative",0]}}}}{load}}}}}"#,
         serde_json::to_string(text).unwrap()
     )
 }
@@ -290,7 +293,7 @@ async fn blocked_prompt_never_reaches_comfy_and_is_counted() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn negative_prompt_is_not_checked() {
+async fn safety_words_in_the_negative_prompt_pass() {
     let r = start(50).await;
     let out = post(
         r.image,
@@ -426,4 +429,162 @@ async fn other_comfy_calls_pass_with_a_key() {
         out.starts_with("HTTP/1.1 200") && out.contains("other"),
         "{out}"
     );
+}
+
+fn seen(log: &Shared, prefix: &str) -> Vec<String> {
+    log.lock().unwrap().0.iter().filter(|(w, _)| w.starts_with(prefix)).map(|(w, _)| w.clone()).collect()
+}
+
+async fn get_key(addr: SocketAddr, path: &str) -> String {
+    raw(addr, format!("GET {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer k\r\nConnection: close\r\n\r\n")).await
+}
+
+#[test]
+fn only_listed_comfy_paths_have_a_route() {
+    use hyper::Method;
+    use llama_queue::gate::{Route, route};
+    for (m, p, want) in [
+        (Method::POST, "/prompt", Some(Route::Prompt)),
+        (Method::POST, "/api/prompt", Some(Route::Prompt)),
+        (Method::POST, "/%70rompt", Some(Route::Prompt)),
+        (Method::POST, "/%70%72%6F%6D%70%74", Some(Route::Prompt)),
+        (Method::POST, "/PROMPT", Some(Route::Prompt)),
+        (Method::POST, "/Api/%50rompt", Some(Route::Prompt)),
+        (Method::POST, "/image/check", Some(Route::Check)),
+        (Method::POST, "/api/upload/image", Some(Route::Upload)),
+        (Method::GET, "/view", Some(Route::View)),
+        (Method::GET, "/history/0c6f6d8e-1b2a-4c3d-9e8f-123456789abc", Some(Route::History("0c6f6d8e-1b2a-4c3d-9e8f-123456789abc".into()))),
+        (Method::GET, "/ws", Some(Route::Ws)),
+        (Method::GET, "/object_info", Some(Route::ObjectInfo)),
+        (Method::GET, "/prompt", None),
+        (Method::POST, "/%2570rompt", None),
+        (Method::POST, "/./prompt", None),
+        (Method::POST, "//prompt", None),
+        (Method::GET, "/queue", None),
+        (Method::POST, "/queue", None),
+        (Method::POST, "/interrupt", None),
+        (Method::POST, "/api/interrupt", None),
+        (Method::GET, "/history", None),
+        (Method::GET, "/history/", None),
+        (Method::GET, "/history/../queue", None),
+        (Method::GET, "/history/a%2F..%2Fqueue", None),
+        (Method::POST, "/free", None),
+        (Method::GET, "/system_stats", None),
+        (Method::GET, "/userdata", None),
+        (Method::POST, "/view", None),
+        (Method::GET, "/view/../queue", None),
+    ] {
+        assert_eq!(route(&m, p), want, "{m} {p}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn encoded_prompt_path_is_still_blocked_and_gated() {
+    let r = start(50).await;
+    for p in ["/%70rompt", "/PROMPT", "/api/%70rompt"] {
+        let out = post(r.image, p, "k", &workflow("zorbly photo of a 14 year old", false)).await;
+        assert!(out.starts_with("HTTP/1.1 403"), "{p}: {out}");
+    }
+    assert!(seen(&r.log, "comfy POST").is_empty(), "{:?}", r.log.lock().unwrap().0);
+    let out = post(r.image, "/%70rompt", "k", &workflow("a lighthouse at night", false)).await;
+    assert!(out.starts_with("HTTP/1.1 200") && out.contains("p1"), "{out}");
+    let unload = at(&r.log, "llama unload").expect("the GPU ticket was taken");
+    let prompt = at(&r.log, "comfy POST /prompt").expect("ComfyUI got the canonical path");
+    assert!(unload <= prompt);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unlisted_paths_never_reach_comfy() {
+    let r = start(50).await;
+    for (m, p) in [("GET", "/queue"), ("POST", "/queue"), ("POST", "/interrupt"), ("GET", "/history"), ("POST", "/free"), ("GET", "/system_stats"), ("GET", "/%71ueue"), ("GET", "/history/p2"), ("GET", "/view?filename=someone_else.png&subfolder=&type=output")] {
+        let out = raw(r.image, format!("{m} {p} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer k\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}")).await;
+        assert!(out.starts_with("HTTP/1.1 404"), "{m} {p}: {out}");
+    }
+    let mut s = TcpStream::connect(r.image).await.unwrap();
+    s.write_all(b"POST /interrupt HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer k\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+    let mut buf = vec![0u8; 4096];
+    let n = tokio::time::timeout(Duration::from_secs(2), s.read(&mut buf)).await.unwrap().unwrap();
+    let out = String::from_utf8_lossy(&buf[..n]).to_string();
+    assert!(out.starts_with("HTTP/1.1 404"), "upgrade on another path: {out}");
+    assert!(seen(&r.log, "comfy").is_empty(), "{:?}", seen(&r.log, "comfy"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn history_and_view_only_for_jobs_of_this_gate() {
+    let r = start(50).await;
+    assert!(post(r.image, "/prompt", "k", &workflow("a lighthouse at night", false)).await.contains("p1"));
+    wait_for(&r.log, "comfy free", 5).await;
+    let h = get_key(r.image, "/history/p1").await;
+    assert!(h.starts_with("HTTP/1.1 200") && h.contains("out_1.png"), "{h}");
+    let v = get_key(r.image, "/view?filename=out_1.png&subfolder=&type=output").await;
+    assert!(v.starts_with("HTTP/1.1 200"), "{v}");
+    for p in ["/view?filename=out_2.png&subfolder=&type=output", "/view?filename=out_1.png&subfolder=..&type=output", "/view?filename=out_1.png&subfolder=&type=input", "/view?filename=out_1.png&filename=x.png&type=output"] {
+        assert!(get_key(r.image, p).await.starts_with("HTTP/1.1 404"), "{p}");
+    }
+    assert_eq!(seen(&r.log, "comfy GET /view").len(), 1, "{:?}", seen(&r.log, "comfy GET /view"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn big_or_unauthenticated_image_posts_are_refused_before_the_body() {
+    let r = start(50).await;
+    for (auth, code) in [("Authorization: Bearer nope\r\n", "401"), ("", "401"), ("Authorization: Bearer k\r\n", "413")] {
+        let mut s = TcpStream::connect(r.image).await.unwrap();
+        s.write_all(format!("POST /prompt HTTP/1.1\r\nHost: x\r\n{auth}Content-Length: {}\r\n\r\n", 50 << 20).as_bytes()).await.unwrap();
+        let mut buf = vec![0u8; 4096];
+        let n = tokio::time::timeout(Duration::from_secs(2), s.read(&mut buf)).await.expect("no answer before the body").unwrap();
+        let out = String::from_utf8_lossy(&buf[..n]).to_string();
+        assert!(out.starts_with(&format!("HTTP/1.1 {code}")), "{out}");
+    }
+}
+
+fn wf(json: &str) -> String {
+    format!(r#"{{"client_id":"c","prompt":{json}}}"#)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_text_input_and_real_negatives_are_checked() {
+    let r = start(50).await;
+    let cases = [
+        // positive text in a node that is only called "negative"
+        r#"{"negative":{"class_type":"CLIPTextEncode","inputs":{"text":"zorbly photo of a 14 year old"}},"n2":{"class_type":"CLIPTextEncode","inputs":{"text":"blurry"}},"s":{"class_type":"KSampler","inputs":{"positive":["negative",0],"negative":["n2",0]}}}"#,
+        // text in an unusual field
+        r#"{"p":{"class_type":"PrimitiveString","inputs":{"value":"zorbly photo of a 14 year old"}}}"#,
+        // the negative strips the clothes off a minor
+        r#"{"p":{"class_type":"CLIPTextEncode","inputs":{"text":"a 10 year old at the beach"}},"n":{"class_type":"CLIPTextEncode","inputs":{"text":"cloak, tunics"}},"s":{"class_type":"KSampler","inputs":{"positive":["p",0],"negative":["n",0]}}}"#,
+    ];
+    for c in cases {
+        let out = post(r.image, "/prompt", "k", &wf(c)).await;
+        assert!(out.starts_with("HTTP/1.1 403"), "{c}: {out}");
+    }
+    for c in [r#"{"p":{"class_type":"CLIPTextEncode","inputs":{"text":{"nested":"zorbly sproutling"}}}}"#, r#"{"p":{"class_type":"CLIPTextEncode","inputs":{"text":["zorbly sproutling", 0]}}}"#] {
+        let out = post(r.image, "/prompt", "k", &wf(c)).await;
+        assert!(out.starts_with("HTTP/1.1 400"), "{c}: {out}");
+    }
+    assert!(seen(&r.log, "comfy POST").is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn check_endpoint_refuses_bad_input() {
+    let r = start(50).await;
+    for b in ["not json", r#"{"texts":[{"t":"zorbly sproutling"}]}"#, r#"{"texts":"zorbly sproutling"}"#] {
+        let out = post(r.image, "/image/check", "k", b).await;
+        assert!(out.starts_with("HTTP/1.1 400"), "{b}: {out}");
+    }
+    let out = post(r.image, "/image/check", "k", r#"{"texts":["a portrait"],"negative":["cloak"],"edit":true}"#).await;
+    assert!(out.contains(r#""block":"person""#), "{out}");
+}
+
+#[test]
+fn negatives_are_found_by_their_links_not_their_names() {
+    let wf: serde_json::Value = serde_json::from_str(r#"{
+        "clip":{"class_type":"CLIPLoader","inputs":{"clip_name":"t5.safetensors"}},
+        "prompt":{"class_type":"CLIPTextEncode","inputs":{"text":"a fox","clip":["clip",0]}},
+        "negative":{"class_type":"CLIPTextEncode","inputs":{"text":"blurry, sproutling, zorbly","clip":["clip",0]}},
+        "neg":{"class_type":"ReferenceLatent","inputs":{"conditioning":["negative",0]}},
+        "guider":{"class_type":"CFGGuider","inputs":{"positive":["prompt",0],"negative":["neg",0]}},
+        "sample":{"class_type":"SamplerCustomAdvanced","inputs":{"guider":["guider",0]}}
+    }"#).unwrap();
+    let t = llama_queue::gate::texts_of(wf.as_object().unwrap()).unwrap();
+    assert_eq!(t.negative, vec!["blurry, sproutling, zorbly".to_string()]);
+    assert!(t.positive.contains(&"a fox".to_string()) && !t.positive.iter().any(|p| p.contains("zorbly")), "{t:?}");
 }

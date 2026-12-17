@@ -53,6 +53,8 @@ pub struct App {
     t0: Instant,
     /// Image requests refused by the hard block since the start (a count only, nothing else is kept).
     pub(crate) refused: AtomicU64,
+    /// Image jobs this gate started and their output files: only these may be read back.
+    pub(crate) jobs: Mutex<crate::gate::Jobs>,
 }
 
 impl App {
@@ -61,7 +63,7 @@ impl App {
         let mut conn = HttpConnector::new();
         conn.set_nodelay(true);
         let client = Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(30)).build(conn);
-        Arc::new(App { s, inner: Mutex::new(Inner { sched, waiters: HashMap::new() }), client, hasher: RandomState::new(), t0: Instant::now(), refused: AtomicU64::new(0) })
+        Arc::new(App { s, inner: Mutex::new(Inner { sched, waiters: HashMap::new() }), client, hasher: RandomState::new(), t0: Instant::now(), refused: AtomicU64::new(0), jobs: Mutex::default() })
     }
 
     fn now(&self) -> f64 {
@@ -249,9 +251,9 @@ pub async fn handle(app: Arc<App>, peer: IpAddr, req: Request<Incoming>) -> Resp
         };
     }
     let (parts, body) = req.into_parts();
-    let bytes = match Limited::new(body, app.s.max_body).collect().await {
-        Ok(c) => c.to_bytes(),
-        Err(_) => return error(StatusCode::PAYLOAD_TOO_LARGE, "llama-queue: request body too large or broken"),
+    let bytes = match read_body(&app, &parts, body, app.s.max_body).await {
+        Ok(b) => b,
+        Err(r) => return r,
     };
     let model = serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| v.get("model").and_then(Value::as_str).map(str::to_string));
     let instance = model.as_deref().and_then(|m| app.s.models.instance(m)).map(str::to_string);
@@ -262,12 +264,9 @@ pub async fn handle(app: Arc<App>, peer: IpAddr, req: Request<Incoming>) -> Resp
             None => error(StatusCode::BAD_REQUEST, "llama-queue: bad request"),
         };
     };
-    if !authorized(&app.s.keys, &parts.headers) {
-        return error(StatusCode::UNAUTHORIZED, "Invalid API Key");
-    }
     let h = &parts.headers;
     let class = class::class_of(&app.s.rules, peer, &instance, header(h, "x-queue-class"));
-    let ids = Ids { email: header(h, "x-openwebui-user-email"), queue_user: header(h, "x-queue-user"), forwarded_for: header(h, "x-forwarded-for") };
+    let ids = Ids::of(h);
     let user = app.hash(&class::user_key(&app.s.rules, peer, &ids));
     let Some(ticket) = admit(&app, &instance, user, class).await else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "llama-queue: dropped from the queue");
@@ -276,6 +275,21 @@ pub async fn handle(app: Arc<App>, peer: IpAddr, req: Request<Incoming>) -> Resp
         return error(StatusCode::BAD_REQUEST, "llama-queue: bad request");
     };
     forward(&app, up, Some(ticket)).await
+}
+
+/// The key and the size are checked from the head alone, so a refused body is never read; the rest is read up to `cap` and no further.
+pub(crate) async fn read_body(app: &App, parts: &hyper::http::request::Parts, body: Incoming, cap: usize) -> Result<Bytes, Response<Body>> {
+    if !authorized(&app.s.keys, &parts.headers) {
+        return Err(error(StatusCode::UNAUTHORIZED, "Invalid API Key"));
+    }
+    let len = header(&parts.headers, "content-length").and_then(|l| l.trim().parse::<u64>().ok());
+    if len.is_some_and(|l| l > cap as u64) {
+        return Err(error(StatusCode::PAYLOAD_TOO_LARGE, "llama-queue: request body too large"));
+    }
+    match Limited::new(body, cap).collect().await {
+        Ok(c) => Ok(c.to_bytes()),
+        Err(_) => Err(error(StatusCode::PAYLOAD_TOO_LARGE, "llama-queue: request body too large or broken")),
+    }
 }
 
 /// Waits for a turn; the ticket leaves the queue or frees the slot when dropped.

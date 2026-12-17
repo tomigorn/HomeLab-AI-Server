@@ -12,6 +12,8 @@ fn rules() -> Rules {
         webui: ip("172.30.10.11"),
         interactive_peers: vec![ip("172.30.10.11"), ip("172.30.10.30")],
         background_models: vec!["qwen3.8-flash-next".into(), "laguna-s-2.1".into()],
+        api_proxy: ip("172.30.10.30"),
+        trusted: vec![ip("172.30.10.1")],
     }
 }
 
@@ -72,11 +74,14 @@ fn bench_peers_host_scripts_and_planner_models_are_background() {
 }
 
 #[test]
-fn header_overrides_the_class() {
+fn class_header_only_lowers_except_from_the_host() {
     let r = rules();
     assert_eq!(class_of(&r, ip("172.30.10.30"), "qwen4-35b-a3b", Some("background")), Class::Background);
-    assert_eq!(class_of(&r, ip("172.30.10.50"), "qwen4-35b-a3b", Some("Interactive")), Class::Interactive);
+    assert_eq!(class_of(&r, ip("172.30.10.11"), "qwen4-35b-a3b", Some("background")), Class::Background);
+    assert_eq!(class_of(&r, ip("172.30.10.50"), "qwen4-35b-a3b", Some("Interactive")), Class::Background, "bench peer cannot climb");
+    assert_eq!(class_of(&r, ip("172.30.10.30"), "qwen3.8-flash-next", Some("interactive")), Class::Background, "API client cannot climb");
     assert_eq!(class_of(&r, ip("172.30.10.50"), "qwen4-35b-a3b", Some("junk")), Class::Background);
+    assert_eq!(class_of(&r, ip("172.30.10.1"), "qwen4-35b-a3b", Some("interactive")), Class::Interactive, "scripts on the host");
 }
 
 #[test]
@@ -84,24 +89,38 @@ fn open_webui_user_is_its_email_and_matches_the_viewer() {
     let r = rules();
     let k = user_key(&r, ip("172.30.10.11"), &Ids { email: Some(" Someone@Example.org "), ..Ids::default() });
     assert_eq!(k, viewer_key("someone@example.org"));
+    let other = user_key(&r, ip("172.30.10.11"), &Ids { email: Some("someone@example.org"), queue_user: Some("x"), ..Ids::default() });
+    assert_eq!(other, k, "X-Queue-User never replaces the email");
 }
 
 #[test]
 fn email_header_only_trusted_from_open_webui() {
     let r = rules();
-    let k = user_key(&r, ip("172.30.10.30"), &Ids { email: Some("someone@example.org"), forwarded_for: Some("192.168.1.50, 10.0.0.1"), ..Ids::default() });
-    assert_ne!(k, viewer_key("someone@example.org"));
-    assert_eq!(k, user_key(&r, ip("172.30.10.30"), &Ids { forwarded_for: Some("192.168.1.50"), ..Ids::default() }), "first X-Forwarded-For hop");
+    for peer in ["172.30.10.30", "172.30.10.50", "172.30.10.1"] {
+        let k = user_key(&r, ip(peer), &Ids { email: Some("someone@example.org"), key: Some("k1"), ..Ids::default() });
+        assert_ne!(k, viewer_key("someone@example.org"), "{peer}");
+    }
 }
 
 #[test]
-fn queue_user_header_then_peer() {
+fn api_clients_are_their_key_and_certificate_never_their_headers() {
     let r = rules();
-    let a = user_key(&r, ip("172.30.10.50"), &Ids { queue_user: Some("bench-a"), ..Ids::default() });
-    let b = user_key(&r, ip("172.30.10.50"), &Ids { queue_user: Some("bench-b"), ..Ids::default() });
-    let p = user_key(&r, ip("172.30.10.50"), &Ids::default());
-    let q = user_key(&r, ip("172.30.10.2"), &Ids::default());
-    assert!(a != b && a != p && p != q);
+    let api = |key, cn, user, xff| user_key(&r, ip("172.30.10.30"), &Ids { key, client_cn: cn, queue_user: user, forwarded_for: xff, ..Ids::default() });
+    let a = api(Some("k1"), Some("traefik"), Some("fresh-1"), Some("192.168.1.50"));
+    assert_eq!(a, api(Some("k1"), Some("traefik"), Some("fresh-2"), Some("192.168.1.51")), "a new X-Queue-User or address is still the same client");
+    assert_eq!(a, api(Some("k1"), Some("traefik"), None, None));
+    assert_ne!(a, api(Some("k2"), Some("traefik"), None, None), "another key");
+    assert_ne!(a, api(Some("k1"), Some("waker"), None, None), "another client certificate");
+}
+
+#[test]
+fn queue_user_only_from_the_host() {
+    let r = rules();
+    let host = |u| user_key(&r, ip("172.30.10.1"), &Ids { queue_user: u, ..Ids::default() });
+    assert!(host(Some("bench-a")) != host(Some("bench-b")) && host(Some("bench-a")) != host(None));
+    let bench = |u| user_key(&r, ip("172.30.10.50"), &Ids { queue_user: u, ..Ids::default() });
+    assert_eq!(bench(Some("bench-a")), bench(Some("bench-b")), "other peers are their address");
+    assert_ne!(bench(None), user_key(&r, ip("172.30.10.2"), &Ids::default()));
 }
 
 #[test]
