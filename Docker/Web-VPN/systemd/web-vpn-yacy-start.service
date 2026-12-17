@@ -1,7 +1,8 @@
 [Unit]
 Description=Web-VPN: start YaCy once the encrypted WD is mounted and gluetun runs
 Requires=docker.service
-After=docker.service
+# blk-availability (lvm2) unmounts and closes every volume at shutdown; ordered after it, the container stops first
+After=docker.service blk-availability.service
 RequiresMountsFor=/srv/bulk
 ConditionPathIsDirectory=/srv/bulk/yacy/SETTINGS
 
