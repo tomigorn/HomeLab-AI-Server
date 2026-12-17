@@ -5,9 +5,9 @@ here="$(dirname "$(readlink -f "$0")")"
 d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
 mkdir "$d/bin"; printf '#!/bin/sh\necho "true healthy"\n' > "$d/bin/docker"; chmod +x "$d/bin/docker"
 db="$d/ras.db"
-sqlite3 "$db" "create table mc_event (id integer primary key, timestamp text, err_count integer, err_type text); create table mce_record (id integer primary key, timestamp text);
+sqlite3 "$db" "create table mc_event (id integer primary key, timestamp text, err_count integer, err_type text); create table mce_record (id integer primary key, timestamp text, status integer);
 insert into mc_event(timestamp,err_count,err_type) values (datetime('now','-2 hours')||' +0000',3,'Corrected'),(datetime('now','-3 days')||' +0000',5,'Corrected'),(datetime('now','-1 hours')||' +0000',1,'Uncorrected');
-insert into mce_record(timestamp) values (datetime('now','-1 hours')||' +0000');"
+insert into mce_record(timestamp,status) values (datetime('now','-1 hours')||' +0000',-5476377146882523136),(datetime('now','-2 hours')||' +0000',-8358680620636307264);"
 PATH="$d/bin:$PATH" OUT="$d/out.prom" RAS_DB="$db" bash "$here/ai-health.sh"
 fail=0
 check() { grep -qxF -- "$1" "$d/out.prom" && echo "ok   $1" || { echo "FAIL missing: $1"; fail=1; }; }
