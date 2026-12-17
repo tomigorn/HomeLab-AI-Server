@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly encrypted backup copy of Open WebUI's chat data (ai-webui-backup.sh), after the purges
+After=ai-purge-deleted.service ai-purge-uncensored.service docker.service
+RequiresMountsFor=/srv/bulk /srv/webui
+
+[Service]
+Type=oneshot
+# a deleted chat must be purged before the copy is made
+ExecStartPre=-/bin/systemctl start ai-purge-deleted.service
+ExecStart=/usr/local/sbin/ai-webui-backup
+TimeoutStartSec=30min

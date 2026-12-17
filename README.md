@@ -168,7 +168,7 @@ aider --architect --model openai/qwen3.8-flash-next --editor-model openai/qwen4-
 | Voice off (2026-12-14) | user permissions `chat.stt`, `chat.tts`, `chat.call` false: the browser speech engines (Chrome → Google, Safari → Apple) never get audio or text. Live value set by `voice_off.py` (admin API), compose `USER_PERMISSIONS_CHAT_*` only seeds. Server audio engines stay empty (admins still see the buttons) |
 | Privacy: admins | `ENABLE_ADMIN_CHAT_ACCESS=false` (chats, chat list per user, Analytics messages/sessions), `ENABLE_ADMIN_EXPORT=false` (chat and DB export), `BYPASS_ADMIN_ACCESS_CONTROL=false` (admins no longer list or search all users' files; reading a file by its id still works if the id is known), notes off (0.14 lets admins read every note), `ENABLE_MESSAGE_RATING=false` (ratings store a chat snapshot that admins can export) |
 | Privacy: logs | `GLOBAL_LOG_LEVEL=WARNING`, `AUDIT_LOG_LEVEL=NONE`: `docker logs open-webui` has warnings and errors only, no access log, no prompts or answers. The fastpi Traefik access log (paths, client IPs, times) masks ids and `?q=` within 5 min and keeps 7 days (fastpi `Docker/Traefik/README.md`). llama-server logs timings only. `answer_stats` and the `ai-stats` collector log nothing / counts only |
-| Privacy: limits | root on ai-server (the owner) can read `webui.db`, uploads and the vector DB directly; disk encryption only protects a stolen disk ([Encryption](#encryption)). Freed blocks inside the volume are discarded (see Encryption), only file names can stay in the ext4 journal until it wraps; old ciphertext can stay in SSD cells (wear levelling). No backups of chats exist; the `webui.db.bak-*` files in the data volume are full DB copies from setup work (delete when no longer needed). Deleting a user leaves their uploaded files in 0.14; the delete cleaner removes them |
+| Privacy: limits | root on ai-server (the owner) can read `webui.db`, uploads and the vector DB directly; disk encryption only protects a stolen disk ([Encryption](#encryption)). Freed blocks inside the volume are discarded (see Encryption), only file names can stay in the ext4 journal until it wraps; old ciphertext can stay in SSD cells (wear levelling). One encrypted backup copy of the chat data exists, replaced nightly ([Chat backup](#chat-backup)); the `webui.db.bak-*` files in the data volume are full DB copies from setup work (delete when no longer needed). Deleting a user leaves their uploaded files in 0.14; the delete cleaner removes them |
 | Container hardening | `cap_drop: ALL` (nothing added back), `no-new-privileges`, read-only rootfs with tmpfs `/tmp` and `open_webui/static` (re-copied at every start), `PYTHONDONTWRITEBYTECODE`. Process user and further hardening: private notes |
 | Purge uncensored chats | `purge/purge.py` (Python inside the container: it uses Open WebUI's own API and models), timer `ai-purge-uncensored` daily 04:17 UTC (`Persistent`, so it runs at the next boot when ai-server was off). Every chat with any message or model entry `qwen4-35b-a3b-uncensored` whose last activity is older than 7 days, archived ones too, **pinned ones never** (Pin = keep forever; pinning does not change the last activity, so a chat unpinned after 2 months goes at the next run): chat, messages, view state, tags, `chat_file`, its files (zeroed, then deleted via the API) and their `file-<id>` vector collections (0.14's file delete leaves them), feedback, notifications, TTS/STT cache > 7 days. Then `secure_delete`, FTS `optimize`, `VACUUM`, `wal_checkpoint(TRUNCATE)` on `webui.db` and `chroma.sqlite3` (safe while the app runs), then `fstrim /srv/webui` (both timers). Journal shows counts only |
 | Delete is final (2026-12-14) | 0.14 deletes chat rows for real (no trash), but leaves files, their vectors, feedback, notifications and the old row contents in free DB pages. Event function `delete_watch` (`functions/`, type `event`) sets `cache/purge-pending` on every `*.deleted` event; timer `ai-purge-deleted` (every minute, `purge.py --deleted`) sees the flag or vanished chat/message/file ids (`cache/purge-watch.json`, catches paths without an event) and then removes files of deleted chats and users (zeroed first), dangling `chat_file`, view state, tag links, feedback, notifications, orphan `file-<id>` vector collections, and rewrites both DBs like the purge. Gone from the data volume **within 2 minutes** (test: ~1 min). Nothing to do: pure SQLite check, 0.2 s, no log line |
@@ -273,6 +273,46 @@ sudo cat /root/ai-server-bulk-luks-recovery.txt | ssh ai-server 'sudo bash /home
 sudo bash /home/ai/HomeLab-AI-Server/scripts/bulk-luks/move-ai-data.sh --check
 ```
 
+## Chat backup
+
+Nightly 04:30 UTC (`ai-webui-backup.timer`, `Persistent`) one copy of the chat data goes to `/srv/bulk/ai/webui-backup/current/` (LUKS WD, dir 700, files 600, root). Files in `Docker/Open-WebUI/backup/`. Owner 2026-12-17 (review H1: deleted chats must not survive in copies).
+
+| Part | What |
+|---|---|
+| Content | `webui.db` via `VACUUM INTO` (consistent snapshot, no free pages: a deleted chat leaves no remains in it) and `uploads/`. Not the vector DB (`vector_db/`, `cache/`): derived data, it only serves file search and is rebuilt by re-uploading |
+| Check | `integrity_check` = ok, `freelist_count` = 0, tables present; only then the old copy is replaced (two renames, then the old one deleted). Failed check: old copy stays, exit 3, no success time |
+| Retention | exactly one copy; a chat deleted today is gone from it after the next night (≤ ~24 h). Deleted copy files stay only as ciphertext in the LUKS volume |
+| Order | the unit is `After=` both purge services and runs `ai-purge-deleted` first, so the copy is made after the purge |
+| Fail closed | `/srv/bulk` not a mountpoint: nothing is written, exit 2 (the locked mountpoint is also `chattr +i`) |
+| Health | success time in `/var/lib/ai-webui-backup/last-success` (boot SSD, no chat data) → `ai_health_chat_backup_last_success_timestamp_seconds` in `/run/ai-health.prom` (0 = never) → fastpi alert `AiChatBackupOld` (> 36 h) |
+| Never read | the script prints counts only (`--check`); nobody reads rows |
+
+```bash
+# fastpi, ~/HomeLab-AI-Server/Docker/Open-WebUI/backup: tests (fake data dir, fake mount), deploy, install
+bash test.sh
+rsync -a ./ ai-server-direct:HomeLab-AI-Server/Docker/Open-WebUI/backup/ && bash install.sh
+# ai-server: run now / check the copy (counts only)
+sudo systemctl start ai-webui-backup.service
+sudo /usr/local/sbin/ai-webui-backup --check /srv/bulk/ai/webui-backup/current
+```
+
+### Restore
+Test first in a temp path (does not touch the live data), tested 2026-12-17:
+```bash
+# ai-server: restore test
+T=/srv/bulk/ai/restore-test; sudo install -d -m 700 $T; sudo cp -a /srv/bulk/ai/webui-backup/current/. $T/
+sudo /usr/local/sbin/ai-webui-backup --check $T          # integrity_check ok, freelist 0, table counts
+IMG=$(sudo docker inspect -f '{{.Config.Image}}' open-webui)
+sudo docker run --rm --network none --read-only --cap-drop ALL -v $T:/restore:ro --entrypoint python $IMG -c "import sqlite3;c=sqlite3.connect('file:/restore/webui.db?mode=ro',uri=True);print(c.execute('pragma integrity_check').fetchone(), c.execute('select version_num from alembic_version').fetchone())"
+sudo sqlite3 -readonly /srv/webui/data/webui.db 'select version_num from alembic_version'   # same version as the copy
+sudo rm -rf $T
+```
+Real restore (data lost or corrupt; the version of the copy must match the running Open WebUI image):
+1. `sudo docker stop open-webui`; keep the broken files: `sudo mv /srv/webui/data/webui.db /srv/webui/data/webui.db.broken; sudo rm -f /srv/webui/data/webui.db-wal /srv/webui/data/webui.db-shm`.
+2. `sudo install -m 644 -o root -g root /srv/bulk/ai/webui-backup/current/webui.db /srv/webui/data/webui.db`; uploads: `sudo cp -a /srv/bulk/ai/webui-backup/current/uploads/. /srv/webui/data/uploads/`.
+3. `sudo systemctl start open-webui-start.service` (or `sudo docker start open-webui`), wait for healthy; `purge/purge.py --dry-run` and `privacy_check.py` as usual. Chats deleted since the copy was made come back: ask the owners to delete them again.
+4. Delete `webui.db.broken` (data: only with the owner's yes). File search over restored uploads needs a re-upload (vector DB is not in the copy).
+
 ## Data classes and where they live
 Rule: public model files may stay unencrypted; everything else we download or produce goes to an encrypted volume or RAM.
 
@@ -280,6 +320,7 @@ Rule: public model files may stay unencrypted; everything else we download or pr
 |---|---|---|
 | Model files (public downloads) | `/srv/models` | no |
 | Chats, uploads, vector DB | `/srv/webui` | LUKS (file on the boot SSD) |
+| Chat backup (one copy, nightly) | `/srv/bulk/ai/webui-backup` | LUKS (WD) |
 | Benchmark results with model answers, aider logs, replay transcripts and session DBs | `/srv/bulk/ai/bench`, `/srv/bulk/ai/replay` (symlinks at `/home/ai/bench`, `/home/ai/replay`; moved 2026-12-17) | LUKS (WD) |
 | Search index (YaCy, private Robinson peer, `Docker/Web-VPN` section YaCy), crawls, downloaded documents | `/srv/bulk/yacy`, `/srv/bulk/…` | LUKS (WD); YaCy does not start while the WD is locked |
 | Web-VPN pages and searches | RAM only: SearXNG cache tmpfs, `web-fetch` read-only, no volume; YaCy's query log and logs tmpfs, its Docker logging off | n/a |
@@ -290,7 +331,7 @@ Rule: public model files may stay unencrypted; everything else we download or pr
 ## Incidents
 | Date | What | Result |
 |---|---|---|
-| 2026-12-17 01:11 UTC | hard reset during the first image bake-off (journal ends 01:10:47, no clean shutdown); the boot before had 36 corrected memory errors, a machine check was logged at the next boot | after the boot `/srv/webui` was not mounted: the loop device had been attached while `/` was still read-only → `open-webui-loop.service` now waits for `systemd-remount-fs.service` (commit `3a755c1`), Open WebUI up again, the unlock reboot test passed with it. `rasdaemon` installed. Decoded later: all events are corrected (UC=0): stuck cells on one module (details in the private notes); ECC kept the data intact. Mitigation until the module swap (owner, reminders): bad pages soft-offlined, rasdaemon offlines a page after 2 corrected errors in 24 h (`/etc/default/rasdaemon`), a boot rule reserves the bad pages (`/etc/default/grub.d/90-badram.cfg`); the health alert counts only uncorrected machine checks (`f0ee4d0`). Image work paused |
+| 2026-12-17 01:11 UTC | hard reset during the first image bake-off (journal ends 01:10:47, no clean shutdown); the boot before had 36 corrected memory errors, a machine check was logged at the next boot | after the boot `/srv/webui` was not mounted: the loop device had been attached while `/` was still read-only → `open-webui-loop.service` now waits for `systemd-remount-fs.service` (commit `3a755c1`), Open WebUI up again, the unlock reboot test passed with it. `rasdaemon` installed. Decoded later: all events are corrected (UC=0): stuck cells on one module (details in the private notes); ECC kept the data intact. Mitigation, permanent (owner 2026-12-17: the module swap stays optional, only if errors grow): bad pages soft-offlined, rasdaemon offlines a page after 2 corrected errors in 24 h (`/etc/default/rasdaemon`), a boot rule reserves the bad pages (`/etc/default/grub.d/90-badram.cfg`); the health alert counts only uncorrected machine checks (`f0ee4d0`). Image work paused |
 | 2026-12-17 08:12 UTC | first clean `systemctl reboot` after the shutdown-order change hung 30 min: lvm2 `blk-availability` (`blkdeactivate`) unmounted `/srv/webui` and `/srv/bulk` while Open WebUI and YaCy still ran, the dm devices could not close, systemd waited for them until the 30-min `reboot.target` timeout forced the reboot (no data loss: `webui.db` quick_check ok) | both start units ordered `After=blk-availability.service` (commits `bfe236a`, `5f29354`); second reboot: shutdown in ~3 s, all healthy |
 
 ## Stats

@@ -3,6 +3,7 @@
 set -u
 OUT=${OUT:-/run/ai-health.prom}
 RAS_DB=${RAS_DB:-/var/lib/rasdaemon/ras-mc_event.db}
+BACKUP_STATE=${BACKUP_STATE:-/var/lib/ai-webui-backup/last-success}
 tmp=$(mktemp "$OUT.XXXXXX") || exit 1
 {
     echo "ai_health_updated_timestamp_seconds $(date +%s)"
@@ -15,6 +16,9 @@ tmp=$(mktemp "$OUT.XXXXXX") || exit 1
         mountpoint -q "$m" && up=1 || up=0
         echo "ai_health_mounted{path=\"$m\"} $up"
     done
+    # last successful chat backup (unix time, 0 = never or unreadable)
+    bt=$(cat "$BACKUP_STATE" 2>/dev/null); [[ $bt =~ ^[0-9]+$ ]] || bt=0
+    echo "ai_health_chat_backup_last_success_timestamp_seconds $bt"
     q() { sqlite3 -readonly "$RAS_DB" "$1" 2>/dev/null; }
     ce=$(q "select coalesce(sum(err_count),0) from mc_event where err_type='Corrected' and datetime(substr(timestamp,1,19))>datetime('now','-1 day')")
     ue=$(q "select coalesce(sum(err_count),0) from mc_event where err_type!='Corrected' and datetime(substr(timestamp,1,19))>datetime('now','-7 day')")

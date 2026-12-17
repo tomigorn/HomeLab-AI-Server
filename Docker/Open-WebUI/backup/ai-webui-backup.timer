@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly 04:30 UTC: encrypted backup copy of Open WebUI's chat data (after the 04:17 uncensored purge)
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+Persistent=true
+RandomizedDelaySec=0
+
+[Install]
+WantedBy=timers.target
