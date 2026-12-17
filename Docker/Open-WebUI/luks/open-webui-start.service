@@ -1,7 +1,8 @@
 [Unit]
 Description=Start Open WebUI once its encrypted volume is mounted
 Requires=docker.service
-After=docker.service
+# blk-availability (lvm2) unmounts and closes every volume at shutdown; ordered after it, the container stops first
+After=docker.service blk-availability.service
 RequiresMountsFor=/srv/webui
 ConditionPathIsDirectory=/srv/webui/data
 
