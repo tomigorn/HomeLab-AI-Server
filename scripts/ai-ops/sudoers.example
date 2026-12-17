@@ -1,0 +1,7 @@
+# ai-ops: restricted operations account (no shell, no docker exec, no chat data). Install: sudo bash scripts/ai-ops/install.sh
+# Exact command lines only (no wildcards); NOEXEC: no pager or child program. Everything with arguments goes through the wrapper /usr/local/sbin/ai-ops.
+# Format sample. The real allow-list is private: scripts/ai-ops/secrets/sudoers (mode 600, not in git), installed as /etc/sudoers.d/ai-ops (root 0440).
+Cmnd_Alias AIOPS_EXAMPLE_UNIT = /usr/bin/systemctl status example-unit, /usr/bin/systemctl restart example-unit
+Cmnd_Alias AIOPS_WRAPPER = /usr/local/sbin/ai-ops
+ai-ops ALL=(root) NOPASSWD: NOEXEC: AIOPS_EXAMPLE_UNIT # leak-check: ok
+ai-ops ALL=(root) NOPASSWD: AIOPS_WRAPPER # leak-check: ok

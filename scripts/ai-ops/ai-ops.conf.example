@@ -1,0 +1,5 @@
+# Format sample. The real lists are private: scripts/ai-ops/secrets/ai-ops.conf (mode 600, not in git), installed as /etc/ai-ops.conf (root 0600).
+PROJECTS="Example-Project"
+LOG_CONTAINERS="example-container"
+UNITS="example-unit"
+TIMERS="example-unit"
