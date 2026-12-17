@@ -6,7 +6,7 @@ services:
 # LLAMA-SERVER ############################################
 # #########################################################
   llama-server:
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.1@sha256:e401af28fa80f68225d6190cec7e7d4c2743bb14cbfa0ec201a36abf12a4a620
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-v1.2.0@sha256:e9f4537d3414ae273e082ca8c75fef8f317d741d4e81a86dc43316c1b2110e33
     container_name: llama-server
     restart: unless-stopped
     # Router mode: no model on the command line; per-model flags live in models.ini
