@@ -15,4 +15,5 @@ Local LLM box `ai-server`: llama.cpp (Qwen4) and Open WebUI under `Docker/`, mea
 - Source of truth is this repo on fastpi; deploy by `rsync` (no `--delete`) to `ai@ai-server:HomeLab-AI-Server/`, then `sudo docker compose up -d` there.
 - Claude sessions use `ssh ai-server-ops` (account `ai-ops`, no root, allow-list in `scripts/ai-ops/`); deploys and anything as `ai` only by the owner or on his yes for that task (README "Access").
 - Secrets live in `Docker/*/secrets/` (gitignored, mode 600).
+- Sensitive lists and fixtures stay out of git too (image hard-block word lists and their test cases, the home IP and DDNS name): real data in `Docker/*/secrets/` or `/etc`, the repo holds only a sample with invented values.
 - Data placement: only public model files go unencrypted (`/srv/models`); anything else we download or produce goes to `/srv/bulk` or `/srv/webui` (LUKS) or RAM, see README "Data classes and where they live".
