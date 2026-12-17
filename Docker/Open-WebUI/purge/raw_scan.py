@@ -42,6 +42,8 @@ def kind(block):
     return "other"
 
 
-for m, blocks in blocks_with([a.lower().encode() for a in sys.argv[1:]]).items():
+# a marker "hex:<bytes>" is searched as raw bytes (e.g. a slice of an image file)
+args = {(bytes.fromhex(a[4:]) if a.startswith("hex:") else a.encode()).lower(): a[:20] for a in sys.argv[1:]}
+for m, blocks in blocks_with(list(args)).items():
     kinds = [kind(b) for b in blocks]
-    print(m.decode(), "other", kinds.count("other"), "journal", kinds.count("journal"), "bak", kinds.count("bak"))
+    print(args[m], "other", kinds.count("other"), "journal", kinds.count("journal"), "bak", kinds.count("bak"))

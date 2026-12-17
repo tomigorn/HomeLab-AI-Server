@@ -70,6 +70,8 @@ services:
       ENABLE_MEMORIES: "false"
       ENABLE_MEMORY_SYSTEM_CONTEXT: "false"
       ENABLE_IMAGE_PROMPT_GENERATION: "false"
+      # Image button only for the owner (presets owner-only, docs/specs/image-generation.md); the live value is set by functions/image_setup.py
+      USER_PERMISSIONS_FEATURES_IMAGE_GENERATION: "false"
       ENABLE_CALENDAR: "false"
       ENABLE_CALENDAR_SUBSCRIPTIONS: "false"
       ENABLE_CALENDAR_PUBLISHING: "false"

@@ -9,7 +9,7 @@
 #ai-status-pill{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:60;font:500 12px/1.2 system-ui,sans-serif;padding:5px 10px;border-radius:999px;border:1px solid rgba(127,127,127,.35);background:rgba(255,255,255,.92);color:#222;cursor:pointer;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.12)}
 .dark #ai-status-pill{background:rgba(30,30,30,.92);color:#eee}
 #ai-status-pill[data-state=free]{border-color:#22c55e}
-#ai-status-pill[data-state=busy],#ai-status-pill[data-state=switching]{border-color:#eab308}
+#ai-status-pill[data-state=busy],#ai-status-pill[data-state=switching],#ai-status-pill[data-state=image]{border-color:#eab308}
 #ai-status-pill[data-state=benchmark]{border-color:#ef4444}
 #ai-status-pill[data-state=unavailable],#ai-status-pill[data-state=offline]{color:#888;border-color:rgba(127,127,127,.35)}
 #ai-status-panel{position:fixed;top:44px;left:50%;transform:translateX(-50%);z-index:60;width:320px;max-width:calc(100vw - 16px);font:13px/1.35 system-ui,sans-serif;padding:12px 14px;border-radius:12px;border:1px solid rgba(127,127,127,.35);background:#fff;color:#222;box-shadow:0 6px 24px rgba(0,0,0,.18)}
@@ -78,6 +78,7 @@
       case 'busy': return [`🟡 busy: ${d.running} running, ${d.waiting} waiting`, `🟡 busy ${d.running}+${d.waiting}`];
       case 'benchmark': return ['🔴 benchmark running', '🔴 bench'];
       case 'switching': return ['🔄 switching model', '🔄 switch'];
+      case 'image': return [d.waiting ? `🎨 image being made, ${d.waiting} waiting` : '🎨 image being made', '🎨 image'];
       case 'offline': return ['⚪ AI not answering', '⚪ off'];
       default: return ['⚪ status unavailable', '⚪ n/a'];
     }
@@ -135,7 +136,7 @@
       panel.append(row('State', 'status unavailable'), el('div', 'note', 'The chat works as usual; only this status cannot be read right now.'));
       return;
     }
-    const state = { free: 'free', busy: 'busy', benchmark: 'benchmark running', switching: 'switching model', offline: 'AI not answering' }[d.state] || d.state;
+    const state = { free: 'free', busy: 'busy', benchmark: 'benchmark running', switching: 'switching model', image: 'image being made (chats wait)', offline: 'AI not answering' }[d.state] || d.state;
     panel.append(row('State', state));
     panel.append(row('Queue', `${d.running} running, ${d.waiting} waiting`));
     panel.append(row('Wait for a new request', d.state === 'free' ? 'none' : wait(d.wait_s)));

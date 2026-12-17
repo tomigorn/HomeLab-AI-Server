@@ -65,4 +65,24 @@ PY
 )
 echo "${p:-FAIL  privacy.scan: no output}"
 case "$p" in *FAIL*|'') fail=1;; esac
-[ $fail = 0 ] && echo "all ok" || { echo "FAILED: the banner X, the Activity feed or both Keep/Release buttons may be visible again (fix custom.css), or the usage pill is gone (loader.js, ai-status), or tool_privacy no longer sees the tools (privacy.*: tool arguments would leave unscrubbed, only web-fetch's own /search and /load rules still apply)"; exit 1; }
+# Images (functions/image_generate.py, image_setup.py, docs/specs/image-generation.md): the actions call Open WebUI's own image code; the ComfyUI connection must keep its workflows and stay on the queue's gate; users without the image button
+i=$(dk exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR $C python - 2>/dev/null <<'PY'
+import asyncio, inspect
+from open_webui.routers import images
+from open_webui.models.config import Config
+ok = lambda c, n: print(("ok    " if c else "FAIL  ") + n)
+ok(all(hasattr(images, f) for f in ("image_generations", "image_edits", "CreateImageForm", "EditImageForm")), "images.functions")
+ok("metadata" in inspect.signature(images.image_generations).parameters, "images.metadata-links-chat")
+async def main():
+    from open_webui.utils.images.connections import IMAGE_CONNECTIONS_CONFIG_KEY
+    c = next((x for x in await Config.get(IMAGE_CONNECTIONS_CONFIG_KEY) or [] if x.get("id") == "comfyui-local"), {})
+    ok(c.get("url") == "http://172.30.10.10:8188", "images.connection-via-gate")
+    ok(bool((c.get("config") or {}).get("workflow")) and bool((c.get("config") or {}).get("edit_workflow")), "images.workflows-kept")
+    perms = await Config.get("user.permissions") or {}
+    ok((perms.get("features") or {}).get("image_generation") is False, "images.users-no-button")
+asyncio.run(main())
+PY
+)
+echo "${i:-FAIL  images.scan: no output}"
+case "$i" in *FAIL*|'') fail=1;; esac
+[ $fail = 0 ] && echo "all ok" || { echo "FAILED: the banner X, the Activity feed or both Keep/Release buttons may be visible again (fix custom.css), or the usage pill is gone (loader.js, ai-status), or tool_privacy no longer sees the tools (privacy.*: tool arguments would leave unscrubbed, only web-fetch's own /search and /load rules still apply), or the image actions lost their hooks (images.*: rerun sudo ai-image-model set ..., bash functions/install.sh)"; exit 1; }
