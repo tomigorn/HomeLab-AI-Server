@@ -5,10 +5,10 @@
 
 # ---------------------------------------------------------
 # Profiles: name = what the AI passes; engines = SearXNG engine names (each needs an [engines.<name>] table below)
-# restricted = true: the engines are censored on political topics; a query with a sensitive (political) term from the private list goes to "standard" instead (hard rule in web-fetch, always for "dmca")
+# restricted = true: the engines are censored on political or other sensitive topics; a query with such a term goes to "standard" instead (hard rule in web-fetch, always for "dmca"; topic lists private, README "Search topics")
 # ---------------------------------------------------------
 [profiles.standard]
-description = "Western engines plus our own index; everything, incl. politics, drugs (default)"
+description = "Western engines plus our own index; everything, incl. political or other sensitive topics, drugs (default)"
 engines = ["yahoo", "mwmbl", "yacy"]
 
 [profiles.dmca]
@@ -40,6 +40,6 @@ enable_http = true
 timeout = 3.0
 weight = 0.3
 
-# Russian; only in "dmca" (censored on politics by its country's law); safe search off like every engine
+# Only in "dmca" (censored on political topics by its home country's law); safe search off like every engine
 [engines.yandex]
 checked = "2026-12-14: 4 of 4 test queries answered, relevant, from the VPN exit"

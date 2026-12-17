@@ -1,0 +1,11 @@
+# Sample with invented words. The real topic lists are private: fastpi secrets/search-topics.toml, ai-server /etc/web-vpn/search-topics.toml (README "Search topics").
+# A query to a restricted profile (dmca) holding one of these goes to "standard". Lower case; every list needs at least one entry.
+
+# whole words (letters and digits only)
+words = ["zorblax", "quibbit"]
+
+# any word starting with one of these
+stems = ["flarn"]
+
+# anywhere in the query, may hold spaces and punctuation
+phrases = ["blue moon treaty"]

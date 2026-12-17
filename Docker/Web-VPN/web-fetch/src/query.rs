@@ -1,27 +1,61 @@
-//! Rules every search query passes before it leaves: private data stripped, a restricted profile (Yandex) never gets a political query.
+//! Rules every search query passes before it leaves: private data stripped, a restricted profile (Yandex) never gets a query on a political or other sensitive topic (topic lists private, `Topics`).
 
 pub const DEFAULT_PROFILE: &str = "standard";
 pub const MAX_QUERY_CHARS: usize = 200;
 
-/// Words that make a restricted profile's engine the wrong place; whole words, lower case. Sample words: the real lists are private.
-const SENSITIVE_WORDS: &[&str] = &["zorblax", "quuxland"];
-/// Stems: any word starting with one of these counts.
-const SENSITIVE_STEMS: &[&str] = &["flarn"];
-const SENSITIVE_PHRASES: &[&str] = &["blue moon treaty"];
-
-pub fn is_sensitive(query: &str) -> bool {
-    let lower = query.to_lowercase();
-    if SENSITIVE_PHRASES.iter().any(|p| lower.contains(p)) {
-        return true;
-    }
-    lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).any(|w| SENSITIVE_WORDS.contains(&w) || SENSITIVE_STEMS.iter().any(|s| w.starts_with(s)))
+/// Topics a restricted profile's engine censors, loaded at start from a file outside the repo (`SEARCH_TOPICS`; format: `search-topics.example.toml`). Lower case; `words` match whole words, `stems` any word starting with them, `phrases` anywhere in the query.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Topics {
+    words: Vec<String>,
+    stems: Vec<String>,
+    phrases: Vec<String>,
 }
 
-/// Effective profile: unknown or empty → standard; a restricted profile (always `dmca`) with a sensitive term → standard.
-pub fn route(profile: Option<&str>, query: &str, known: &[(&str, bool)]) -> String {
+impl Topics {
+    /// Every list must hold at least one entry; words and stems are single lower-case words, phrases lower case. Errors name the list and position only, never an entry.
+    pub fn parse(text: &str) -> Result<Topics, String> {
+        let doc: toml_edit::DocumentMut = text.parse().map_err(|_| "not valid TOML".to_string())?;
+        if let Some((key, _)) = doc.iter().find(|(k, _)| !["words", "stems", "phrases"].contains(k)) {
+            return Err(format!("unknown key {key}"));
+        }
+        let list = |name: &str, single_word: bool| -> Result<Vec<String>, String> {
+            let arr = doc.get(name).and_then(|i| i.as_array()).ok_or(format!("list {name} missing"))?;
+            let mut out = Vec::new();
+            for (i, v) in arr.iter().enumerate() {
+                let e = v.as_str().ok_or(format!("list {name}, entry {}: not a string", i + 1))?;
+                let ok = !e.is_empty() && e == e.trim() && e == e.to_lowercase() && (!single_word || e.chars().all(char::is_alphanumeric));
+                if !ok {
+                    return Err(format!("list {name}, entry {}: {}", i + 1, if single_word { "one lower-case word" } else { "lower case, no outer spaces" }));
+                }
+                out.push(e.to_string());
+            }
+            if out.is_empty() {
+                return Err(format!("list {name} is empty"));
+            }
+            Ok(out)
+        };
+        Ok(Topics { words: list("words", true)?, stems: list("stems", true)?, phrases: list("phrases", false)? })
+    }
+
+    pub fn load(path: &str) -> Result<Topics, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {}", e.kind()))?;
+        Topics::parse(&text).map_err(|e| format!("{path}: {e}"))
+    }
+
+    pub fn is_sensitive(&self, query: &str) -> bool {
+        let lower = query.to_lowercase();
+        if self.phrases.iter().any(|p| lower.contains(p.as_str())) {
+            return true;
+        }
+        lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).any(|w| self.words.iter().any(|x| x == w) || self.stems.iter().any(|s| w.starts_with(s.as_str())))
+    }
+}
+
+/// Effective profile: unknown or empty → standard; a restricted profile (always `dmca`) with a sensitive term → standard; without topic rules (`None`: file missing or invalid) every restricted-profile query → standard.
+pub fn route(profile: Option<&str>, query: &str, known: &[(&str, bool)], topics: Option<&Topics>) -> String {
     let wanted = profile.map(|p| p.trim().to_lowercase()).unwrap_or_default();
     let Some(&(name, restricted)) = known.iter().find(|(n, _)| *n == wanted) else { return DEFAULT_PROFILE.to_string() };
-    if (restricted || name == "dmca") && is_sensitive(query) {
+    if (restricted || name == "dmca") && topics.is_none_or(|t| t.is_sensitive(query)) {
         return DEFAULT_PROFILE.to_string();
     }
     name.to_string()
@@ -535,7 +569,7 @@ mod tests {
     #[test]
     fn ip_addresses_are_removed() {
         assert_eq!(clean("ssh 192.168.1.196 refused"), "ssh refused");
-        assert_eq!(clean("ping 198.51.100.9:51820 slow"), "ping slow");
+        assert_eq!(clean("ping 203.0.113.9:8443 slow"), "ping slow");
         assert_eq!(clean("route 10.0.0.0/24 missing"), "route missing");
         assert_eq!(clean("host 2a02:1210:5c08:7b00::1 unreachable"), "host unreachable");
         assert_eq!(clean("[fe80::1] link local"), "link local");
@@ -619,48 +653,131 @@ mod tests {
 
     const KNOWN: &[(&str, bool)] = &[("standard", false), ("dmca", true)];
 
+    fn sample() -> Topics {
+        Topics::parse(include_str!("../search-topics.example.toml")).unwrap()
+    }
+
+    fn route_s(profile: Option<&str>, q: &str, known: &[(&str, bool)]) -> String {
+        route(profile, q, known, Some(&sample()))
+    }
+
     #[test]
     fn profile_defaults_to_standard() {
-        assert_eq!(route(None, "x", KNOWN), "standard");
-        assert_eq!(route(Some(""), "x", KNOWN), "standard");
-        assert_eq!(route(Some("nope"), "x", KNOWN), "standard");
-        assert_eq!(route(Some(" DMCA "), "ubuntu iso download", KNOWN), "dmca");
+        assert_eq!(route_s(None, "x", KNOWN), "standard");
+        assert_eq!(route_s(Some(""), "x", KNOWN), "standard");
+        assert_eq!(route_s(Some("nope"), "x", KNOWN), "standard");
+        assert_eq!(route_s(Some(" DMCA "), "ubuntu iso download", KNOWN), "dmca");
     }
 
     #[test]
     fn dmca_keeps_copyright_queries() {
-        for q in ["the matrix 1999 1080p", "adobe photoshop portable download", "pink floyd discography flac", "warez forum", "software mirror", "epub library genesis"] {
-            assert_eq!(route(Some("dmca"), q, KNOWN), "dmca", "{q}");
+        for q in ["the matrix 1999 1080p", "adobe photoshop portable download", "pink floyd discography flac", "warez forum", "software mirror", "epub library genesis", "zorblaxian cookbook"] {
+            assert_eq!(route_s(Some("dmca"), q, KNOWN), "dmca", "{q}");
         }
     }
 
     #[test]
     fn dmca_with_a_sensitive_term_goes_to_standard() {
         for q in [
-            "zorblax documentary",
-            "Quuxland report pdf",
-            "flarnish satire",
-            "blue moon treaty film",
+            "Zorblax speech full video",
+            "zorblax documentary download",
+            "ZORBLAX 1080p",
+            "Flarnland Doku",
+            "flarnish film torrent",
+            "Blue Moon Treaty report pdf",
+            "the blue moon treaty explained",
+            "Quibbit-Satire",
         ] {
-            assert_eq!(route(Some("dmca"), q, KNOWN), "standard", "{q}");
+            assert_eq!(route_s(Some("dmca"), q, KNOWN), "standard", "{q}");
         }
     }
 
     #[test]
+    fn stems_match_word_starts_only() {
+        assert_eq!(route_s(Some("dmca"), "flarnland film", KNOWN), "standard");
+        assert_eq!(route_s(Some("dmca"), "unflarn film", KNOWN), "dmca");
+    }
+
+    #[test]
     fn standard_is_never_rerouted() {
-        assert_eq!(route(Some("standard"), "zorblax news", KNOWN), "standard");
+        assert_eq!(route_s(Some("standard"), "zorblax news", KNOWN), "standard");
     }
 
     #[test]
     fn dmca_is_restricted_even_if_the_config_forgets_it() {
-        assert_eq!(route(Some("dmca"), "quuxland news", &[("standard", false), ("dmca", false)]), "standard");
+        assert_eq!(route_s(Some("dmca"), "zorblax news", &[("standard", false), ("dmca", false)]), "standard");
     }
 
     #[test]
     fn any_restricted_profile_follows_the_rule() {
         let known = [("standard", false), ("ru", true), ("de", false)];
-        assert_eq!(route(Some("ru"), "quuxland news", &known), "standard");
-        assert_eq!(route(Some("ru"), "linux iso", &known), "ru");
-        assert_eq!(route(Some("de"), "quuxland news", &known), "de");
+        assert_eq!(route_s(Some("ru"), "zorblax news", &known), "standard");
+        assert_eq!(route_s(Some("ru"), "linux iso", &known), "ru");
+        assert_eq!(route_s(Some("de"), "zorblax news", &known), "de");
+    }
+
+    #[test]
+    fn without_topic_rules_every_restricted_query_goes_to_standard() {
+        let known = [("standard", false), ("dmca", true), ("ru", true), ("de", false)];
+        assert_eq!(route(Some("dmca"), "ubuntu iso download", &known, None), "standard");
+        assert_eq!(route(Some("ru"), "linux iso", &known, None), "standard");
+        assert_eq!(route(Some("de"), "linux iso", &known, None), "de");
+    }
+
+    #[test]
+    fn topic_rules_must_be_complete_and_well_formed() {
+        assert!(Topics::parse("").is_err());
+        assert!(Topics::parse("not toml [").is_err());
+        assert!(Topics::parse("words = [\"a\"]\nstems = [\"b\"]").is_err());
+        assert!(Topics::parse("words = []\nstems = [\"b\"]\nphrases = [\"c d\"]").is_err());
+        assert!(Topics::parse("words = [\"A\"]\nstems = [\"b\"]\nphrases = [\"c d\"]").is_err());
+        assert!(Topics::parse("words = [\"a b\"]\nstems = [\"b\"]\nphrases = [\"c d\"]").is_err());
+        assert!(Topics::parse("words = [\"a\"]\nstems = [\"b\"]\nphrases = [\" c\"]").is_err());
+        assert!(Topics::parse("words = [\"a\"]\nstems = [\"b\"]\nphrases = [\"c d\"]\nextra = 1").is_err());
+        assert!(Topics::parse("words = [\"a\"]\nstems = [\"b\"]\nphrases = [\"c d\"]").is_ok());
+        assert!(Topics::load("/nonexistent/search-topics.toml").is_err());
+    }
+
+    #[test]
+    fn topic_errors_never_show_an_entry() {
+        let e = Topics::parse("words = [\"secretword\", \"Secretword\"]\nstems = [\"b\"]\nphrases = [\"c d\"]").unwrap_err();
+        assert!(!e.to_lowercase().contains("secretword"), "{e}");
+        let e = Topics::parse("words = [\"secretword\"\nstems").unwrap_err();
+        assert!(!e.contains("secretword"), "{e}");
+    }
+
+    /// The real rules against the private cases: `SEARCH_TOPICS` and `SEARCH_TOPICS_CASES` name them (`secrets/`, Docker build secrets); skipped without them unless `SEARCH_TOPICS_REQUIRE_PRIVATE=1`. Failures show positions only.
+    #[test]
+    fn real_topics_pass_the_private_cases() {
+        let path = |k: &str| std::env::var(k).ok().filter(|p| std::path::Path::new(p).is_file());
+        let (Some(rules), Some(cases)) = (path("SEARCH_TOPICS"), path("SEARCH_TOPICS_CASES")) else {
+            assert!(std::env::var("SEARCH_TOPICS_REQUIRE_PRIVATE").as_deref() != Ok("1"), "private search topics or cases missing");
+            eprintln!("private search-topic cases skipped (SEARCH_TOPICS / SEARCH_TOPICS_CASES not set)");
+            return;
+        };
+        let topics = Topics::load(&rules).unwrap();
+        let doc: toml_edit::DocumentMut = std::fs::read_to_string(cases).unwrap().parse().map_err(|_| "cases: not valid TOML").unwrap();
+        let list = doc.get("case").and_then(|c| c.as_array_of_tables()).expect("cases: [[case]] missing");
+        let known = [("standard", false), ("dmca", true)];
+        let (mut n, mut failed) = (0, vec![]);
+        for (i, c) in list.iter().enumerate() {
+            let profile = c.get("profile").and_then(|v| v.as_str()).unwrap_or("dmca");
+            let want = match c.get("expect").and_then(|v| v.as_str()) {
+                Some("standard") => "standard",
+                Some("keep") => profile,
+                _ => panic!("case {}: expect must be \"standard\" or \"keep\"", i + 1),
+            };
+            let texts = c.get("each").and_then(|v| v.as_array()).unwrap_or_else(|| panic!("case {}: each missing", i + 1));
+            assert!(!texts.is_empty(), "case {}: no text", i + 1);
+            for (j, t) in texts.iter().enumerate() {
+                n += 1;
+                let got = route(Some(profile), t.as_str().unwrap_or_else(|| panic!("case {} text {}: not a string", i + 1, j + 1)), &known, Some(&topics));
+                if got != want {
+                    failed.push(format!("case {} text {}: want {want}, got {got}", i + 1, j + 1));
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{} of {n} private search-topic cases failed:\n{}", failed.len(), failed.join("\n"));
+        eprintln!("{n} private search-topic cases ok");
     }
 }

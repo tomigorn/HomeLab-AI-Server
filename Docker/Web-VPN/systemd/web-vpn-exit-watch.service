@@ -7,6 +7,8 @@ Requires=docker.service
 Type=oneshot
 # HOME_IP_HOST: the home DDNS name (private, not in the repo)
 EnvironmentFile=/home/ai/HomeLab-AI-Server/Docker/Web-VPN/secrets/home-ip.env
+# VPN_EXIT_ORGS: the VPN provider's organisation (private); missing = every exit refused
+EnvironmentFile=/home/ai/HomeLab-AI-Server/Docker/Web-VPN/.env
 ExecStart=/usr/local/bin/web-fetch exit-watch
 StateDirectory=web-vpn-exit-watch
 ProtectSystem=strict

@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn public_addresses_pass() {
-        for ip in [v4("1.1.1.1"), v4("185.159.157.1"), v6("2606:4700::1111")] {
+        for ip in [v4("1.1.1.1"), v4("9.9.9.9"), v6("2606:4700::1111")] {
             assert!(is_public(ip), "{ip}");
         }
     }

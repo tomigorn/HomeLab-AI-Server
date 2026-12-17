@@ -214,7 +214,7 @@ fn list(web_vpn: &Path, cfg: &Config, base: &str, all: bool) -> Result<(), Strin
     let answer = exit_check().ok().and_then(|_| searx(8080, "weather forecast", &engines));
     let states = answer.as_ref().map(|a| engines::live(&engines, a)).unwrap_or_default();
     for p in cfg.profiles() {
-        println!("{}{}", p.name, if p.restricted { " (restricted: political queries go to standard)" } else { "" });
+        println!("{}{}", p.name, if p.restricted { " (restricted: sensitive queries go to standard)" } else { "" });
         for e in &p.engines {
             let state = match states.iter().find(|(n, _)| n == e).map(|(_, s)| s) {
                 Some(Live::Results(n)) => format!("answers ({n} results)"),

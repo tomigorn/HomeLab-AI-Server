@@ -1,7 +1,5 @@
 use std::net::IpAddr;
 
-pub const DEFAULT_ORGS: &str = "Example VPN AG";
-
 #[derive(Debug, PartialEq)]
 pub enum ExitRefusal {
     ExitUnknown,
@@ -23,6 +21,7 @@ pub fn parse_public_ip(body: &[u8]) -> PublicIp {
     PublicIp { ip: field("public_ip"), organization: field("organization") }
 }
 
+/// `VPN_EXIT_ORGS` (private, `.env`): comma-separated organisations of the VPN provider; empty or missing = every exit refused.
 pub fn allowed_orgs(list: &str) -> Vec<String> {
     list.split(',').map(str::trim).filter(|o| !o.is_empty()).map(String::from).collect()
 }
@@ -87,13 +86,15 @@ mod tests {
         PublicIp { ip: Some(ip.into()), organization: Some(org.into()) }
     }
 
+    const ORGS: &str = "Example VPN AG";
+
     fn orgs() -> Vec<String> {
-        allowed_orgs(DEFAULT_ORGS)
+        allowed_orgs(ORGS)
     }
 
     #[test]
     fn gluetun_answer_is_read() {
-        let body = br#"{"public_ip":"198.51.100.9","region":"Example","country":"Exampleland","organization":"Example VPN AG"}"#;
+        let body = br#"{"public_ip":"198.51.100.9","region":"Example Region","country":"Example Country","organization":"Example VPN AG"}"#;
         assert_eq!(parse_public_ip(body), exit("198.51.100.9", "Example VPN AG"));
         assert_eq!(parse_public_ip(b"{}"), PublicIp::default());
         assert_eq!(parse_public_ip(b"404 page not found"), PublicIp::default());
@@ -104,6 +105,12 @@ mod tests {
     fn org_list_is_trimmed_and_skips_empty_entries() {
         assert_eq!(allowed_orgs(" Example VPN AG , Other VPN Ltd,,"), vec!["Example VPN AG".to_string(), "Other VPN Ltd".to_string()]);
         assert!(allowed_orgs("").is_empty());
+        assert!(allowed_orgs(" , ").is_empty());
+    }
+
+    #[test]
+    fn no_allowed_org_refuses_every_exit() {
+        assert_eq!(verdict(&exit("198.51.100.9", "Example VPN AG"), Some(HOME), &allowed_orgs("")), Err(ExitRefusal::NotVpnProvider));
     }
 
     #[test]
@@ -121,15 +128,15 @@ mod tests {
     #[test]
     fn org_with_an_asn_prefix_is_the_same_provider() {
         assert_eq!(verdict(&exit("198.51.100.9", "AS64500 Example VPN AG"), Some(HOME), &orgs()), Ok(()));
-        assert_eq!(verdict(&exit("198.51.100.23", "AS64511 Example Telecom AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
-        assert_eq!(verdict(&exit("198.51.100.23", "AS64500 Not Example VPN AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
-        assert_eq!(verdict(&exit("198.51.100.23", "ASX Example VPN AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
+        assert_eq!(verdict(&exit("198.51.100.200", "AS64501 Example Telecom AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
+        assert_eq!(verdict(&exit("198.51.100.200", "AS64500 Not Example VPN AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
+        assert_eq!(verdict(&exit("198.51.100.200", "ASX Example VPN AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
     }
 
     #[test]
     fn exit_outside_the_vpn_provider_is_refused() {
-        assert_eq!(verdict(&exit("198.51.100.23", "Example Telecom AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
-        assert_eq!(verdict(&exit("198.51.100.23", "Not Example VPN AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
+        assert_eq!(verdict(&exit("198.51.100.200", "Example Telecom AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
+        assert_eq!(verdict(&exit("198.51.100.200", "Not Example VPN AG"), Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
         assert_eq!(verdict(&PublicIp { ip: Some("198.51.100.9".into()), organization: None }, Some(HOME), &orgs()), Err(ExitRefusal::NotVpnProvider));
         assert_eq!(verdict(&exit("198.51.100.9", "Example VPN AG"), Some(HOME), &[]), Err(ExitRefusal::NotVpnProvider));
     }

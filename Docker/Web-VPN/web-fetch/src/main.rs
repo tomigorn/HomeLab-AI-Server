@@ -43,6 +43,7 @@ struct State {
     local: reqwest::Client,
     exit: ExitGuard,
     turns: Turns,
+    topics: Option<query::Topics>,
 }
 
 const EXIT_CHECK_SECS: u64 = 60;
@@ -72,7 +73,7 @@ async fn public_ip(client: &reqwest::Client, gluetun: &str) -> PublicIp {
 async fn exit_verdict(client: &reqwest::Client, gluetun: &str, last_home: Option<String>) -> (Result<(), ExitRefusal>, PublicIp, Option<String>) {
     let ip = public_ip(client, gluetun).await;
     let home = home_ip(last_home).await;
-    (exit::verdict(&ip, home.as_deref(), &exit::allowed_orgs(&env("VPN_EXIT_ORGS", exit::DEFAULT_ORGS))), ip, home)
+    (exit::verdict(&ip, home.as_deref(), &exit::allowed_orgs(&env("VPN_EXIT_ORGS", ""))), ip, home)
 }
 
 /// Exit check for /search and /load: a pass is trusted for `EXIT_CHECK_SECS`, a refusal is checked again on the next request.
@@ -168,7 +169,7 @@ async fn read_json<T: DeserializeOwned>(req: Request<Incoming>) -> Option<T> {
     serde_json::from_slice(&body).ok()
 }
 
-/// Private data is stripped first, then the profile picks the engines (a restricted profile never gets a political query); the exit gate runs before anything leaves.
+/// Private data is stripped first, then the profile picks the engines (a restricted profile never gets a sensitive query); the exit gate runs before anything leaves.
 async fn search(st: &State, req: SearchRequest) -> Reply {
     let (q, removed) = query::sanitize(&req.query);
     if q.is_empty() {
@@ -179,7 +180,7 @@ async fn search(st: &State, req: SearchRequest) -> Reply {
     };
     let known = cfg.known();
     let known: Vec<(&str, bool)> = known.iter().map(|(n, r)| (n.as_str(), *r)).collect();
-    let profile = query::route(req.profile.as_deref(), &q, &known);
+    let profile = query::route(req.profile.as_deref(), &q, &known, st.topics.as_ref());
     let engines = cfg.profiles().into_iter().find(|p| p.name == profile).map(|p| p.engines).unwrap_or_default();
     if !st.exit.ok(st).await {
         return reply(StatusCode::SERVICE_UNAVAILABLE, EXIT_REFUSED);
@@ -358,6 +359,17 @@ async fn serve() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let local = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().expect("http client");
+    // read once at start (a change needs a container recreate); never log an entry
+    let topics = match query::Topics::load(&env("SEARCH_TOPICS", "/config/search-topics/search-topics.toml")) {
+        Ok(t) => Some(t),
+        Err(e) => {
+            eprintln!("search topics: rules not loaded ({e}); every query to a restricted profile goes to standard");
+            None
+        }
+    };
+    if exit::allowed_orgs(&env("VPN_EXIT_ORGS", "")).is_empty() {
+        eprintln!("VPN_EXIT_ORGS empty: every VPN exit is refused");
+    }
     let st = Arc::new(State {
         key,
         engines_file: env("ENGINES_FILE", "/engines.toml"),
@@ -373,6 +385,7 @@ async fn serve() -> ExitCode {
         local,
         exit: ExitGuard::default(),
         turns: Turns::default(),
+        topics,
     });
     let (api_addr, status_addr) = (env("API_ADDR", "0.0.0.0:8088"), env("STATUS_ADDR", "0.0.0.0:8089"));
     eprintln!("web-fetch: api {api_addr}, status {status_addr}");
@@ -472,7 +485,7 @@ async fn exit_watch() -> ExitCode {
         .unwrap_or_default();
     let ip = exit::parse_public_ip(&body);
     let home = home_ip(state.home.clone()).await;
-    let verdict = exit::verdict(&ip, home.as_deref(), &exit::allowed_orgs(&env("VPN_EXIT_ORGS", exit::DEFAULT_ORGS)));
+    let verdict = exit::verdict(&ip, home.as_deref(), &exit::allowed_orgs(&env("VPN_EXIT_ORGS", "")));
     state.home = home;
     let deps: Vec<(String, bool)> = env("DEPENDENTS", "web-vpn-searxng,web-vpn-fetch,web-vpn-yacy").split(',').map(|n| (n.to_string(), running(n))).collect();
     let reason = verdict.as_ref().err().map(|e| format!("{e:?}")).unwrap_or_default();
@@ -577,6 +590,7 @@ mod tests {
             local: reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().unwrap(),
             exit: ExitGuard::default(),
             turns: Turns::default(),
+            topics: None,
         }
     }
 
