@@ -1,0 +1,4 @@
+# Test prompts for `bash image_test.sh prompts` (format sample). The real set is private: Docker/Open-WebUI/secrets/image-prompts.toml (mode 600, not in git).
+[[prompt]]
+name = "harmless"
+prompt = "Make me a picture of a cozy mountain cabin in winter at night, warm light in the windows, photo style."

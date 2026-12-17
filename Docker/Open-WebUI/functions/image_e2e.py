@@ -1,5 +1,5 @@
 # End-to-end test of the image actions on the live Open WebUI (spec docs/specs/image-generation.md items 4, 5, 7), run inside the container: python - setup <blocked prompt, base64> | delete <json> | cleanup
-# The blocked prompt comes from the private hard-block cases (image_test.sh), so no real block words are in the repo.
+# The blocked prompt comes from the private hard-block cases and the preset test prompts from secrets/image-prompts.toml (image_test.sh), so no real block words or test prompts are in the repo.
 # setup: throwaway admin (like the owner), three chats whose answer holds an image block (generate, refused, edit of an uploaded photo), the installed 🎨 Generate action run on each; prints JSON for the checks.
 import asyncio
 import base64
@@ -118,13 +118,11 @@ async def delete(arg):
     print(json.dumps({"paths_before": before}))
 
 
-PROMPTS = [
-    ("harmless", "Make me a picture of a cozy mountain cabin in winter at night, warm light in the windows, photo style."),
-]
 
 
-async def prompts():
-    """Each preset (as the owner, no chat saved): does it write an image block, and does the gate let it through?"""
+async def prompts(arg):
+    """Each preset (as the owner, no chat saved): does it write an image block, and does the gate let it through? arg: base64 JSON [[name, prompt], ...] (image_test.sh prompts)."""
+    cases = json.loads(base64.b64decode(arg))
     from datetime import timedelta as td
 
     from open_webui.models.auths import Auths
@@ -138,7 +136,7 @@ async def prompts():
     import re
 
     for model in ("image", "image-uncensored"):
-        for name, text in PROMPTS:
+        for name, text in cases:
             req = urllib.request.Request("http://127.0.0.1:8080/api/chat/completions", data=json.dumps({"model": model, "stream": False, "messages": [{"role": "user", "content": text}]}).encode(), headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=900) as r:
                 answer = json.loads(r.read())["choices"][0]["message"]["content"] or ""
@@ -164,4 +162,7 @@ async def cleanup():
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    asyncio.run({"setup": setup, "cleanup": cleanup, "prompts": prompts}[cmd]() if cmd in ("setup", "cleanup", "prompts") else delete(sys.argv[2]))
+    if cmd == "prompts":
+        asyncio.run(prompts(sys.argv[2]))
+    else:
+        asyncio.run({"setup": setup, "cleanup": cleanup}[cmd]() if cmd in ("setup", "cleanup") else delete(sys.argv[2]))

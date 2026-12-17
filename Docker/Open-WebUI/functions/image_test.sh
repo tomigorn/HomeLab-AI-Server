@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
-# End-to-end test of the image flow on the live stack (spec docs/specs/image-generation.md items 4, 5, 7) with a throwaway admin: 🎨 Generate makes an image, a minor prompt is refused, an uploaded photo is edited; then the chats are deleted and the images, the photo and the prompt marker must be gone from the data volume and from the raw encrypted volume. Uses the GPU (~2 min). Run on fastpi: bash image_test.sh
+# End-to-end test of the image flow on the live stack (spec docs/specs/image-generation.md items 4, 5, 7) with a throwaway admin: 🎨 Generate makes an image, a minor prompt is refused, an uploaded photo is edited; then the chats are deleted and the images, the photo and the prompt marker must be gone from the data volume and from the raw encrypted volume. Uses the GPU (~2 min). Run on fastpi: bash image_test.sh (bash image_test.sh prompts: does each preset write an image block for the test prompts)
 set -euo pipefail
 here="$(dirname "$(readlink -f "$0")")"
 run() { ssh ai-server-direct "sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - $*" < "$here/image_e2e.py" 2>/dev/null; }
+if [ "${1:-}" = prompts ]; then
+  # preset test prompts: private secrets/image-prompts.toml, else the harmless sample
+  f="$here/../secrets/image-prompts.toml"; [ -r "$f" ] || f="$here/image-prompts.example.toml"
+  run prompts "$(python3 -c 'import base64,json,sys,tomllib;print(base64.b64encode(json.dumps([[c["name"],c["prompt"]] for c in tomllib.load(open(sys.argv[1],"rb"))["prompt"]]).encode()).decode())' "$f")" | grep '^{'
+  exit
+fi
 cases="$here/../../Llama-Queue/secrets/imageblock-cases.toml"
 [ -r "$cases" ] || { echo "FAIL  private hard-block cases missing: $cases"; exit 1; }
 blocked=$(python3 -c 'import base64,sys,tomllib;print(base64.b64encode(tomllib.load(open(sys.argv[1],"rb"))["e2e"]["blocked"].encode()).decode())' "$cases")

@@ -215,6 +215,7 @@ bash post-update-check.sh                                # on ai-server: custom.
 bash purge/install.sh                                    # install/enable both purge timers
 bash purge/test.sh                                       # end-to-end, throwaway user: 8-day-old chats (plain, archived, pinned, unpinned), delete by hand, checks DB, disk, vectors, marker scan
 bash functions/image_test.sh                             # images end-to-end (GPU, ~2 min), throwaway admin: generate, refused, edit; delete; files, marker and raw volume clean
+bash functions/image_test.sh prompts                     # both image presets on the test prompts: image block written? gate verdict? Prompts private in secrets/image-prompts.toml (600, not in git), else the sample functions/image-prompts.example.toml
 ssh ai-server-direct 'sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - --dry-run' < purge/purge.py   # what it would delete
 ssh ai-server-direct 'sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python -' < privacy_check.py         # two throwaway users + admin try to reach each other's data, voice permissions, banner
 ssh ai-server-direct 'sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python -' < voice_off.py             # voice permissions off (live DB)
