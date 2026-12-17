@@ -10,6 +10,9 @@ Type=oneshot
 TimeoutStartSec=6min
 ExecStartPre=/bin/sh -c 'for i in $$(seq 60); do [ "$$(docker inspect -f {{.State.Running}} web-vpn-gluetun 2>/dev/null)" = true ] && exit 0; sleep 5; done; echo "gluetun not running (Web-VPN paused?): YaCy stays stopped"; exit 1'
 ExecStart=/usr/bin/docker start web-vpn-yacy
+RemainAfterExit=yes
+ExecStop=/usr/bin/docker stop -t 60 web-vpn-yacy
+TimeoutStopSec=90
 
 [Install]
 WantedBy=srv-bulk.mount

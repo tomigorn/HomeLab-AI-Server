@@ -8,6 +8,9 @@ ConditionPathIsDirectory=/srv/webui/data
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/docker start open-webui
+RemainAfterExit=yes
+ExecStop=/usr/bin/docker stop -t 60 open-webui
+TimeoutStopSec=90
 
 [Install]
 WantedBy=srv-webui.mount
