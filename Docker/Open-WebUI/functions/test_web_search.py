@@ -90,10 +90,10 @@ class WebSearchTool(unittest.TestCase):
         self.assertEqual(out["results"][1]["content"], "The Linux kernel is")
 
     def test_search_is_shown_with_the_profile_web_fetch_used(self):
-        FakeWebFetch.answer = {**ANSWER, "profile": "standard", "query": "zorblax film"}
-        self.search("zorblax film", profile="dmca")
+        FakeWebFetch.answer = {**ANSWER, "profile": "standard", "query": "zorblax documentary"}
+        self.search("zorblax documentary", profile="dmca")
         done = self.statuses()[-1]
-        self.assertEqual(done["description"], '🔎 searched (standard): "zorblax film"')
+        self.assertEqual(done["description"], '🔎 searched (standard): "zorblax documentary"')
         self.assertTrue(done["done"])
         sources = [e["data"] for e in self.events if e["type"] == "source"]
         self.assertEqual([s["metadata"][0]["url"] for s in sources], ["https://www.kernel.org/", "https://en.wikipedia.org/wiki/Linux_kernel"])

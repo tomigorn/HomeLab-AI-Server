@@ -30,12 +30,13 @@ HOW TO WRITE THE QUERY
 
 WHICH PROFILE
 - "standard" (default): Western engines plus our own index. Use it for
-  everything, including politics, criticism of any government,
-  drugs, sexuality, religion, weapons law, health, and any controversial topic.
+  everything, including political or other sensitive topics, criticism of
+  any government, drugs, sexuality, religion, weapons law, health, and any
+  controversial topic.
 - "dmca": only for finding content that Western engines remove for copyright
   reasons (films, series, music, books, software downloads, mirrors).
-  Never use "dmca" for political or other sensitive
-  topics: that engine is censored on those.
+  Never use "dmca" for political or other sensitive topics: that engine is
+  censored on those.
 If unsure, use "standard".
 
 AFTER SEARCHING
