@@ -48,13 +48,16 @@ struct State {
 const EXIT_CHECK_SECS: u64 = 60;
 const EXIT_REFUSED: &str = r#"{"error":"VPN exit check failed"}"#;
 
-/// Home address to compare the exit with: `HOME_IP`, else `HOME_IP_HOST` resolved (inside the netns: through the tunnel's DNS); the last known value is kept when a lookup fails.
+/// Home address to compare the exit with: `HOME_IP`, else `HOME_IP_HOST` (the home DDNS name, private: `secrets/home-ip.env`) resolved (inside the netns: through the tunnel's DNS); the last known value is kept when a lookup fails.
 async fn home_ip(last: Option<String>) -> Option<String> {
     let fixed = env("HOME_IP", "");
     if !fixed.trim().is_empty() {
         return Some(fixed.trim().to_string());
     }
     let host = env("HOME_IP_HOST", "");
+    if host.trim().is_empty() {
+        return last;
+    }
     let found = tokio::net::lookup_host((host.as_str(), 0)).await.ok().and_then(|mut a| a.next()).map(|a| a.ip().to_string());
     found.or(last)
 }
