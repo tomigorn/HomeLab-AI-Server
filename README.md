@@ -9,6 +9,7 @@ Local LLM box for chat and coding: llama.cpp + Open WebUI on `ai-server` (192.16
 | Boot | Samsung 850 EVO 500 GB, `/` |
 | Models | Crucial MX300 1 TB, ext4 `/srv/models` (fstab by UUID, `nofail`) |
 | Bulk | WD Black 2 TB, `/srv/bulk`: LUKS2 + Clevis/Tang since 2026-12-14 (see Encryption; old drive: never the only copy) |
+| Network | lower LAN port = OS LAN (`eno2`); upper LAN port = IPMI (a cable there boots without network) |
 | Power | Tuya plug "ai" in Home Assistant (`switch.ai_socket`); BIOS powers on after AC loss |
 
 ## Software
