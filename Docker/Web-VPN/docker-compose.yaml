@@ -112,6 +112,7 @@ services:
         - search_topics_cases
     image: web-fetch:1.4.0
     container_name: web-vpn-fetch
+    user: "65060:65060"   # the image's own USER, stated for the container policy
     restart: unless-stopped
     mem_limit: 256m
     network_mode: service:gluetun

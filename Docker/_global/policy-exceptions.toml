@@ -1,0 +1,91 @@
+# Exceptions to the container policy (scripts/policy_check.py, same file as fastpi's), reviewed like code.
+# One [[exception]] per project/service/rule; reason is required. Remove the entry with the fix: a stale entry fails the check.
+# Rules: ipv4_address user user_unique cap_drop no_new_privileges healthcheck image_pinned env_secret
+
+# --- GPU: the NVIDIA runtime and DCGM
+[[exception]]
+project = "GPU-Exporter"
+service = "dcgm-exporter"
+rule = "user"
+reason = "GPU: DCGM profiling counters need root (image runs root:root); loopback port only, behind the TLS proxy"
+
+[[exception]]
+project = "GPU-Exporter"
+service = "dcgm-exporter"
+rule = "cap_drop"
+reason = "GPU: root image with Docker's default capabilities; cap_drop ALL not yet tested against the DCGM counters (backlog)"
+
+[[exception]]
+project = "GPU-Exporter"
+service = "dcgm-exporter"
+rule = "healthcheck"
+reason = "distroless image: no shell or HTTP client for a probe; ai-stats on fastpi alerts when its /metrics stops"
+
+[[exception]]
+project = "Llama-Cpp"
+service = "llama-server"
+rule = "user"
+reason = "official llama.cpp CUDA image runs as root; non-root needs the models and the ai-owned 0600 key file readable by a dedicated uid (backlog: own uid + group-readable key)"
+
+[[exception]]
+project = "Llama-Cpp"
+service = "llama-server"
+rule = "cap_drop"
+reason = "root without DAC_OVERRIDE cannot read the ai-owned 0600 key file; goes with the user fix (backlog)"
+
+# --- Shared llama key file (Llama-Cpp/secrets/api-keys, owner ai 1000, 0600)
+[[exception]]
+project = "Llama-Task"
+service = "llama-task"
+rule = "user"
+reason = "official llama.cpp image runs as root; same key-file ownership as llama-server (backlog: own uid + group-readable key)"
+
+[[exception]]
+project = "Llama-Task"
+service = "llama-task"
+rule = "cap_drop"
+reason = "root without DAC_OVERRIDE cannot read the ai-owned 0600 key file; goes with the user fix (backlog)"
+
+[[exception]]
+project = "AI-Status"
+service = "ai-status"
+rule = "user"
+reason = "own image runs as 1000:1000 (= host user ai) to read the ai-owned 0600 llama key file (backlog: own uid + group-readable key)"
+
+[[exception]]
+project = "Llama-Queue"
+service = "llama-queue"
+rule = "user"
+reason = "own image runs as 1000:1000 (= host user ai) to read the ai-owned 0600 llama key file (backlog: own uid + group-readable key)"
+
+# --- Open WebUI: data on the LUKS file, owned by root since the move; env-only settings
+[[exception]]
+project = "Open-WebUI"
+service = "open-webui"
+rule = "user"
+reason = "runs as 0:0 with cap_drop ALL; non-root needs a chown of the encrypted data dir (/srv/webui), a one-way change with the chat backup first (backlog)"
+
+[[exception]]
+project = "Open-WebUI"
+service = "open-webui"
+rule = "env_secret"
+reason = "Open WebUI reads EXTERNAL_WEB_LOADER_API_KEY, EXTERNAL_WEB_SEARCH_API_KEY, OAUTH_CLIENT_SECRET, OPENAI_API_KEY, WEBUI_ADMIN_PASSWORD, WEBUI_SECRET_KEY only from the environment (no _FILE); values in the gitignored .env (0600)"
+
+# --- Web-VPN
+[[exception]]
+project = "Web-VPN"
+service = "gluetun"
+rule = "user"
+reason = "root by design: creates tun + iptables rules (as fastpi mouse/gluetun)"
+
+[[exception]]
+project = "Web-VPN"
+service = "searxng"
+rule = "env_secret"
+reason = "SearXNG takes its secret_key from SEARXNG_SECRET (or settings.yml, which would put it in the repo); value in the gitignored .env"
+
+[[exception]]
+project = "Web-VPN"
+service = "web-fetch"
+rule = "env_secret"
+reason = "web-fetch 1.4.0 reads API_KEY and YACY_ADMIN_PASSWORD from the environment; values in the gitignored .env (backlog: _FILE support in our own code)"

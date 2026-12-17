@@ -13,6 +13,7 @@ services:
         COMFY_VERSION: ${COMFY_VERSION}
     image: comfyui:${COMFY_VERSION}
     container_name: comfyui
+    user: "10001"   # the image's own USER, stated for the container policy
     restart: unless-stopped
     volumes:
       # Public weights only, downloaded once on the host by models.sh
