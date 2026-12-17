@@ -43,7 +43,7 @@ Gate (2026-12-17, review M1): only `POST /prompt` (hard block + GPU ticket), `PO
 | 2 | ✅ | `Docker/ComfyUI/docker-compose.yaml`; `egress-check.sh`: 0 packets out, no default route |
 | 3 | ✅ | `test-load.sh image` twice: running answer complete, chat during the image waits, no OOM; pill state `image` |
 | 4 | ✅ (owner screenshots by hand) | `image_test.sh`: 🎨 Generate and photo edit through Open WebUI's own image code; both presets write image blocks (`image_e2e.py prompts`) |
-| 5 | ✅ | unit tests on prompt fixtures: 13 (`tests/imageblock.rs`) + 16 gate tests; live: minor prompt → red box, named person at the gate → 403, count only |
+| 5 | ✅ | unit tests on prompt fixtures: 13 (`tests/imageblock.rs`) + 16 gate tests; live: minor prompt → red box, named person at the gate → 403, count only. 2026-12-17 (1.4.0): word lists private, outside git (`/etc/llama-queue/imageblock.toml`, fail closed: no rules → every image request 403); repo tests use invented sample words (`imageblock.example.toml`, 11 + 17 gate tests), the real cases (101) run from the private cases file at every build |
 | 6 | ✅ | live prompts: adult and violent art allowed on both presets; main words nudity more cautiously, Uncensored keeps it |
 | 7 | ✅ | `image_test.sh`: files gone 33–53 s after the chat delete (2 runs), marker in no file, image bytes and marker not on the raw volume (file name in the ext4 journal only) |
 | 8 | ✅ | `browser-test/canary.sh` as the canary: no preset in the model list, image API 403, no image button |
