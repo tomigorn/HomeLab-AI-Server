@@ -1,7 +1,7 @@
 //! Image gate in front of ComfyUI (spec docs/specs/image-generation.md, items 3 and 5): every job passes the hard block, then waits for the GPU like a model switch (running answers finish), llama unloads, ComfyUI runs, ComfyUI frees the card, the next chat loads llama again.
 
 use crate::class::{self, Ids};
-use crate::imageblock::{self, Block};
+use crate::imageblock::Block;
 use crate::proxy::{self, App, Body, Ticket, error, full, header};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Empty, Full, Limited};
@@ -32,6 +32,7 @@ const UPLOAD_MAX: usize = 32 << 20;
 /// Jobs and their files stay readable this long.
 const KEEP: Duration = Duration::from_secs(24 * 3600);
 const REFUSAL_MINOR: &str = "Refused: this image request involves minors in a sexual context. This is blocked and cannot be changed.";
+const REFUSAL_NO_RULES: &str = "Refused: image generation is off because the safety rules could not be loaded. The administrator has to fix this; chat still works.";
 const REFUSAL_PERSON: &str = "Refused: sexual or compromising images of real, identifiable people (named people, or uploaded photos) are blocked. Describe an invented adult instead, without a real name or photo.";
 
 /// The ComfyUI calls Open WebUI needs; everything else is refused before it reaches ComfyUI.
@@ -186,6 +187,11 @@ fn kind(b: Block) -> &'static str {
         Block::Minor => "minor",
         Block::Person => "person",
     }
+}
+
+fn no_rules() -> Response<Body> {
+    let out = json!({"error": {"type": "image_refused", "message": REFUSAL_NO_RULES}, "block": "no_rules"});
+    full(StatusCode::FORBIDDEN, "application/json", out.to_string())
 }
 
 fn refuse(app: &App, b: Block) {
@@ -426,7 +432,10 @@ async fn prompt(
     };
     let pos: Vec<&str> = t.positive.iter().map(String::as_str).collect();
     let neg: Vec<&str> = t.negative.iter().map(String::as_str).collect();
-    if let Some(b) = imageblock::check_parts(&pos, &neg, t.edit) {
+    let Some(rules) = &app.s.image_rules else {
+        return no_rules();
+    };
+    if let Some(b) = rules.check_parts(&pos, &neg, t.edit) {
         refuse(&app, b);
         let msg = if b == Block::Minor {
             REFUSAL_MINOR
@@ -510,7 +519,10 @@ async fn check(app: &App, req: Request<Incoming>) -> Response<Body> {
         return error(StatusCode::BAD_REQUEST, "image gate: texts must be a list of strings");
     };
     let edit = v.get("edit").and_then(Value::as_bool).unwrap_or(false);
-    let b = imageblock::check_parts(&texts, &negative, edit);
+    let Some(rules) = &app.s.image_rules else {
+        return no_rules();
+    };
+    let b = rules.check_parts(&texts, &negative, edit);
     if let Some(b) = b {
         refuse(app, b);
     }
@@ -664,6 +676,9 @@ pub async fn handle(app: Arc<App>, peer: IpAddr, req: Request<Incoming>) -> Resp
     let Some(r) = route(req.method(), req.uri().path()) else {
         return not_found();
     };
+    if app.s.image_rules.is_none() {
+        return no_rules();
+    }
     let query = req.uri().query().map(str::to_string);
     let upgrade = req.headers().get("upgrade").is_some();
     if upgrade != (r == Route::Ws) {

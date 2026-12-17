@@ -7,8 +7,13 @@ services:
 # #########################################################
   llama-queue:
     # Fair queue in front of the llama router (spec docs/specs/fair-queue.md): holds llama's old address, so every client goes through it; llama itself is only on the internal network "llama"
-    build: ./llama-queue
-    image: llama-queue:1.3.0
+    build:
+      context: ./llama-queue
+      # private hard-block rules and cases for the tests (README "Image hard block")
+      secrets:
+        - imageblock_rules
+        - imageblock_cases
+    image: llama-queue:1.4.0
     container_name: llama-queue
     restart: unless-stopped
     environment:
@@ -25,9 +30,12 @@ services:
       # Image gate (src/gate.rs): Open WebUI's ComfyUI connection is http://172.30.10.10:8188; hard block, then the GPU in turns with llama
       COMFY_URL: http://172.30.12.10:8188
       IMAGE_LISTEN: 0.0.0.0:8188
+      # private word lists of the hard block, outside the repo; missing or bad = every image request refused
+      IMAGEBLOCK_RULES: /config/imageblock/imageblock.toml
     volumes:
       - ${LLAMA_KEY_FILE}:/run/secrets/api-keys:ro # leak-check: ok
       - ${MODELS_INI}:/config/models.ini:ro
+      - ${IMAGEBLOCK_RULES_DIR}:/config/imageblock:ro
     ports:
       - ${API_PORT}:8080
     read_only: true
@@ -73,6 +81,16 @@ networks:
   # Created by Docker/ComfyUI: only the queue reaches ComfyUI
   comfy:
     external: true
+
+# =========================================================
+# Secrets ================================================= leak-check: ok
+# =========================================================
+# Build secrets only (tests of the image hard block)
+secrets:
+  imageblock_rules:
+    file: ${IMAGEBLOCK_RULES_DIR}/imageblock.toml
+  imageblock_cases:
+    file: ./secrets/imageblock-cases.toml
 
 # =========================================================
 # Volumes =================================================

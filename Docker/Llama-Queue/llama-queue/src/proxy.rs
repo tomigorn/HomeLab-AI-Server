@@ -38,6 +38,8 @@ pub struct Settings {
     pub current: Option<String>,
     /// ComfyUI base URL behind the image gate (`gate.rs`); None = no image gate.
     pub comfy: Option<String>,
+    /// Word lists of the image hard block; None (file missing or bad) = every image request is refused.
+    pub image_rules: Option<crate::imageblock::Rules>,
 }
 
 struct Inner {

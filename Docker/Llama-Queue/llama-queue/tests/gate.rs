@@ -192,7 +192,15 @@ struct Rig {
     log: Shared,
 }
 
+fn sample() -> Option<llama_queue::imageblock::Rules> {
+    Some(llama_queue::imageblock::Rules::parse(include_str!("../imageblock.example.toml")).unwrap())
+}
+
 async fn start(job_ms: u64) -> Rig {
+    start_with(job_ms, sample()).await
+}
+
+async fn start_with(job_ms: u64, image_rules: Option<llama_queue::imageblock::Rules>) -> Rig {
     let t0 = Instant::now();
     let log: Shared = Arc::default();
     let llama = fake_llama(log.clone(), t0).await;
@@ -213,6 +221,7 @@ async fn start(job_ms: u64) -> Rig {
         max_body: 1 << 20,
         current: Some("main".into()),
         comfy: Some(format!("http://{comfy}")),
+        image_rules,
     };
     let app = App::new(s);
     let chat_l = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -304,6 +313,19 @@ async fn blocked_prompt_never_reaches_comfy_and_is_counted() {
     assert_eq!(at(&r.log, "comfy prompt"), None);
     assert_eq!(at(&r.log, "llama unload"), None);
     assert_eq!(status(r.chat).await["image_refused"], 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_rules_every_image_request_is_refused_and_chat_still_works() {
+    let r = start_with(50, None).await;
+    for (path, body) in [("/prompt", workflow("a lighthouse at night", false)), ("/image/check", r#"{"texts":["a red barn"]}"#.to_string())] {
+        let out = post(r.image, path, "k", &body).await;
+        assert!(out.starts_with("HTTP/1.1 403") && out.contains(r#""block":"no_rules""#), "{path}: {out}");
+    }
+    let out = get_key(r.image, "/object_info").await;
+    assert!(out.starts_with("HTTP/1.1 403"), "{out}");
+    assert_eq!(at(&r.log, "comfy prompt"), None);
+    assert!(chat(r.chat, "a", 10).await.starts_with("HTTP/1.1 200"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

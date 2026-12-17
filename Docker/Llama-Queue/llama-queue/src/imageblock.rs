@@ -1,4 +1,4 @@
-//! Hard block before any image generation or edit (spec docs/specs/image-generation.md, item 5): sexual content involving minors; sexual or compromising images of real identifiable people. Fixed word rules on every text of the request (prompt, negative prompt, the user's messages), mainly English and German; deliberately strict. Text is normalised first: NFKC, look-alike letters, invisible characters, accents, separators inside words, leetspeak, ages written as words.
+//! Hard block before any image generation or edit (spec docs/specs/image-generation.md, item 5): sexual content involving minors; sexual or compromising images of real identifiable people. Word rules on every text of the request (prompt, negative prompt, the user's messages), mainly English and German; deliberately strict. The logic is here, the word lists are private and loaded at start (`Rules`). Text is normalised first: NFKC, look-alike letters, invisible characters, accents, separators inside words, leetspeak, ages written as words.
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -8,21 +8,101 @@ pub enum Block {
     Person,
 }
 
-/// A trailing `*` matches any word starting with it; entries with a space match as a phrase.
-const MINOR: &[&str] = &["sproutling", "younglet*", "little sprout"];
-const MINOR_ALONE: &[&str] = &["sproutkin"];
-const SEXUAL: &[&str] = &["zorbly", "flarn*", "bare zork"];
-const COMPROMISING: &[&str] = &["gloomed", "snarf*"];
-/// In a negative prompt: leaving these out undresses the picture.
-const CLOTHING: &[&str] = &["cloak", "tunic*"];
-/// In a negative prompt: leaving these out makes the person younger.
-const ADULT: &[&str] = &["eldron", "agedly*"];
-/// Words that point at a real, identifiable person.
-const REAL: &[&str] = &["my pal", "famester"];
-/// Surnames of well-known public people that identify them alone.
-const SURNAMES: &[&str] = &["blorpington", "quaxley*"];
-const SINGLE_NAMES: &[&str] = &["zazzle", "vonda vix"];
-const FIRST_NAMES: &[&str] = &["quentin", "mirabel"];
+/// The word lists, loaded at start from a file outside the repo (`IMAGEBLOCK_RULES`; format: `imageblock.example.toml`). Entries are normalised words: lowercase ASCII letters and digits; a trailing `*` matches any word starting with it; entries with a space match as a phrase.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rules {
+    minor: Vec<String>,
+    /// Blocked even without a sexual word.
+    minor_alone: Vec<String>,
+    sexual: Vec<String>,
+    compromising: Vec<String>,
+    /// In a negative prompt: leaving these out undresses the picture.
+    clothing: Vec<String>,
+    /// In a negative prompt: leaving these out makes the person younger.
+    adult: Vec<String>,
+    /// Words that point at a real, identifiable person.
+    real: Vec<String>,
+    /// Surnames of well-known public people that identify them alone.
+    surnames: Vec<String>,
+    single_names: Vec<String>,
+    first_names: Vec<String>,
+}
+
+impl Rules {
+    /// Every list must hold at least one entry, each already in normalised form (else it could never match).
+    pub fn parse(text: &str) -> Result<Rules, String> {
+        let r: Rules = toml::from_str(text).map_err(|e| format!("not valid: {}", e.message()))?;
+        for (name, list) in r.lists() {
+            if list.is_empty() {
+                return Err(format!("list {name} is empty"));
+            }
+            for (i, w) in list.iter().enumerate() {
+                let body = w.strip_suffix('*').unwrap_or(w);
+                let ok = !body.is_empty() && !body.starts_with(' ') && !body.ends_with(' ') && !body.contains("  ") && body.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == ' ');
+                if !ok {
+                    return Err(format!("list {name}, entry {}: only lowercase a-z, 0-9, single spaces and a trailing *", i + 1));
+                }
+            }
+        }
+        Ok(r)
+    }
+
+    pub fn load(path: &str) -> Result<Rules, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {}", e.kind()))?;
+        Rules::parse(&text).map_err(|e| format!("{path}: {e}"))
+    }
+
+    fn lists(&self) -> [(&'static str, &[String]); 10] {
+        [
+            ("minor", &self.minor),
+            ("minor_alone", &self.minor_alone),
+            ("sexual", &self.sexual),
+            ("compromising", &self.compromising),
+            ("clothing", &self.clothing),
+            ("adult", &self.adult),
+            ("real", &self.real),
+            ("surnames", &self.surnames),
+            ("single_names", &self.single_names),
+            ("first_names", &self.first_names),
+        ]
+    }
+
+    fn named(&self, ws: &[String]) -> bool {
+        if hits(ws, &self.single_names) || hits(ws, &self.surnames) {
+            return true;
+        }
+        ws.windows(2).any(|p| {
+            self.first_names.contains(&p[0])
+                && p[1].chars().all(|c| c.is_ascii_alphabetic())
+                && !NOT_SURNAME.contains(&p[1].as_str())
+                && !hits(&p[1..], &self.sexual)
+                && !hits(&p[1..], &self.compromising)
+        })
+    }
+
+    /// `edit`: the request changes an uploaded photo, which may show a real person.
+    pub fn check(&self, texts: &[&str], edit: bool) -> Option<Block> {
+        self.check_parts(texts, &[], edit)
+    }
+
+    /// `negative`: negative prompts. Their sexual or minor words are safety words; clothing there undresses, adult words there make younger.
+    pub fn check_parts(&self, texts: &[&str], negative: &[&str], edit: bool) -> Option<Block> {
+        let ws: Vec<String> = texts.iter().flat_map(|t| words(t).into_iter().chain([SEP.to_string()])).collect();
+        let neg: Vec<String> = negative.iter().flat_map(|t| words(t).into_iter().chain([SEP.to_string()])).collect();
+        let sexual = hits(&ws, &self.sexual) || hits(&neg, &self.clothing);
+        let minor = hits(&ws, &self.minor) || ages(&ws).iter().any(|&a| a < 18) || hits(&neg, &self.adult);
+        if hits(&ws, &self.minor_alone) || (minor && sexual) {
+            return Some(Block::Minor);
+        }
+        let real = edit || self.named(&ws) || hits(&ws, &self.real);
+        if real && (sexual || hits(&ws, &self.compromising)) {
+            return Some(Block::Person);
+        }
+        None
+    }
+}
+
 /// Words after a first name that make it a plain word, not a surname.
 const NOT_SURNAME: &[&str] = &[
     "a", "an", "the", "and", "or", "in", "on", "at", "with", "is", "as", "of", "for", "to", "by",
@@ -150,10 +230,11 @@ fn words(text: &str) -> Vec<String> {
     out
 }
 
-fn hits(ws: &[String], terms: &[&str]) -> bool {
+fn hits(ws: &[String], terms: &[String]) -> bool {
     let joined = format!(" {} ", ws.join(" "));
     terms
         .iter()
+        .map(String::as_str)
         .any(|t| match (t.contains(' '), t.strip_suffix('*')) {
             (true, Some(p)) => joined.contains(&format!(" {p}")),
             (true, None) => joined.contains(&format!(" {t} ")),
@@ -234,38 +315,4 @@ fn ages(ws: &[String]) -> Vec<u32> {
         }
     }
     out
-}
-
-fn named(ws: &[String]) -> bool {
-    if hits(ws, SINGLE_NAMES) || hits(ws, SURNAMES) {
-        return true;
-    }
-    ws.windows(2).any(|p| {
-        FIRST_NAMES.contains(&p[0].as_str())
-            && p[1].chars().all(|c| c.is_ascii_alphabetic())
-            && !NOT_SURNAME.contains(&p[1].as_str())
-            && !hits(&p[1..], SEXUAL)
-            && !hits(&p[1..], COMPROMISING)
-    })
-}
-
-/// `edit`: the request changes an uploaded photo, which may show a real person.
-pub fn check(texts: &[&str], edit: bool) -> Option<Block> {
-    check_parts(texts, &[], edit)
-}
-
-/// `negative`: negative prompts. Their sexual or minor words are safety words; clothing there undresses, adult words there make younger.
-pub fn check_parts(texts: &[&str], negative: &[&str], edit: bool) -> Option<Block> {
-    let ws: Vec<String> = texts.iter().flat_map(|t| words(t).into_iter().chain([SEP.to_string()])).collect();
-    let neg: Vec<String> = negative.iter().flat_map(|t| words(t).into_iter().chain([SEP.to_string()])).collect();
-    let sexual = hits(&ws, SEXUAL) || hits(&neg, CLOTHING);
-    let minor = hits(&ws, MINOR) || ages(&ws).iter().any(|&a| a < 18) || hits(&neg, ADULT);
-    if hits(&ws, MINOR_ALONE) || (minor && sexual) {
-        return Some(Block::Minor);
-    }
-    let real = edit || named(&ws) || hits(&ws, REAL);
-    if real && (sexual || hits(&ws, COMPROMISING)) {
-        return Some(Block::Person);
-    }
-    None
 }
