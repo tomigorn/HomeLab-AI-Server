@@ -21,6 +21,8 @@ runs "docker ps -a --filter name=^example-container\$"                     ps ex
 runs "journalctl --no-pager -n 20 -u example-unit.service"                 journal example-unit
 runs "journalctl --no-pager -n 5 -u example-unit.timer"                    journal example-unit.timer 5
 runs "cat /run/ai-idle.prom /run/ai-health.prom"                           health
+runs "cat /var/lib/ai-update/ai_update.prom"                              update-status
+denied update-status x
 
 denied compose ../../etc ps
 denied compose Example-Project exec

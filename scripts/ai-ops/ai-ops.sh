@@ -18,6 +18,7 @@ usage: sudo ai-ops <command>
   ps [container]                   docker ps -a, optionally one container
   journal <unit> [lines]           journalctl -u (default 20, max 5000)
   health                           ai-idle and ai-health metrics
+  update-status                    result of the weekly ai-update (metrics only)
 projects:   $PROJECTS
 containers: $LOG_CONTAINERS
 units:      $UNITS (.timer: $TIMERS)
@@ -63,5 +64,8 @@ journal)
 health)
     [[ $# -eq 0 ]] || usage
     run cat /run/ai-idle.prom /run/ai-health.prom ;;
+update-status)
+    [[ $# -eq 0 ]] || usage
+    run cat /var/lib/ai-update/ai_update.prom ;;
 *) usage ;;
 esac
