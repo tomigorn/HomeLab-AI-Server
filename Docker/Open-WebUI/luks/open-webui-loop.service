@@ -3,7 +3,8 @@ Description=Loop device for the encrypted Open WebUI volume
 DefaultDependencies=no
 RequiresMountsFor=/srv/open-webui.luks
 Wants=modprobe@loop.service
-After=modprobe@loop.service
+# after the root fs is remounted rw: a loop set up on a still read-only root stays read-only (crash 2026-12-17)
+After=modprobe@loop.service systemd-remount-fs.service
 Before=remote-cryptsetup.target umount.target
 Conflicts=umount.target
 
