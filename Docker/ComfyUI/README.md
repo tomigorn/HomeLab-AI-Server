@@ -84,4 +84,4 @@ A model that is not downloaded is refused with the download command. A new model
 
 ## After an update
 - ComfyUI release: change `COMFY_VERSION` in `.env`, rebuild, then `sudo ai-image-model test generate` and `test edit`.
-- Open WebUI update: `bash Docker/Open-WebUI/post-update-check.sh` checks the image hooks (`images.*`); fix with `sudo ai-image-model set …` and `bash Docker/Open-WebUI/functions/install.sh`.
+- Open WebUI update: `bash Docker/_global/scripts/post-update-check.sh Open-WebUI` checks the image hooks (`images.*`); fix with `sudo ai-image-model set …` and `bash Docker/Open-WebUI/functions/install.sh`.

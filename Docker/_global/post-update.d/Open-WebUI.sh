@@ -1,0 +1,68 @@
+# Open WebUI customizations (Docker/CUSTOMIZATIONS.md "Open-WebUI"). Read-only: built frontend files, served static files, config rows (ui.banners, image connection, permissions); never chat data.
+if want open-webui; then
+  OW=$(dirname "${BASH_SOURCE[0]}")/../../Open-WebUI
+  B=/app/build/_app/immutable
+  x=$(docker exec open-webui grep -rhoE '<button class="[^"]*">&times;</button>' $B/chunks 2>/dev/null | grep -F 'text-base-400' | head -1)
+  check banner.x-markup '^found$' "$([[ -n $x ]] && echo found || echo 'no built X button (Banner component changed)')"
+  for need in '-translate-y-[1px]' ms-1.5 text-base-400; do
+    check "banner.x-class $need" '^has$' "$([[ $x == *"$need"* ]] && echo has || echo "X button markup is now: ${x:-none}")"
+  done
+  check activity.heading-id '^[1-9][0-9]*$' "$(docker exec open-webui grep -rlF 'activity-heading' $B 2>/dev/null | grep -vc '\.map$')"
+  served() { docker exec open-webui python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/static/$1').read().decode(),end='')" 2>/dev/null; }
+  check css.served '^same$' "$([[ $(served custom.css) == "$(cat "$OW/custom.css")" ]] && echo same || echo '/static/custom.css differs from the repo file')"
+  check pill.loader-tag '^[1-9][0-9]*$' "$(docker exec open-webui grep -c 'src="/static/loader.js"' /app/build/index.html 2>/dev/null)"
+  check pill.loader-served '^same$' "$([[ $(served loader.js) == "$(cat "$OW/loader.js")" ]] && echo same || echo '/static/loader.js differs from the repo file')"
+  check pill.status-service '"state":' "$(docker exec open-webui python -c "import urllib.request;print(urllib.request.urlopen('http://172.30.10.13:8090/ai-status',timeout=5).read().decode()[:60],end='')" 2>/dev/null)"
+  check banner.config '^warning undismissible$' "$(b=$(docker exec open-webui python -c "import sqlite3;print(sqlite3.connect('file:/app/backend/data/webui.db?mode=ro',uri=True).execute(\"select value from config where key='ui.banners'\").fetchone()[0])" 2>/dev/null); [[ $b == *'"type":"warning"'*'"dismissible":false'* ]] && echo warning undismissible || echo 'ui.banners is not type warning + dismissible false')"
+  while read -r st id; do check "$id" '^ok$' "$st"; done < <(docker exec -i open-webui python - 2>/dev/null <<'PY' || echo "FAIL keepbtn.scan"
+import glob, re
+ok = {"keepbtn.alert-colors": False, "keepbtn.content-container": False, "keepbtn.action-aria": False, "keepbtn.message-id": False}
+for f in glob.glob("/app/build/_app/immutable/**/*.js", recursive=True):
+    s = open(f, encoding="utf-8", errors="ignore").read()
+    if 'WARNING:{border:"border-yellow-500"' in s and 'CAUTION:{border:"border-rose-500"' in s:
+        ok["keepbtn.alert-colors"] = True
+    if 'id="response-content-container"' in s:
+        ok["keepbtn.content-container"] = True
+    if re.search(r'id="message-\$\{|"id",`message-\$\{|`message-\$\{', s):
+        ok["keepbtn.message-id"] = True
+    i = s.find('icon.includes("data:image/svg")')
+    while i >= 0:
+        if '"aria-label"' in s[max(0, i - 1500):i]:
+            ok["keepbtn.action-aria"] = True
+        i = s.find('icon.includes("data:image/svg")', i + 1)
+for k, v in ok.items():
+    print(("ok" if v else "FAIL"), k)
+PY
+)
+  # tool_privacy wraps the chat's tools from a "request" filter: tools must be in the metadata before that filter runs
+  while read -r st id; do check "$id" '^ok$' "$st"; done < <(docker exec -i open-webui python - 2>/dev/null <<'PY' || echo "FAIL privacy.scan"
+import inspect
+from open_webui.utils import middleware, tools
+src = inspect.getsource(middleware.process_chat_payload)
+a, b = src.find("metadata['tools'] = tools_dict"), src.find("filter_type='request'")
+print("ok" if 0 <= a < b else "FAIL", "privacy.request-after-tools")
+print("ok" if hasattr(tools, "get_updated_tool_function") else "FAIL", "privacy.updated-tool-function")
+PY
+)
+  # image actions call Open WebUI's own image code; the ComfyUI connection keeps its workflows and the queue's gate; users have no image button
+  while read -r st id; do check "$id" '^ok$' "$st"; done < <(docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - 2>/dev/null <<'PY' || echo "FAIL images.scan"
+import asyncio, inspect
+from open_webui.routers import images
+from open_webui.models.config import Config
+ok = lambda c, n: print("ok" if c else "FAIL", n)
+ok(all(hasattr(images, f) for f in ("image_generations", "image_edits", "CreateImageForm", "EditImageForm")), "images.functions")
+ok("metadata" in inspect.signature(images.image_generations).parameters, "images.metadata-links-chat")
+async def main():
+    from open_webui.utils.images.connections import IMAGE_CONNECTIONS_CONFIG_KEY
+    c = next((x for x in await Config.get(IMAGE_CONNECTIONS_CONFIG_KEY) or [] if x.get("id") == "comfyui-local"), {})
+    ok(c.get("url") == "http://172.30.10.10:8188", "images.connection-via-gate")
+    ok(bool((c.get("config") or {}).get("workflow")) and bool((c.get("config") or {}).get("edit_workflow")), "images.workflows-kept")
+    perms = await Config.get("user.permissions") or {}
+    ok((perms.get("features") or {}).get("image_generation") is False, "images.users-no-button")
+asyncio.run(main())
+PY
+)
+  check open-webui.loopback-only '^8080/tcp -> 127\.0\.0\.1:[0-9]+$' "$(docker port open-webui | xargs)"
+  check open-webui.data-encrypted '^/dev/mapper/open-webui$' "$(findmnt -n -o SOURCE /srv/webui)"
+  check open-webui.image-pin '^same ' "$(pinned_image open-webui)"
+fi

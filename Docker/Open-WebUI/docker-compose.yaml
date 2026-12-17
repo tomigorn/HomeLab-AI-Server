@@ -101,7 +101,7 @@ services:
         target: /app/backend/data
         bind:
           create_host_path: false
-      # Hides the banner close X and the start-page Activity feed (README "Customizations"); verify with post-update-check.sh
+      # Hides the banner close X and the start-page Activity feed (README "Customizations"); verify with _global/scripts/post-update-check.sh Open-WebUI
       - type: bind
         source: ./custom.css
         target: /app/build/static/custom.css
