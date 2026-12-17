@@ -40,7 +40,7 @@ Every model (main, uncensored, future ones) can search the web and read pages, a
 - 2026-12-14: tested with a copy of mouse's key (owner). Mouse's forwarded port changed 40 s after the tunnel came up; the guard stopped it at once and port-updater repaired mouse. The copy was deleted; the tunnel waits for its own key.
 
 ## Limits
-- Most engines refuse the VPN exit; results rely on Yahoo (Bing's index) and Mwmbl until others lift their block. A VPN server change is the owner's call (key bound to its config).
+- Most engines refuse the VPN exits ; results rely on Yahoo (Bing's index) and Mwmbl until others lift their block. A VPN server change is the owner's call (key bound to its config).
 - The user's message is the search query (query generation is off).
 - Pasted URLs (any model): Open WebUI resolves the host and sends one probe request from the home IP before web-fetch loads the page (0.14, not configurable).
 - A model's web search can be removed per model (capability `web_search` false); the defaults give every new model search, always only through the tunnel.
