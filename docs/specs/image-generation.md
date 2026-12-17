@@ -15,6 +15,7 @@ In Open WebUI the owner describes an image (or uploads one and says what to chan
 | 7 | Storage and deletion: images stored like chat files in the encrypted volume, deleted with the chat (purge covers them, Uncensored 7-day rule); no image cache outside it | delete test + raw scan like the chat delete tests |
 | 8 | Access: only the owner at first (model/tool access in Open WebUI), later `ai-users` by a one-line change | non-owner test account sees no image tool |
 | 9 | Docs: README (new project), Open-WebUI README, wiki (owner-only section), CUSTOMIZATIONS/post-update checks | review |
+| 10 | Added 2026-12-17 evening: model per image by the chat AI, prompting guide per model, 🔁 Improve review rounds, ComfyUI cleanup timer | unit tests, post-update checks, timer log |
 
 Gate (2026-12-17, review M1): only `POST /prompt` (hard block + GPU ticket), `POST /image/check`, `POST /upload/image` (≤ 32 MiB), `GET /history/{id}` and `GET /view` (only jobs of this gate and their output files), `GET /ws` (only path that may upgrade), `GET /object_info`; paths are percent-decoded once and lower-cased before matching and passed on in that canonical form; everything else `404`.
 
@@ -36,6 +37,13 @@ Gate (2026-12-17, review M1): only `POST /prompt` (hard block + GPU ticket), `PO
 - Classic model loading (`--disable-dynamic-vram`): halves the time per image.
 - The gate gives the card back only when ComfyUI holds < 1 GiB (first load test: llama OOM after a fixed 1.5 s wait).
 
+## Decisions (2026-12-17 evening, owner, built on ai-server)
+- The chat AI picks the model per image from every installed model (`model:` line in the block; `choose` text per task in `Docker/ComfyUI/models.json`): new images FLUX.2 klein 4B by default, Chroma1-HD where FLUX cannot (adult, gore, art styles); edits Qwen-Image-Edit-2511 by default, FLUX.2 klein 4B for whole-image restyles. `ai-image-model set` only sets the defaults; `ai-image-model refresh` reloads guides and choices. 🎨 Generate runs the chosen model's own workflow through Open WebUI's ComfyUI code; a line under each image names the model.
+- One prompting guide per model and task (`Docker/ComfyUI/prompting/<model>.<task>.md`) in the image presets' system prompt; `prompting/review.md` is the reviewer's checklist.
+- 🔁 Improve (`image_improve.py`): the chat model looks at the last image, writes a review (score, problems) and below 9/10 an improved prompt (may switch the model) and one new image; automatic rounds after 🎨 Generate by the valve `review_rounds` (0 = off, max 3).
+- ComfyUI keeps nothing: timer `ai-comfy-cleanup` (every minute, only while idle) removes inputs, outputs and temp files older than 2 min and the job history; purge `--deleted` also empties Open WebUI's voice and image caches after any delete.
+- Hard-block lists may be empty (an empty list blocks nothing, logged at start); a missing list still fails closed; private cases are skipped while a list is empty.
+
 ## Status (2026-12-17)
 | # | State | Evidence |
 |---|---|---|
@@ -48,3 +56,4 @@ Gate (2026-12-17, review M1): only `POST /prompt` (hard block + GPU ticket), `PO
 | 7 | ✅ | `image_test.sh`: files gone 33–53 s after the chat delete (2 runs), marker in no file, image bytes and marker not on the raw volume (file name in the ext4 journal only) |
 | 8 | ✅ | `browser-test/canary.sh` as the canary: no preset in the model list, image API 403, no image button |
 | 9 | ✅ | READMEs (ComfyUI with switch manual, Open WebUI, Llama-Queue), wiki-admin page "AI images", post-update checks `images.*` |
+| 10 | ✅ (owner, 2026-12-17 evening) | model choice per image, guides, 🔁 Improve: `test_image_actions.py` (141 function tests pass); `images.comfyui-direct`, `images.model-catalogue` in the Open WebUI post-update check; cleanup timer live (`journalctl -u ai-comfy-cleanup`: counts only), no post-update check for it yet |
