@@ -11,7 +11,7 @@ Scripts: [`scripts/bench/chain-g/`](../../scripts/bench/chain-g/) (copy on ai-se
 | 1 | Waiter starts G after `chain-f done` and no benchmark container left; G starts from chain F's final `models.ini` | `chain-g-wait.log`, `models.ini.before-g` |
 | 2 | Baseline on the router: prompt tok/s (4.5k-token code prompt), gen tok/s (thinking prompt), MTP acceptance, HumanEval+ first 20, pause repro | `probe-router-before.json`, `quality-router-before.json`, `pause-before.json` |
 | 3 | Sweep (standalone container, router stopped, VRAM peak ≤ 11,571 MiB): ctx 32k/48k/64k per slot each with the lowest `n-cpu-moe` that fits → MTP draft 2/3/4 → mlock off/on; each with probe + HumanEval+ 20 | `variants.json`, `fits.json` |
-| 4 | Decision rule (below) picks the variant; `models.ini` main + uncensored, `stop-timeout = 600`, `API_PORT=127.0.0.1:<port>`; compose `ulimits memlock` only if mlock wins | `decision.json`, `models.ini.g` |
+| 4 | Decision rule (below) picks the variant; `models.ini` main + uncensored, `stop-timeout = 600`, `API_PORT` on loopback; compose `ulimits memlock` only if mlock wins | `decision.json`, `models.ini.g` |
 | 5 | After apply: health, gates (main, long prompt, nothink alias, uncensored, back to main), VRAM, API port on loopback only, TLS proxy reaches llama, router probe + HumanEval+ 20 vs baseline, pause repro: the first answer finishes | `checks.txt` |
 | 6 | Any check in 5 fails → `models.ini`, `.env`, compose back from the `before-g` copies, router recreate, main gate | `chain-g.log` "ROLLBACK" |
 | 7 | Open WebUI chat default: thinking capped at 8,192 tokens (`reasoning_budget_tokens` in the model's custom params) for main + uncensored; `webui.db` backup inside the LUKS volume first; restored if the check fails | `owui.txt` |
@@ -36,7 +36,7 @@ A model switch asks the running instance to stop; after `stop-timeout` the route
 | # | State | Evidence |
 |---|---|---|
 | 1-3 | ✅ ran 2026-12-16 from 12:32 UTC | `results/chain-g/20261216T123204Z`; numbers in `docs/benchmarks.md` 2.4-2.6 |
-| 4, 5 | ✅ applied, no rollback | live: `n-cpu-moe 38`, 3 slots × 64k, MTP draft off (does not load with 3 slots), `stop-timeout 600`, API on `127.0.0.1:<port>` only; HumanEval+ 20: 20/20 before and after; `mlock` not applied (the container does not accept it) |
+| 4, 5 | ✅ applied, no rollback | live: `n-cpu-moe 38`, 3 slots × 64k, MTP draft off (does not load with 3 slots), `stop-timeout 600`, API on loopback only; HumanEval+ 20: 20/20 before and after; `mlock` not applied (the container does not accept it) |
 | 6 | ➖ not triggered | |
 | 7 | ✅ changed by measurement | chat thinking cap 1,024 (not 8,192) for main and uncensored, Deep and Code 8,192 → `default-chat.md` |
 | 8 | ✅ | pill live test passed 2026-12-16 (the old test script failed on renamed fields and was rewritten) |

@@ -18,6 +18,7 @@
 
 # AI working files
 docs/working/
+docs/private/
 .claude/settings.local.json
 CLAUDE.local.md
 AGENTS.md
