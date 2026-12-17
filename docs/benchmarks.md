@@ -363,7 +363,6 @@ Per day (arithmetic): standby 0.17 kWh, idle with model loaded 24 h ≈ 2.1 kWh 
 |---|---|
 | Replay V2 rubric (features / stability / security vs Claude 25/12/12) | ⏳ not graded; only build/tests/lint numbers above |
 | Coding setup A/B rerun with the cap holding: round 4 (cs-A4, cs-B4) | ⏳ running 2026-12-17 night (round 3 done: B 28 tests, A none) |
-| Image bake-off (FLUX.2 klein 4B, Chroma1-HD, Qwen-Image-Edit-2511) | ⏳ models downloaded (57 GB), GPU runs not done: see [9](#9-image-generation) |
 | Aider pair D | stopped at 39/60 by the owner; not rerun |
 | Aider on all 225 tasks, uncapped thinking | not run (timeouts; ~3× the time) |
 | Mac / other hardware | not measured here: [8](#8-comparison-to-modern-hardware) uses community numbers |
@@ -429,15 +428,21 @@ Qwen4 = our main model (37 GB Q4). Prices CHF incl. VAT from Galaxus (2026-12-16
 
 ## 9. Image generation
 
-### 9.1 Our bake-off on the RTX 3060
+### 9.1 Our bake-off on the RTX 3060 (2026-12-17)
 
-⏳ **Pending.** Models downloaded (ComfyUI, 57 GB on `/srv/models/comfyui`), GPU runs not done yet (spec [image-generation.md](specs/image-generation.md) item 1: 6 prompts + 3 edits per model; time per image, load time, VRAM peak; owner picks from samples).
+ComfyUI v0.49.2 through the queue's image gate (the real chat flow: llama unloads, the image, ComfyUI frees the card), GPU power-limited to 150 W, 1024², seed 42, 6 prompts / 3 edits per model, classic model loading (`--disable-dynamic-vram`: 25 instead of 45 s per klein image). Wall power from the plug (`scripts/power-window.sh`, step windows; idle before 97 W). Spec [image-generation.md](specs/image-generation.md), scripts `scripts/bench/image-bakeoff/`.
 
-| Model | Task | s per image (1024²) | Load SSD→VRAM | VRAM peak | Owner's pick |
-|---|---|---|---|---|---|
-| FLUX.2 klein 4B | generate + edit | ⏳ (research: 6.7 s, 4 steps, on a 3060, [insiderllm](https://insiderllm.com)) | ⏳ | ⏳ | ⏳ |
-| Chroma1-HD | generate | ⏳ | ⏳ | ⏳ | ⏳ |
-| Qwen-Image-Edit-2511 | edit | ⏳ | ⏳ | ⏳ | ⏳ |
+| Model | Task | Steps | s per image in the chat (median) | First image after boot (from SSD) | VRAM peak | Wall power (mean / max) | Wh per image | Disk | Owner's pick |
+|---|---|---|---|---|---|---|---|---|---|
+| FLUX.2 klein 4B | generate | 4 | **25** (25.0–25.9) | 54 s | 9.4 GB | 150 / 261 W | **1.2** | 16 GB | ✅ generate |
+| Chroma1-HD (fp8) | generate | 26 | 163 | 197 s | 10.5 GB | 245 / 261 W | 11.3 | 15 GB | installed, switchable |
+| FLUX.2 klein 4B | edit | 4 | 32 | 56 s | 8.4 GB | 134 / 251 W | 1.3 | (same) | switchable |
+| Qwen-Image-Edit-2511 (fp8 + Lightning) | edit | 4 | **61** | 139 s | 11.0 GB | 181 / 257 W | **4.3** | 30 GB | ✅ edit |
+
+- Most of the time per image is moving weights RAM→VRAM (text encoder + diffusion model do not fit together in 12 GB, so they swap within every job); klein's 4 sampling steps take ~3.5 s.
+- A chat that arrives during an image waits for it, then ~10 s more for llama's reload (`test-load.sh image`: no OOM, no cut answer).
+- Quality (owner, 2026-12-17, "as recommended"): Chroma slightly more photographic but misspells text ("FRRESH BREAD"); klein close, correct text, 6.5× faster. Qwen adds people most naturally. Samples: pick page `claude-mockups/image-model-pick`.
+- Stability: no reset in ~75 min of image load at 150 W (the 2026-12-17 01:11 reset happened at 170 W); 2 corrected patrol-scrub events on the known stuck cells, none new.
 
 ### 9.2 Public scores (candidates and neighbours)
 

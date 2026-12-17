@@ -28,3 +28,23 @@ Gate (2026-12-17, review M1): only `POST /prompt` (hard block + GPU ticket), `PO
 - Uncensored with a technical hard block (minors; sexual/compromising images of real people).
 - Owner-only first.
 - Model chosen by a local bake-off, owner picks from samples (research: `~/notes/docs/ai-image-models-2026-12.md`).
+
+## Decisions (2026-12-17)
+- Owner: "build your pick, still show me the pick page", then "as recommended": **FLUX.2 klein 4B generates** (close to Chroma in quality, correct text, 25 s instead of 163 s, 1.2 instead of 11.3 Wh), **Qwen-Image-Edit-2511 edits** (adds people most naturally, 61 s). Chroma1-HD stays installed; `sudo ai-image-model set generate|edit <name>` switches (test picture, rollback on failure), also later without Claude.
+- Owner, after the 01:11 UTC reset under image load: GPU power limit 150 W (boot unit), supervised bake-off one model at a time; ~75 min of image load without a reset.
+- ComfyUI only on the internal network `comfy`; the queue's gate is the only way in; one hard-block implementation (Rust, in the gate), the chat action adds the chat's user messages through `/image/check`.
+- Classic model loading (`--disable-dynamic-vram`): halves the time per image.
+- The gate gives the card back only when ComfyUI holds < 1 GiB (first load test: llama OOM after a fixed 1.5 s wait).
+
+## Status (2026-12-17)
+| # | State | Evidence |
+|---|---|---|
+| 1 | ✅ | `docs/benchmarks.md` section 9; licenses read (all Apache 2.0); pick page `image-model-pick`, owner's answer "as recommended" |
+| 2 | ✅ | `Docker/ComfyUI/docker-compose.yaml`; `egress-check.sh`: 0 packets out, no default route |
+| 3 | ✅ | `test-load.sh image` twice: running answer complete, chat during the image waits, no OOM; pill state `image` |
+| 4 | ✅ (owner screenshots by hand) | `image_test.sh`: 🎨 Generate and photo edit through Open WebUI's own image code; both presets write image blocks (`image_e2e.py prompts`) |
+| 5 | ✅ | unit tests on prompt fixtures: 13 (`tests/imageblock.rs`) + 16 gate tests; live: minor prompt → red box, named person at the gate → 403, count only |
+| 6 | ✅ | live prompts: adult and violent art allowed on both presets; main words nudity more cautiously, Uncensored keeps it |
+| 7 | ✅ | `image_test.sh`: files gone 33–53 s after the chat delete (2 runs), marker in no file, image bytes and marker not on the raw volume (file name in the ext4 journal only) |
+| 8 | ✅ | `browser-test/canary.sh` as the canary: no preset in the model list, image API 403, no image button |
+| 9 | ✅ | READMEs (ComfyUI with switch manual, Open WebUI, Llama-Queue), wiki-admin page "AI images", post-update checks `images.*` |
