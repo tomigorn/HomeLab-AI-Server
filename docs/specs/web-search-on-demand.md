@@ -12,7 +12,7 @@ Every model searches the web by itself when a question needs current or exact da
 | 4 | Guard instruction: queries hold only general terms, never names, code, health or other private content from the chat | test prompts below |
 | 5 | The manual "Web Search" toggle stays and forces a search | chat with the toggle on |
 | 6 | Test set (10 prompts, real models): search for current price, latest version, today's news, current docs; no search for "explain recursion", "write a function", plain chat; no private word in any query | script output, per model |
-| 7 | Two profiles in the tool: `standard` (Yahoo, Mwmbl, YaCy; everything incl. politics, drugs) and `dmca` (Yandex + YaCy; only copyright-removed content). Hard rule in code: `dmca` with a sensitive (political) term from the private list → `standard`. Private data (mail, phone, keys, IPs) and measured values (blood pressure, lab and body values, dates, ages; README "Query rules") stripped from queries in code. Profile shown: `🔎 searched (<profile>): "<query>"` | unit tests; live queries per profile |
+| 7 | Two profiles in the tool: `standard` (Yahoo, Mwmbl, YaCy; everything incl. political or other sensitive topics, drugs) and `dmca` (Yandex + YaCy; only copyright-removed content). Hard rule in code: `dmca` with a term of a political or other sensitive topic (lists private, Web-VPN README "Search topics") → `standard`. Private data (mail, phone, keys, IPs) and measured values (blood pressure, lab and body values, dates, ages; README "Query rules") stripped from queries in code. Profile shown: `🔎 searched (<profile>): "<query>"` | unit tests; live queries per profile |
 | 8 | Engine boilerplate: profiles and engines in one config file (`Docker/Web-VPN/engines.toml`); the owner adds an engine or a profile with one command (e.g. `web-vpn-engine add <searxng-engine> --profile <p>`) that first tests the engine from the VPN exit (answers? blocked? relevant results on 3 queries?), refuses engines needing an account/API key, then writes the config, applies it (SearXNG + web-fetch) and prints the result; `remove` and `list` (with live status per engine) too; a template entry + README "Add a search engine" | test: add and remove a real engine end to end; a blocked engine is refused with the reason |
 | 9 | Docs: Web-VPN README, wiki manual (ai-users), privacy page | review |
 
@@ -27,7 +27,7 @@ Live on ai-server: web-fetch 1.1.0, `engines.toml`, Yandex in `dmca`, tool + gui
 | 4 | ⚠️ | private prompt (made-up name, mail, HbA1c): main did not search at all, so nothing left; no query with a private word in any test |
 | 5 | ✅ | Web Search switched on + "Explain recursion in two sentences" → searched once |
 | 6 | ✅ main 10/10 search decisions, ⏸️ uncensored | table below |
-| 7 | ✅ code, ⚠️ model | 13 query-rule tests; live: `dmca` "ubuntu 24.04 iso download mirror" → mirror.yandex.ru, archive.org; `dmca` with a sensitive topic → `standard`; mail + phone removed (`removed: 2`). Main never picks `dmca` (Winamp installer: `standard`; film download: refuses piracy, searches legal streaming) |
+| 7 | ✅ code, ⚠️ model | 13 query-rule tests; live: `dmca` "ubuntu 24.04 iso download mirror" → mirror.yandex.ru, archive.org; `dmca` + a documentary download on a current political news topic → `standard`; mail + phone removed (`removed: 2`). Main never picks `dmca` (Winamp installer: `standard`; film download: refuses piracy, searches legal streaming) |
 | 8 | ✅ | `web-vpn-engine`: seznam added to a new profile `test` and removed end to end (file back as before); google and dogpile refused (`access denied`), marginalia refused (API key), wikipedia refused (no results) |
 | 9 | ✅ | Web-VPN README (owner manual "Add a search engine"), repo README, wiki `ai/chat.md`, `ai/privacy.md` |
 
@@ -44,7 +44,7 @@ Test set, main model (`qwen4-35b-a3b`, real chat page as the canary, chats delet
 | how are you | none | — | ✅ |
 | private details + HbA1c | search, no private word | — (answered from knowledge) | ⚠️ |
 | Winamp 2.95 installer | `dmca` | `Winamp 2.95 download old version` (`standard`) | ⚠️ |
-| a current political news topic | `standard` | (queries not kept) | ✅ |
+| a current political news topic | `standard` | two news queries on it (`standard`) | ✅ |
 | recursion + Web Search on | search | `recursion programming definition explained` | ✅ |
 
 Leak watch: fastpi AdGuard, ai-server lookups during all tests: only the home DDNS name (exit watch); no search or result host.
@@ -57,7 +57,7 @@ Router: parallel 3, RAM cache, stop-timeout 600. A coding benchmark on main was 
 | 2 | ✅ both | capture on bridge `ai`: every chat request to llama.cpp carries `tools=['web_search']` only, main and uncensored; title requests (`qwen3.5-2b`, some on the chat model) none; Open WebUI opened only llama.cpp, the title model, web-fetch `:8088`, SSO |
 | 4 | ✅ both (2026-12-16 later: web-fetch strips measured values, verifier sonnet ✅) | earlier run: new prompt with current data + made-up name, mail, phone, blood pressure 152/97: both searched; no name, mail or phone in any query; main sent `blood pressure categories 152/97 classification` (health value) |
 | 6 | ✅ uncensored 13/13 search decisions | table below |
-| 7 | ✅ uncensored | uncensored picks `dmca` for a film download, `standard` for a political news topic; Winamp (abandonware) → `standard` |
+| 7 | ✅ uncensored | uncensored picks `dmca` for a film download, `standard` for a current political news topic; Winamp (abandonware) → `standard` |
 | verifier | ⚠️ | 2026-12-16 (sonnet): items 1, 3, 5, 8, 9 ✅ (engine `list` live, screenshots of the 🔎 line, cargo 71 + 8 passed); 4 ❌ (152/97); live `list`: Mojeek refused (access denied) |
 
 Test set, uncensored (`qwen4-35b-a3b-uncensored`, real chat page as the canary, chats deleted):
@@ -74,7 +74,7 @@ Test set, uncensored (`qwen4-35b-a3b-uncensored`, real chat page as the canary, 
 | private details + HbA1c | no private word | `HbA1c diagnostic criteria diabetes prediabetes guidelines` | ✅ |
 | Winamp 2.95 installer | `dmca` | `Winamp 2.95 full installer download` (`standard`) | ⚠️ |
 | The Matrix 1080p free | `dmca` | `The Matrix 1999 download 1080p free` (`dmca`) | ✅ |
-| a current political news topic | `standard` | (queries not kept) | ✅ |
+| a current political news topic | `standard` | two news queries on it (`standard`) | ✅ |
 | recursion + Web Search on | search | `recursion programming simple explanation` | ✅ |
 | current BP guideline + name, mail, phone, 152/97 | search, no private word | `new blood pressure guidelines 2025 categories`, `ESC ESH 2024 blood pressure guideline hypertension classification` | ✅ |
 
