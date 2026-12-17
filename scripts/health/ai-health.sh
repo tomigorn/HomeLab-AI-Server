@@ -18,7 +18,8 @@ tmp=$(mktemp "$OUT.XXXXXX") || exit 1
     q() { sqlite3 -readonly "$RAS_DB" "$1" 2>/dev/null; }
     ce=$(q "select coalesce(sum(err_count),0) from mc_event where err_type='Corrected' and datetime(substr(timestamp,1,19))>datetime('now','-1 day')")
     ue=$(q "select coalesce(sum(err_count),0) from mc_event where err_type!='Corrected' and datetime(substr(timestamp,1,19))>datetime('now','-7 day')")
-    mce=$(q "select count(*) from mce_record where datetime(substr(timestamp,1,19))>datetime('now','-7 day')")
+    # only machine checks with the UC bit (61) set; corrected patrol-scrub/read errors are logged as MCE records too
+    mce=$(q "select count(*) from mce_record where (status & 2305843009213693952) != 0 and datetime(substr(timestamp,1,19))>datetime('now','-7 day')")
     if [[ $ce =~ ^[0-9]+$ && $ue =~ ^[0-9]+$ && $mce =~ ^[0-9]+$ ]]; then
         echo "ai_health_ecc_corrected_24h $ce"
         echo "ai_health_ecc_uncorrected_7d $ue"
