@@ -13,6 +13,22 @@ Version 1.3.0 (2026-12-17) also holds the image gate for ComfyUI on `<port>` (`s
 | Priority | interactive first; background only while no chat waits, never in the last free slot (`BACKGROUND_RESERVE` 1) |
 | Queued | POSTs whose JSON has a `model` from models.ini; everything else (GET `/models`, `/slots`, `/metrics`, `/health`) passes straight through |
 
+## Image hard block: change the rules
+Rules in `llama-queue/src/imageblock.rs`, function `check_parts` (end of file); everything else is word lists (`word*` = starts with).
+
+| Rule | Blocks when | Lists |
+|---|---|---|
+| Minors (never relaxed) | minor word or age < 18, together with a sexual word; or any `MINOR_ALONE` word | `MINOR`, `MINOR_ALONE`, `SEXUAL` |
+| Real people | named person, `REAL` word or any photo edit, together with a sexual or compromising word | `REAL`, `SURNAMES`, `FIRST_NAMES`, `SINGLE_NAMES`, `SEXUAL`, `COMPROMISING` |
+| Negative prompt | clothing there = undress, adult words there = younger | `CLOTHING`, `ADULT` |
+
+Steps (Claude: ask the owner for root on ai-server first):
+1. `fastpi, ~/HomeLab-AI-Server/Docker/Llama-Queue/llama-queue:` edit the list or `check_parts`, add a test to `tests/imageblock.rs` (one prompt that must pass, one that must stay blocked), run `cargo test` → all `ok`.
+2. `fastpi, ~/HomeLab-AI-Server:` `rsync -a Docker/Llama-Queue/ ai-server:HomeLab-AI-Server/Docker/Llama-Queue/` (wakes ai-server; no `--delete`).
+3. `fastpi, ~:` `ssh ai-server 'cd ~/HomeLab-AI-Server/Docker/Llama-Queue && sudo docker build --network host -t llama-queue:1.3.0 llama-queue && sudo docker compose up -d'` → the build runs the tests again; a failing test keeps the old version running.
+4. `ssh ai-server 'sudo docker ps | grep llama-queue'` → `Up … (healthy)`; try the prompt in the chat; refusals show as counts in `sudo ai-ops logs llama-queue` (`image request refused (minor|person)`, no prompt text).
+5. `git -C ~/HomeLab-AI-Server commit -m "Llama-Queue: <what changed>" -- Docker/Llama-Queue`
+
 ## Who is who
 | Client | Class | User |
 |---|---|---|
