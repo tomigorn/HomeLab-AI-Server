@@ -50,6 +50,7 @@ async fn fake_llama(state: Arc<Mutex<Fake>>) -> SocketAddr {
                     async move {
                         type B = http_body_util::combinators::BoxBody<Bytes, std::convert::Infallible>;
                         if req.method() == hyper::Method::GET {
+                            state.lock().unwrap().starts.push(format!("GET {}", req.uri()));
                             let body: B = Full::new(Bytes::from_static(br#"{"data":[{"id":"main","status":{"value":"loaded"}}]}"#)).boxed();
                             return Ok::<_, std::convert::Infallible>(Response::new(body));
                         }
@@ -119,6 +120,7 @@ async fn start(status_peers: Vec<&str>, cfg: Config) -> (SocketAddr, Arc<Mutex<F
         cfg,
         max_body: 1 << 20,
         current: Some("main".into()),
+        comfy: None,
     };
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
@@ -209,6 +211,15 @@ async fn other_requests_pass_straight_through() {
     let (addr, _) = start(vec![], Config::default()).await;
     let out = get(addr, "/models", "").await;
     assert!(out.starts_with("HTTP/1.1 200") && out.contains("\"main\""), "{out}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn status_reads_never_load_a_model() {
+    let (addr, fake) = start(vec![], Config::default()).await;
+    assert!(get(addr, "/metrics?model=unc", "").await.starts_with("HTTP/1.1 200"));
+    assert!(get(addr, "/slots?model=unc&autoload=true", "").await.starts_with("HTTP/1.1 200"));
+    let seen = fake.lock().unwrap().starts.clone();
+    assert_eq!(seen, vec!["GET /metrics?model=unc&autoload=false", "GET /slots?model=unc&autoload=false"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

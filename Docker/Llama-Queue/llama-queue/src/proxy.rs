@@ -17,12 +17,13 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
-type Body = BoxBody<Bytes, Box<dyn std::error::Error + Send + Sync>>;
+pub(crate) type Body = BoxBody<Bytes, Box<dyn std::error::Error + Send + Sync>>;
 
 pub struct Settings {
     /// llama router base URL, e.g. http://172.30.11.10:8080
@@ -35,6 +36,8 @@ pub struct Settings {
     pub cfg: Config,
     pub max_body: usize,
     pub current: Option<String>,
+    /// ComfyUI base URL behind the image gate (`gate.rs`); None = no image gate.
+    pub comfy: Option<String>,
 }
 
 struct Inner {
@@ -43,11 +46,13 @@ struct Inner {
 }
 
 pub struct App {
-    s: Settings,
+    pub(crate) s: Settings,
     inner: Mutex<Inner>,
-    client: Client<HttpConnector, Body>,
+    pub(crate) client: Client<HttpConnector, Body>,
     hasher: RandomState,
     t0: Instant,
+    /// Image requests refused by the hard block since the start (a count only, nothing else is kept).
+    pub(crate) refused: AtomicU64,
 }
 
 impl App {
@@ -56,7 +61,7 @@ impl App {
         let mut conn = HttpConnector::new();
         conn.set_nodelay(true);
         let client = Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(30)).build(conn);
-        Arc::new(App { s, inner: Mutex::new(Inner { sched, waiters: HashMap::new() }), client, hasher: RandomState::new(), t0: Instant::now() })
+        Arc::new(App { s, inner: Mutex::new(Inner { sched, waiters: HashMap::new() }), client, hasher: RandomState::new(), t0: Instant::now(), refused: AtomicU64::new(0) })
     }
 
     fn now(&self) -> f64 {
@@ -64,7 +69,7 @@ impl App {
     }
 
     /// Identities live only as a hash keyed per process start.
-    fn hash(&self, key: &str) -> u64 {
+    pub(crate) fn hash(&self, key: &str) -> u64 {
         self.hasher.hash_one(key)
     }
 
@@ -97,7 +102,7 @@ impl App {
 }
 
 /// Leaves the queue (waiting) or frees the slot (running) when dropped: client gone, answer done or error.
-struct Ticket {
+pub(crate) struct Ticket {
     app: Arc<App>,
     id: Id,
 }
@@ -108,7 +113,7 @@ impl Drop for Ticket {
     }
 }
 
-fn full(code: StatusCode, kind: &'static str, body: impl Into<Bytes>) -> Response<Body> {
+pub(crate) fn full(code: StatusCode, kind: &'static str, body: impl Into<Bytes>) -> Response<Body> {
     let mut r = Response::new(Full::new(body.into()).map_err(|e| match e {}).boxed());
     *r.status_mut() = code;
     r.headers_mut().insert("content-type", HeaderValue::from_static(kind));
@@ -116,31 +121,49 @@ fn full(code: StatusCode, kind: &'static str, body: impl Into<Bytes>) -> Respons
     r
 }
 
-fn error(code: StatusCode, msg: &str) -> Response<Body> {
+pub(crate) fn error(code: StatusCode, msg: &str) -> Response<Body> {
     let body = json!({"error": {"code": code.as_u16(), "message": msg, "type": "llama_queue"}});
     full(code, "application/json", body.to_string())
 }
 
-fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(crate) fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
     h.get(name).and_then(|v| v.to_str().ok())
 }
 
-fn authorized(keys: &[String], h: &HeaderMap) -> bool {
+pub(crate) fn authorized(keys: &[String], h: &HeaderMap) -> bool {
     header(h, "authorization").and_then(|a| a.strip_prefix("Bearer ")).is_some_and(|k| keys.iter().any(|x| x == k.trim()))
 }
 
 fn upstream_request(app: &App, parts: &hyper::http::request::Parts, body: Body) -> Option<Request<Body>> {
+    request_to(&app.s.upstream, parts, body, false)
+}
+
+/// A read that names a model never makes the router load it (llama.cpp `autoload`): pollers must not take the GPU back from an image job.
+fn no_autoload(parts: &mut hyper::http::request::Parts) {
+    let Some(q) = parts.uri.query() else { return };
+    let keep: Vec<&str> = q.split('&').filter(|p| !p.starts_with("autoload=")).collect();
+    if !keep.iter().any(|p| p.starts_with("model=")) {
+        return;
+    }
+    let pq = format!("{}?{}&autoload=false", parts.uri.path(), keep.join("&"));
+    if let Ok(u) = pq.parse() {
+        parts.uri = u;
+    }
+}
+
+/// The same request for another server; `drop_key`: the bearer key stays here.
+pub(crate) fn request_to(base: &str, parts: &hyper::http::request::Parts, body: Body, drop_key: bool) -> Option<Request<Body>> {
     let pq = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
-    let mut b = Request::builder().method(parts.method.clone()).uri(format!("{}{pq}", app.s.upstream));
+    let mut b = Request::builder().method(parts.method.clone()).uri(format!("{base}{pq}"));
     for (k, v) in parts.headers.iter() {
-        if !class::dropped_header(k.as_str()) {
+        if !class::dropped_header(k.as_str()) && !(drop_key && k == "authorization") {
             b = b.header(k, v);
         }
     }
     b.body(body).ok()
 }
 
-async fn forward(app: &Arc<App>, req: Request<Body>, ticket: Option<Ticket>) -> Response<Body> {
+pub(crate) async fn forward(app: &Arc<App>, req: Request<Body>, ticket: Option<Ticket>) -> Response<Body> {
     match app.client.request(req).await {
         Ok(res) => {
             let (mut parts, body) = res.into_parts();
@@ -171,6 +194,9 @@ struct StatusOut<'a> {
     running: u32,
     waiting: u32,
     model: Option<&'a str>,
+    /// An image is being made right now (the GPU belongs to ComfyUI).
+    image: bool,
+    image_refused: u64,
 }
 
 #[derive(serde::Serialize)]
@@ -193,7 +219,8 @@ fn queue_info(app: &App, peer: IpAddr, req: &Request<Incoming>) -> Response<Body
     match path {
         "/queue/status" => {
             let c = g.sched.counts();
-            let out = StatusOut { running: c.running, waiting: c.waiting, model: g.sched.current() };
+            let image = g.sched.current() == Some(crate::gate::IMAGE) && c.running > 0;
+            let out = StatusOut { running: c.running, waiting: c.waiting, model: g.sched.current(), image, image_refused: app.refused.load(Ordering::Relaxed) };
             full(StatusCode::OK, "application/json", serde_json::to_vec(&out).unwrap_or_default())
         }
         "/queue/mine" => {
@@ -213,7 +240,8 @@ pub async fn handle(app: Arc<App>, peer: IpAddr, req: Request<Incoming>) -> Resp
         return queue_info(&app, peer, &req);
     }
     if req.method() != Method::POST {
-        let (parts, body) = req.into_parts();
+        let (mut parts, body) = req.into_parts();
+        no_autoload(&mut parts);
         let body = body.map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>).boxed();
         return match upstream_request(&app, &parts, body) {
             Some(r) => forward(&app, r, None).await,
@@ -241,23 +269,28 @@ pub async fn handle(app: Arc<App>, peer: IpAddr, req: Request<Incoming>) -> Resp
     let class = class::class_of(&app.s.rules, peer, &instance, header(h, "x-queue-class"));
     let ids = Ids { email: header(h, "x-openwebui-user-email"), queue_user: header(h, "x-queue-user"), forwarded_for: header(h, "x-forwarded-for") };
     let user = app.hash(&class::user_key(&app.s.rules, peer, &ids));
+    let Some(ticket) = admit(&app, &instance, user, class).await else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "llama-queue: dropped from the queue");
+    };
+    let Some(up) = upstream_request(&app, &parts, fwd_body()) else {
+        return error(StatusCode::BAD_REQUEST, "llama-queue: bad request");
+    };
+    forward(&app, up, Some(ticket)).await
+}
+
+/// Waits for a turn; the ticket leaves the queue or frees the slot when dropped.
+pub(crate) async fn admit(app: &Arc<App>, model: &str, user: u64, class: crate::sched::Class) -> Option<Ticket> {
     let (tx, rx) = oneshot::channel();
     let id = {
         let now = app.now();
         let mut g = app.lock();
-        let id = g.sched.enqueue(&instance, user, class, now);
+        let id = g.sched.enqueue(model, user, class, now);
         g.waiters.insert(id, tx);
         id
     };
     let ticket = Ticket { app: app.clone(), id };
     app.pump();
-    if rx.await.is_err() {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "llama-queue: dropped from the queue");
-    }
-    let Some(up) = upstream_request(&app, &parts, fwd_body()) else {
-        return error(StatusCode::BAD_REQUEST, "llama-queue: bad request");
-    };
-    forward(&app, up, Some(ticket)).await
+    rx.await.ok().map(|_| ticket)
 }
 
 /// Accept loop plus a 1 s tick, so the max wait forces a switch even when nothing else happens.
@@ -289,7 +322,7 @@ pub async fn serve(app: Arc<App>, listener: TcpListener) {
     }
 }
 
-fn canonical(a: SocketAddr) -> IpAddr {
+pub(crate) fn canonical(a: SocketAddr) -> IpAddr {
     match a.ip() {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)),
         ip => ip,

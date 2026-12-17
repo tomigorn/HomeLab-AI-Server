@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Load tests for the fair queue (spec docs/specs/fair-queue.md, pass criteria). Run on ai-server when nothing else uses the AI:
-#   bash Docker/Llama-Queue/test-load.sh [alternate|background|starve|all]
+#   bash Docker/Llama-Queue/test-load.sh [alternate|background|starve|image|all]   (image: GPU hand-over to ComfyUI, spec docs/specs/image-generation.md)
 # Scripted clients with short prompts through the queue (127.0.0.1:8080); X-Queue-User / X-Queue-Class stand in for people and chats.
 set -uo pipefail
 here="$(dirname "$(readlink -f "$0")")"
@@ -108,11 +108,51 @@ PY
   kill $(jobs -p) 2>/dev/null; wait 2>/dev/null
 }
 
+image() {
+  echo "== GPU hand-over: running chat finishes, llama unloads, image, chat during the image waits; no OOM, no cut answer"
+  : >"$out/log"
+  local G=http://172.30.10.10:8188 wf=${IMAGE_WORKFLOW:-$here/../ComfyUI/workflows/flux2-klein-4b.generate.json} since
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  idle $MAIN
+  # a long answer that is running when the image job arrives; its body is kept to check it was not cut
+  ( curl -s -N -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -H "X-Queue-User: chat1" "$Q/v1/chat/completions" \
+      -d "{\"model\":\"$MAIN\",\"stream\":true,\"max_tokens\":400,\"messages\":[{\"role\":\"user\",\"content\":\"Count from 1 to 400, one number per line.\"}],\"chat_template_kwargs\":{\"enable_thinking\":false}}" >"$out/chat1"; echo "chat1 end $(now)" >>"$out/log" ) &
+  sleep 3
+  local body; body=$(python3 -c "import json,sys;w=json.load(open(sys.argv[1]));w['prompt']['inputs']['text']='A small red lighthouse on a rocky coast at dusk, photo';print(json.dumps({'prompt':w,'client_id':'load-test'}))" "$wf")
+  echo "image post $(now)" >>"$out/log"
+  local pid; pid=$(curl -s -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -H "X-Queue-User: owner" "$G/prompt" -d "$body" | python3 -c "import json,sys;print(json.load(sys.stdin).get('prompt_id',''))")
+  echo "image accepted $(now) $pid" >>"$out/log"
+  ask $MAIN chat2 interactive 40 chat2 &
+  local peak=0 m
+  for _ in $(seq 600); do
+    m=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits); [ "$m" -gt "$peak" ] && peak=$m
+    if curl -s -H "Authorization: Bearer $key" "$G/history/$pid" | python3 -c "import json,sys;h=json.load(sys.stdin);s=h.get(sys.argv[1],{}).get('status',{});sys.exit(0 if s.get('completed') or s.get('status_str')=='error' else 1)" "$pid"; then break; fi
+    sleep 0.5
+  done
+  echo "image done $(now) $(curl -s -H "Authorization: Bearer $key" "$G/history/$pid" | python3 -c "import json,sys;print(json.load(sys.stdin)[sys.argv[1]]['status']['status_str'])" "$pid")" >>"$out/log"
+  wait
+  local oom; oom=$(sudo docker logs --since "$since" llama-server 2>&1 | grep -ci 'out of memory'; sudo docker logs --since "$since" comfyui 2>&1 | grep -ci 'outofmemory\|out of memory')
+  python3 - "$out/log" "$out/chat1" "$peak" "$oom" <<'PY' && ok "image waited for the running answer, chat waited for the image, no OOM" || bad "GPU hand-over"
+import sys
+log=[l.split() for l in open(sys.argv[1])]
+ev={(r[0],r[1]):r for r in log if len(r)>2}
+chat1=open(sys.argv[2]).read()
+c2=[r for r in log if r[0]=="chat2"][0]
+t=lambda k: float(ev[k][2])
+done=t(("image","done")); status=ev[("image","done")][3] if len(ev[("image","done")])>3 else "?"
+c2_first=float(c2[3]); oom=sum(int(x) for x in sys.argv[4].split())
+print(f"chat1 complete: {'[DONE]' in chat1} ({chat1.count('data:')} chunks), ended {t(('chat1','end'))-t(('image','post')):+.1f} s after the image post; image {status}, done {done-t(('image','post')):.1f} s after the post; chat2 first byte {c2_first-done:+.1f} s after the image, http {c2[5]}; VRAM peak {sys.argv[3]} MiB; OOM lines {oom}")
+ok = "[DONE]" in chat1 and status=="success" and c2[5]=="200" and c2_first>=done-1 and oom==0 and int(sys.argv[3])<12288
+sys.exit(0 if ok else 1)
+PY
+}
+
 case ${1:-all} in
   alternate) alternate ;;
   background) background ;;
   starve) starve ;;
-  all) alternate; background; starve ;;
-  *) echo "usage: $0 [alternate|background|starve|all]"; exit 2 ;;
+  image) image ;;
+  all) alternate; background; starve; image ;;
+  *) echo "usage: $0 [alternate|background|starve|image|all]"; exit 2 ;;
 esac
 [ $fail = 0 ] && echo "all ok" || { echo "FAILED"; exit 1; }

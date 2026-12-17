@@ -8,7 +8,7 @@ services:
   llama-queue:
     # Fair queue in front of the llama router (spec docs/specs/fair-queue.md): holds llama's old address, so every client goes through it; llama itself is only on the internal network "llama"
     build: ./llama-queue
-    image: llama-queue:1.0.0
+    image: llama-queue:1.1.0
     container_name: llama-queue
     restart: unless-stopped
     environment:
@@ -22,6 +22,9 @@ services:
       INTERACTIVE_PEERS: 172.30.10.11,172.30.10.30
       STATUS_PEERS: 172.30.10.13
       LISTEN: 0.0.0.0:8080
+      # Image gate (src/gate.rs): Open WebUI's ComfyUI connection is http://172.30.10.10:8188; hard block, then the GPU in turns with llama
+      COMFY_URL: http://172.30.12.10:8188
+      IMAGE_LISTEN: 0.0.0.0:8188
     volumes:
       - ${LLAMA_KEY_FILE}:/run/secrets/api-keys:ro # leak-check: ok
       - ${MODELS_INI}:/config/models.ini:ro
@@ -51,6 +54,8 @@ services:
         ipv4_address: 172.30.10.10
       llama:
         ipv4_address: 172.30.11.2
+      comfy:
+        ipv4_address: 172.30.12.2
 
 # =========================================================
 # Networks ================================================
@@ -64,6 +69,9 @@ networks:
         - subnet: 172.30.10.0/24
   # Created by Docker/Llama-Cpp: only the queue reaches llama
   llama:
+    external: true
+  # Created by Docker/ComfyUI: only the queue reaches ComfyUI
+  comfy:
     external: true
 
 # =========================================================

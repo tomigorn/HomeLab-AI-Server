@@ -60,6 +60,7 @@ fn settings() -> Result<Settings, String> {
         cfg,
         max_body: (num("MAX_BODY_MB", 100.0)? * 1024.0 * 1024.0) as usize,
         current: None,
+        comfy: std::env::var("COMFY_URL").ok().map(|u| u.trim_end_matches('/').to_string()).filter(|u| !u.is_empty()),
     })
 }
 
@@ -97,7 +98,26 @@ fn serve() -> ExitCode {
             s.cfg.user_cap,
             s.cfg.background_reserve
         );
+        let image = match &s.comfy {
+            Some(comfy) => {
+                let at = env("IMAGE_LISTEN", "0.0.0.0:8188");
+                match tokio::net::TcpListener::bind(&at).await {
+                    Ok(l) => {
+                        eprintln!("image gate on {at} -> {comfy}");
+                        Some(l)
+                    }
+                    Err(e) => {
+                        eprintln!("bind {at}: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            None => None,
+        };
         let app = App::new(s);
+        if let Some(l) = image {
+            tokio::spawn(llama_queue::gate::serve(app.clone(), l));
+        }
         tokio::select! {
             _ = tokio::signal::ctrl_c() => ExitCode::SUCCESS,
             _ = proxy::serve(app, listener) => ExitCode::SUCCESS,
