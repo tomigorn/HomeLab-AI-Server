@@ -41,7 +41,7 @@ Authentik setup: fastpi repo `Docker/Authentik/scripts/provision-ai-sso.py`.
 | `ai` | owner (`ssh ai-server` wakes, `ai-server-direct` does not) | passwordless sudo: deploys (rsync), `docker exec`, privacy/purge scripts |
 | `ai-ops` | assistant sessions on fastpi (`ssh ai-server-ops`, key `from=` fastpi, `restrict,pty`) | no password, no groups; sudo allow-list `/etc/sudoers.d/ai-ops` (exact command lines, `NOEXEC`) + wrapper `/usr/local/sbin/ai-ops` |
 
-`ai-ops` may run only the exact command lines of a private allow-list (not in git). Wrapper commands (names only from the private list):
+`ai-ops` may run only the exact command lines of a private allow-list (owner 2026-12-17: not in git): `scripts/ai-ops/secrets/sudoers` and `secrets/ai-ops.conf` (projects, containers, units for the wrapper) on fastpi and ai-server (600), installed as `/etc/sudoers.d/ai-ops` (root 0440) and `/etc/ai-ops.conf` (root 0600). Format samples: `scripts/ai-ops/sudoers.example`, `ai-ops.conf.example`. Wrapper commands (names only from the private list; missing list = refused):
 ```
 sudo ai-ops compose <project> up|ps|config   # up -d / ps / config --quiet (no secrets printed)
 sudo ai-ops logs <container> [n]             # never a container that holds chat text
@@ -51,10 +51,11 @@ sudo ai-ops health                            # /run/ai-idle.prom + /run/ai-heal
 ```
 Not: shell, `docker exec`, editors, anything off the list, `~ai` (750: repo and `Docker/*/secrets`), `/srv/webui/data` (700 root since 2026-12-17, was world-readable), `/srv/bulk/ai` (750 ai).
 ```
-# fastpi, ~/HomeLab-AI-Server: tests (dry run), deploy, install (as ai)
+# fastpi, ~/HomeLab-AI-Server: change the private lists in scripts/ai-ops/secrets/, tests (dry run, sample lists), deploy, install (as ai), check
 bash scripts/ai-ops/test_ai-ops.sh
 rsync -a scripts/ai-ops ai-server-direct:HomeLab-AI-Server/scripts/
-ssh ai-server-direct "sudo bash ~/HomeLab-AI-Server/scripts/ai-ops/install.sh '$(cat ~/.ssh/id_ed25519_ai_ops.pub)'"
+ssh ai-server-direct "sudo bash ~/HomeLab-AI-Server/scripts/ai-ops/install.sh"   # first install or new key: add '$(cat ~/.ssh/id_ed25519_ai_ops.pub)'
+ssh ai-server-ops 'sudo -l'
 ```
 
 ## Network and firewall (2026-12-14)
