@@ -1,0 +1,15 @@
+[Unit]
+Description=Weekly update of ai-server: image digests with rollback, OS packages, reboot only when required and checks pass (scripts/ai-update)
+After=network-online.target docker.service open-webui-start.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/ai/HomeLab-AI-Server/scripts/ai-update/ai-update.sh
+ExecStopPost=/home/ai/HomeLab-AI-Server/scripts/ai-update/ai-update.sh --release
+StateDirectory=ai-update
+Environment=HOME=/root
+# images (pull, 45 s settle, checks, a rollback as long again) + apt; fastpi's wake script waits up to 2 h 30
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle

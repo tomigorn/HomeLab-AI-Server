@@ -1,0 +1,15 @@
+[Unit]
+Description=After an ai-update reboot: wait for the stack, run every customization and policy check, record the result
+After=docker.service open-webui-start.service web-vpn-yacy-start.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/ai-update/rebooting
+
+[Service]
+# exec, not oneshot: boot (multi-user.target) does not wait for the checks
+Type=exec
+ExecStart=/bin/sh -c "sleep 120; exec /home/ai/HomeLab-AI-Server/scripts/ai-update/ai-update.sh --boot-check"
+Environment=HOME=/root
+RuntimeMaxSec=20min
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly ai-server update, Saturday night (fastpi wakes ai-server at 03:30 for it)
+
+[Timer]
+# fastpi ai-server-maintenance.timer wakes it at 03:30 (cold boot ~2-3 min); no catch-up: a missed run must not start while someone chats
+OnCalendar=Sat *-*-* 03:45:00 Europe/Zurich
+Persistent=false
+
+[Install]
+WantedBy=timers.target

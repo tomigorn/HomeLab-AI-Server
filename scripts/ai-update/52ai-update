@@ -1,0 +1,14 @@
+// ai-update (HomeLab-AI-Server scripts/ai-update): never automatic, listed in the weekly digest instead.
+// NVIDIA driver and the kernel together (the NVIDIA modules are built per kernel), the Docker engine.
+Unattended-Upgrade::Package-Blacklist {
+    "nvidia-";
+    "libnvidia-";
+    "linux-";
+    "docker-";
+    "containerd";
+};
+Unattended-Upgrade::Allowed-Origins {
+    "${distro_id}:${distro_codename}-updates";
+};
+// ai-update.sh reboots only after every check passed
+Unattended-Upgrade::Automatic-Reboot "false";
