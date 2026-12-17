@@ -98,15 +98,17 @@ async fn fake_llama(log: Shared, t0: Instant) -> SocketAddr {
 /// ComfyUI: /prompt answers at once, the job runs `job_ms`; /history shows it done afterwards; /free and /ws.
 async fn fake_comfy(log: Shared, t0: Instant, job_ms: u64) -> SocketAddr {
     let started: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+    // torch keeps its VRAM reserved for 2 s after /free (ComfyUI acts on it at its next idle tick)
+    let freed: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
     tokio::spawn(async move {
         loop {
             let (s, _) = l.accept().await.unwrap();
-            let (log, started) = (log.clone(), started.clone());
+            let (log, started, freed) = (log.clone(), started.clone(), freed.clone());
             tokio::spawn(async move {
                 let svc = service_fn(move |mut req: Request<Incoming>| {
-                    let (log, started) = (log.clone(), started.clone());
+                    let (log, started, freed) = (log.clone(), started.clone(), freed.clone());
                     async move {
                         let path = req.uri().path().to_string();
                         note(&log, t0, format!("comfy {} {}", req.method(), req.uri()));
@@ -137,7 +139,19 @@ async fn fake_comfy(log: Shared, t0: Instant, job_ms: u64) -> SocketAddr {
                             }
                             "/free" => {
                                 note(&log, t0, "comfy free");
+                                *freed.lock().unwrap() = Some(Instant::now());
                                 Ok(Response::new(body("")))
+                            }
+                            "/system_stats" => {
+                                let released = freed.lock().unwrap().is_some_and(|f| f.elapsed() >= Duration::from_secs(2));
+                                if released && at(&log, "comfy vram released").is_none() {
+                                    note(&log, t0, "comfy vram released");
+                                }
+                                Ok(Response::new(body(if released {
+                                    r#"{"devices":[{"name":"cuda:0","torch_vram_total":0}]}"#
+                                } else {
+                                    r#"{"devices":[{"name":"cuda:0","torch_vram_total":8589934592}]}"#
+                                })))
                             }
                             "/ws" => {
                                 let up = hyper::upgrade::on(&mut req);
@@ -402,6 +416,9 @@ async fn chats_wait_while_an_image_is_made_and_the_pill_knows() {
     assert_eq!(s["image"], true, "{s}");
     assert!(chat(r.chat, "b", 50).await.contains("[DONE]"));
     let start_b = at(&r.log, "chat b start").unwrap();
+    let released = at(&r.log, "comfy vram released").expect("ComfyUI's VRAM checked before the chat");
+    assert!(released <= start_b, "llama loaded before ComfyUI gave the VRAM back: {:?}", r.log.lock().unwrap().0);
+    
     let free = at(&r.log, "comfy free").expect("freed before the chat");
     assert!(free <= start_b, "{:?}", r.log.lock().unwrap().0);
     assert_eq!(status(r.chat).await["image"], false);

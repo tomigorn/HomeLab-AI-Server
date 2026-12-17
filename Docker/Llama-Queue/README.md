@@ -2,7 +2,7 @@
 
 Fair queue in front of the llama.cpp router (spec `docs/specs/fair-queue.md`). Rust, `172.30.10.10:8080` on network `ai` (llama's old address) and `127.0.0.1:<port>` on the host; llama itself is only on the internal network `llama` (`172.30.11.10`), so nothing reaches it past the queue.
 
-Version 1.2.0 (2026-12-17, review fixes) also holds the image gate for ComfyUI on `<port>` (`src/gate.rs`, `src/imageblock.rs`; [Docker/ComfyUI](../ComfyUI/README.md), spec `docs/specs/image-generation.md`): in progress and paused, no image request comes in yet. The fair-queue rules below are unchanged.
+Version 1.3.0 (2026-12-17) also holds the image gate for ComfyUI on `<port>` (`src/gate.rs`, `src/imageblock.rs`; [Docker/ComfyUI](../ComfyUI/README.md), spec `docs/specs/image-generation.md`): an image job is the model `image` (a switch like any other: running answers finish), llama is unloaded before it, and after ComfyUI's `/free` the card goes back only once ComfyUI holds < 1 GiB (`/system_stats`, at most 60 s; 1.3.0, the fixed 1.5 s wait gave an OOM on llama's reload). Reads that name a model (`/metrics?model=`, …) never load it (`autoload=false` added). The fair-queue rules below are unchanged.
 
 ## Rules
 | What | Rule |
@@ -33,9 +33,9 @@ Queue down: Open WebUI shows a connection error, the coding API a 502. There is 
 ## Run
 | Task | Command (ai-server, `~/HomeLab-AI-Server/Docker/Llama-Queue`) |
 |---|---|
-| Deploy | `sudo docker build --network host -t llama-queue:1.2.0 llama-queue && sudo docker compose up -d` (unit + proxy tests gate the build; the build fetches crates) |
+| Deploy | `sudo docker build --network host -t llama-queue:1.3.0 llama-queue && sudo docker compose up -d` (unit + proxy tests gate the build; the build fetches crates) |
 | Tests on fastpi | `cargo test` in `llama-queue/` |
-| Load tests (pass criteria) | `bash test-load.sh [alternate\|background\|starve\|all]` (needs the AI to itself, ~10 min) |
+| Load tests (pass criteria) | `bash test-load.sh [alternate\|background\|starve\|image\|all]` (needs the AI to itself, ~10 min; `image`: running chat + image + chat during it, no OOM, no cut answer, 2026-12-17 ok) |
 | Rollback, quick | `bash rollback.sh` (llama back on `ai` at `.10`, model stays loaded) |
 | Rollback, lasting | revert the commits on fastpi, rsync, `sudo docker compose up -d` in `Docker/Llama-Cpp` |
 

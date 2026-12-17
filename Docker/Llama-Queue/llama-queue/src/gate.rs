@@ -23,8 +23,10 @@ use tokio::net::{TcpListener, TcpStream};
 pub const IMAGE: &str = "image";
 /// Longest image job before the gate interrupts it and gives the card back.
 const JOB_MAX: Duration = Duration::from_secs(30 * 60);
-/// ComfyUI acts on /free at its next idle tick (about 1 s).
-const FREE_SETTLE: Duration = Duration::from_millis(1500);
+/// After /free the card goes back to llama only once torch holds less than this (ComfyUI acts on /free at its next idle tick; llama needs ~11 GB of 12).
+const VRAM_RELEASED: u64 = 1 << 30;
+/// Longest wait for that; afterwards the card goes back anyway and the gate logs it.
+const FREE_MAX: Duration = Duration::from_secs(60);
 /// Largest image upload (ComfyUI /upload/image), streamed through.
 const UPLOAD_MAX: usize = 32 << 20;
 /// Jobs and their files stay readable this long.
@@ -379,8 +381,26 @@ async fn watch(app: Arc<App>, comfy: String, prompt_id: String, ticket: Ticket) 
         &json!({"unload_models": true, "free_memory": true}),
     )
     .await;
-    tokio::time::sleep(FREE_SETTLE).await;
+    wait_released(&app, &comfy).await;
     drop(ticket);
+}
+
+/// torch's reserved VRAM in ComfyUI (`/system_stats`), polled until it is below `VRAM_RELEASED`.
+async fn wait_released(app: &App, comfy: &str) {
+    let t = Instant::now();
+    loop {
+        let held = json_get(app, &format!("{comfy}/system_stats"), None)
+            .await
+            .and_then(|v| v.pointer("/devices/0/torch_vram_total").and_then(Value::as_u64));
+        if held.is_some_and(|b| b < VRAM_RELEASED) {
+            return;
+        }
+        if t.elapsed() > FREE_MAX {
+            eprintln!("image gate: ComfyUI still holds {held:?} bytes of VRAM after {} s; card handed back anyway", FREE_MAX.as_secs());
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
 }
 
 async fn prompt(
