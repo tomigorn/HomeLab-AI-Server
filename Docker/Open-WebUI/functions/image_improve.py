@@ -1,0 +1,21 @@
+"""
+title: 🔁 Improve
+description: 🔁 The chat AI looks at the last image, says what is off, improves the prompt and makes one new image (one round per press)
+version: 1.0.0
+"""
+
+# The work is done by image_generate (one place for making, checking and reviewing images): this button only starts one review round there.
+# Icon: Noto Emoji repeat button U+1F501, 128 px (googlefonts/noto-emoji v2.047, Apache-2.0)
+ICON = "data:image/png;base64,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"
+
+
+class Action:
+    icon_url = ICON
+
+    async def action(self, body: dict, __user__: dict | None = None, __event_emitter__=None, __request__=None) -> dict | None:
+        from open_webui.models.functions import Functions
+        from open_webui.utils.plugin import get_function_module_from_cache
+
+        gen = (await get_function_module_from_cache(__request__, "image_generate"))[0]
+        gen.valves = gen.Valves(**(await Functions.get_function_valves_by_id("image_generate") or {}))
+        return await gen.action(body, __user__=__user__, __event_emitter__=__event_emitter__, __request__=__request__, __id__="improve")

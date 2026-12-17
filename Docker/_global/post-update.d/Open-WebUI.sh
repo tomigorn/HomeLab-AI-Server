@@ -52,7 +52,21 @@ from open_webui.models.config import Config
 ok = lambda c, n: print("ok" if c else "FAIL", n)
 ok(all(hasattr(images, f) for f in ("image_generations", "image_edits", "CreateImageForm", "EditImageForm")), "images.functions")
 ok("metadata" in inspect.signature(images.image_generations).parameters, "images.metadata-links-chat")
+# 🎨 Generate runs the model the chat AI picked with that model's own workflow, through these (image_generate.run_comfy)
+from open_webui.utils.images import comfyui
+ok(all(hasattr(comfyui, f) for f in ("ComfyUIWorkflow", "ComfyUICreateImageForm", "ComfyUIEditImageForm", "comfyui_create_image", "comfyui_edit_image", "comfyui_upload_image"))
+   and all(hasattr(images, f) for f in ("get_image_data", "get_image_file_item", "load_url_image", "upload_image"))
+   and "trusted_base_url" in inspect.signature(images.get_image_data).parameters
+   and list(inspect.signature(images.upload_image).parameters)[:5] == ["request", "image_data", "content_type", "metadata", "user"], "images.comfyui-direct")
 async def main():
+    import json
+    from open_webui.models.functions import Functions
+    v = await Functions.get_function_valves_by_id("image_generate") or {}
+    try:
+        cat = json.loads(v.get("models") or "{}")
+    except ValueError:
+        cat = {}
+    ok(v.get("generate_model") in cat and v.get("edit_model") in cat, "images.model-catalogue")
     from open_webui.utils.images.connections import IMAGE_CONNECTIONS_CONFIG_KEY
     c = next((x for x in await Config.get(IMAGE_CONNECTIONS_CONFIG_KEY) or [] if x.get("id") == "comfyui-local"), {})
     ok(c.get("url") == "http://172.30.10.10:8188", "images.connection-via-gate")

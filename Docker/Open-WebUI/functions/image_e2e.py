@@ -43,7 +43,7 @@ async def user_token():
     return user, create_token({"id": user.id, "typ": "session", "session_stamp": auth.session_stamp}, timedelta(minutes=30))  # leak-check: ok
 
 
-async def run_action(user, chat_id, mid):
+async def run_action(user, chat_id, mid, sub=None):
     from fastapi import Request
 
     from open_webui.main import app
@@ -57,7 +57,10 @@ async def run_action(user, chat_id, mid):
     async def emit(e):
         events.append(e)
 
-    out = await ns["Action"]().action({"chat_id": chat_id, "id": mid, "model": "image"}, __user__=user.model_dump(), __event_emitter__=emit, __request__=req)
+    # as Open WebUI does before an action: the stored valves (model catalogue, guides, review rounds)
+    act = ns["Action"]()
+    act.valves = act.Valves(**(await Functions.get_function_valves_by_id("image_generate") or {}))
+    out = await act.action({"chat_id": chat_id, "id": mid, "model": "image"}, __user__=user.model_dump(), __event_emitter__=emit, __request__=req, __id__=sub)
     return out, [e["data"].get("content") or e["data"].get("description") for e in events]
 
 

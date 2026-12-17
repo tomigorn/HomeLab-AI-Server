@@ -1,6 +1,7 @@
 # Runs inside the open-webui container (spec docs/specs/image-generation.md): the image presets and the ComfyUI connection through Open WebUI's own API and code.
 # Usage (stdin = this file): python - presets | get | apply | test generate|edit
-#   apply reads IMAGE_APPLY (JSON: {"generate": {"name", "workflow", "nodes"}, "edit": {...}}; a missing task keeps its current setting)
+#   apply reads IMAGE_APPLY (JSON: {"generate": {"name", "workflow", "nodes", "guide"}, "edit": {...}, "review": "<checklist>"}; a missing task keeps its current setting)
+#   model names and guides are kept in the valves of image_generate (one place: the presets' system prompt, the reviewer and the button name are made from them)
 #   test makes one image through Open WebUI's own image code as the owner and deletes it again; prints "ok <seconds>"
 import asyncio
 import base64
@@ -24,21 +25,28 @@ SYSTEM = """You help the user make one image, or change an uploaded photo, with 
 - Clear request: write the image prompt right away. Ask 1-3 short questions in one message only when the answer changes the image a lot (subject, style, format, mood); never ask about details you can choose well yourself.
 - New image: answer with one block in exactly this format, in English, then one short line in the user's language: "Press 🎨 Generate below, or ✏️ Change to adjust."
 ```image
+model: <the image model, chosen from the list below>
 prompt: <detailed prompt, 40-120 words: subject, action, setting, composition, style or medium, lighting, colours; camera and lens for photos; quoted text if the image shows words>
-negative: <short list of things to avoid>
+negative: <things to avoid, as the model guide says; empty when the guide says the negative prompt is ignored>
 size: <1024x1024 square, 1216x832 landscape or 832x1216 portrait>
 ```
 - The user uploaded a photo and wants it changed: answer with this block instead, then the same short line:
 ```image-edit
+model: <the edit model, chosen from the list below>
 instruction: <one clear English instruction: what to change, and what must stay as it is>
 ```
 - After an image, a change request gets a new full block. Never describe the image as if you had seen the result."""
+GUIDES_INTRO = "Follow the guide of the image model in use below; where it differs from the notes above, the guide wins."
+CHOOSE_INTRO = """## Image models: choose one per image
+Pick the model whose strengths fit this request and write it in the block (`model: <name>`). Take the default unless the request clearly needs what another model does better; the speed matters, the user waits. Then write the prompt as that model's guide says."""
+TASK_TITLES = {"generate": "New images (```image)", "edit": "Changing an uploaded photo (```image-edit)"}
+GEN_FN = "image_generate"
 PRESETS = {
-    "image": dict(name="🎨 Image", base=MAIN, actions=["image_generate", "image_change"], description="Make or change an image (local, the chat AI pauses meanwhile). Describe it, or upload a photo and say what to change."),
+    "image": dict(name="🎨 Image", base=MAIN, actions=["image_generate", "image_improve", "image_change"], description="Make or change an image (local, the chat AI pauses meanwhile). Describe it, or upload a photo and say what to change."),
     "image-uncensored": dict(
         name="🎨 Image ⚠️ UNCENSORED · deleted after 7 days unless 📌 Keep",
         base=UNCENSORED,
-        actions=["image_generate", "image_change", "keep_chat", "release_chat"],
+        actions=["image_generate", "image_improve", "image_change", "keep_chat", "release_chat"],
         description="Uncensored image chat: adult, violence, satire allowed; minors and real people stay blocked. Deleted 7 days after the last message unless 📌 Keep.",
     ),
 }
@@ -63,13 +71,94 @@ def grants(token, owner_id):
     return [{"principal_type": "group", "principal_id": gid, "permission": "read"}]
 
 
-def preset_form(pid, base_meta, access):
+def catalogue(valves):
+    try:
+        cat = json.loads(valves.get("models") or "{}")
+    except ValueError:
+        return {}
+    return cat if isinstance(cat, dict) else {}
+
+
+def system_for(valves):
+    """The presets' system prompt: the general rules, then which model to choose (every installed one) and their guides; without a catalogue the guides of the models in use."""
+    cat = catalogue(valves)
+    if not cat:
+        guides = [g.strip() for g in (valves.get("generate_guide"), valves.get("edit_guide")) if g and g.strip()]
+        return SYSTEM + ("\n\n" + GUIDES_INTRO + "\n\n" + "\n\n".join(guides) if guides else "")
+    lines, guides = [CHOOSE_INTRO], []
+    for task, title in TASK_TITLES.items():
+        names = [n for n, m in cat.items() if isinstance(m, dict) and isinstance(m.get(task), dict)]
+        if not names:
+            continue
+        default = valves.get(f"{task}_model")
+        lines.append(f"\n{title}, default `{default if default in names else names[0]}`:")
+        for n in names:
+            t = cat[n][task]
+            speed = f" ({t['measured']})" if t.get("measured") else ""
+            lines.append(f"- `{n}`{speed}: {t.get('choose') or ''}".rstrip())
+            if (t.get("guide") or "").strip():
+                guides.append(t["guide"].strip())
+    return SYSTEM + "\n\n" + "\n".join(lines) + "\n\n" + GUIDES_INTRO + "\n\n" + "\n\n".join(guides)
+
+
+def button_name(valves):
+    """The 🎨 Generate tooltip: the models the chat AI picks from, or the ones in use."""
+    cat = catalogue(valves)
+    if len(cat) > 1:
+        gen = [n for n, m in cat.items() if isinstance(m, dict) and "generate" in m]
+        ed = [n for n, m in cat.items() if isinstance(m, dict) and "edit" in m]
+        return "🎨 Generate · the AI picks: " + " / ".join(gen) + (" · photo edits: " + " / ".join(ed) if ed else "")
+    name = "🎨 Generate"
+    if valves.get("generate_model"):
+        name += f" · {valves['generate_model']}"
+    if valves.get("edit_model"):
+        name += f" · photo edits: {valves['edit_model']}"
+    return name
+
+
+def stored_valves(valves, apply):
+    """The image_generate valves after an apply: model names and guides of the tasks in it, the review checklist; everything else (review_rounds) stays."""
+    v = dict(valves or {})
+    for task in ("generate", "edit"):
+        if task in apply:
+            v[f"{task}_model"] = apply[task].get("name") or ""
+            v[f"{task}_guide"] = apply[task].get("guide") or ""
+    if "review" in apply:
+        v["review_guide"] = apply["review"] or ""
+    if isinstance(apply.get("models"), dict):
+        v["models"] = json.dumps(apply["models"])
+    return v
+
+
+async def update_presets(token, owner, valves):
+    """Presets (system prompt with the guides, actions, access) and the button name; returns one line per preset."""
+    from open_webui.models.functions import Functions
+
+    lines = ["users may use the image button: " + str(lock_users(token))]
+    access = grants(token, owner.id)
+    base_meta = call(token, "GET", "/models/model?id=" + urllib.parse.quote(MAIN))["meta"]
+    for pid in PRESETS:
+        form = preset_form(pid, base_meta, access, system_for(valves))
+        if call(token, "GET", "/models/model?id=" + urllib.parse.quote(pid)) is None:
+            call(token, "POST", "/models/create", form)
+        else:
+            call(token, "POST", "/models/model/update", form)
+        call(token, "POST", "/models/model/access/update", {"id": pid, "access_grants": access})
+        m = call(token, "GET", "/models/model?id=" + urllib.parse.quote(pid))
+        lines.append(f"{pid} base {m['base_model_id']} actions {m['meta']['actionIds']} access {[(g['principal_type'], g['permission']) for g in m.get('access_grants') or []]}")
+    if await Functions.get_function_by_id(GEN_FN):
+        await Functions.update_function_by_id(GEN_FN, {"name": button_name(valves)})
+        lines.append("button: " + button_name(valves))
+    return lines
+
+
+def preset_form(pid, base_meta, access, system=SYSTEM):
     p = PRESETS[pid]
     meta = {k: v for k, v in (base_meta or {}).items() if k in ("builtinTools", "capabilities", "profile_image_url")}
     meta["builtinTools"] = {k: False for k in (meta.get("builtinTools") or {})}
     meta["capabilities"] = {**(meta.get("capabilities") or {}), "builtin_tools": False, "vision": True, "image_generation": False}
     meta.update(description=p["description"], actionIds=list(p["actions"]), toolIds=[], skillIds=[])
-    params = {"system": SYSTEM, "custom_params": {"reasoning_budget_tokens": 1024}}  # leak-check: ok
+    params = {"system": system, "custom_params": {"reasoning_budget_tokens": 1024}}  # leak-check: ok
     return {"id": pid, "base_model_id": p["base"], "name": p["name"], "meta": meta, "params": params, "access_grants": access, "is_active": True}
 
 
@@ -164,23 +253,22 @@ async def main(cmd, arg):
     if cmd == "get":
         print(json.dumps(summary(call(token, "GET", "/images/config"))))
     elif cmd == "apply":
+        from open_webui.models.functions import Functions
+
         apply = json.loads(base64.b64decode(os.environ["IMAGE_APPLY"]))
         lock_users(token)
         cfg = call(token, "POST", "/images/config/update", merged(call(token, "GET", "/images/config"), apply, os.environ.get("OPENAI_API_KEY", "")))
+        valves = await Functions.get_function_valves_by_id(GEN_FN) or {}
+        if await Functions.get_function_by_id(GEN_FN):
+            valves = stored_valves(valves, apply)
+            await Functions.update_function_valves_by_id(GEN_FN, valves)
+        await update_presets(token, owner, valves)
         print(json.dumps(summary(cfg)))
     elif cmd == "presets":
-        print("users may use the image button:", lock_users(token))
-        access = grants(token, owner.id)
-        base_meta = call(token, "GET", "/models/model?id=" + urllib.parse.quote(MAIN))["meta"]
-        for pid in PRESETS:
-            form = preset_form(pid, base_meta, access)
-            if call(token, "GET", "/models/model?id=" + urllib.parse.quote(pid)) is None:
-                call(token, "POST", "/models/create", form)
-            else:
-                call(token, "POST", "/models/model/update", form)
-            call(token, "POST", "/models/model/access/update", {"id": pid, "access_grants": access})
-            m = call(token, "GET", "/models/model?id=" + urllib.parse.quote(pid))
-            print(pid, "base", m["base_model_id"], "actions", m["meta"]["actionIds"], "access", [(g["principal_type"], g["permission"]) for g in m.get("access_grants") or []])
+        from open_webui.models.functions import Functions
+
+        for line in await update_presets(token, owner, await Functions.get_function_valves_by_id(GEN_FN) or {}):
+            print(line)
     elif cmd == "test":
         try:
             await test(arg, owner)
