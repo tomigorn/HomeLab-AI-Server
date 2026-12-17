@@ -6,7 +6,7 @@ Short version:
 
 | Question | Answer |
 |---|---|
-| Live setup | Qwen4-35B-A3B UD-Q4_K_XL, llama.cpp v1.1.1, RTX 3060 12 GB + experts in DDR4, 3 slots × 64k, RAM prompt cache 32 GiB, fair queue in front |
+| Live setup | Qwen4-35B-A3B UD-Q4_K_XL, llama.cpp v1.2.0 (since 2026-12-17), RTX 3060 12 GB + experts in DDR4, 3 slots × 64k, RAM prompt cache 32 GiB, fair queue in front |
 | Speed (one user) | prompt ~670–1,160 tok/s, generation 33–41 tok/s (34 live with 3 slots, 41 with MTP and 1 slot) |
 | Power | 7 W off, ~86–88 W idle, ~205–225 W working; ~1.7–2.1 Wh per 1k generated tokens |
 | Best coding result | Aider Polyglot 58.0 % (Flash-Next plans → Qwen4 edits, 50 of 60 tasks), Qwen4 alone 45.0 % (thinking 8k) / 18.3 % (no thinking) |
@@ -34,7 +34,7 @@ Short version:
 | RAM | 256 GB DDR4-2133 LRDIMM, 4 channels = 68 GB/s theoretical | README |
 | GPU | RTX 3060 12 GB (GA106, 360 GB/s), stock vBIOS | README |
 | Drives | boot Samsung 850 EVO 500 GB; models Crucial MX300 1 TB (`/srv/models`, 341 GB used); bulk WD Black 2 TB (LUKS2) | L |
-| llama.cpp | `ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.1` (build `b12977-1579b0254`), router mode, one model on the GPU at a time | B, compose |
+| llama.cpp | `ghcr.io/ggml-org/llama.cpp:server-cuda-v1.2.0` since 2026-12-17 (before: v1.1.1, build `b12977-1579b0254`; all older numbers here are v1.1.1), router mode, one model on the GPU at a time; `llama-task` stays on `server-v1.1.1` | B, compose, 2.9 |
 | Front | Llama-Queue (fair queue, Rust) → llama router; Open WebUI; TLS proxy for the coding API | Q |
 
 Live config of the main model (`Docker/Llama-Cpp/models.ini`, since chain F/G 2026-12-16):
@@ -151,6 +151,19 @@ Continued chat after its slot was reused (turn 2, ~6.5k-token history, median of
 | Qwen3.5-4B (CPU) | 4B | 2.8 GB | CPU | – | title 11.7–13.3 s | 0 | not chosen (> 5 s) | F |
 
 First load of Flash-Next/Laguna from the SSD: 106–117 s; then ~8 s from the page cache (CC). Main ↔ uncensored switch: ~7 s.
+
+### 2.9 llama.cpp v1.1.1 → v1.2.0 (2026-12-17, main model Q4, GPU capped at 150 W)
+
+| Test | v1.1.1 | v1.2.0 | Src |
+|---|---|---|---|
+| Live chat: generation tok/s | 31.83 | 33.24 | owner's run |
+| Live chat: prompt tok/s | 884 | 919 | owner's run |
+| llama-bench tg128 | 34.42 ± 0.17 | 35.81 ± 0.16 | LB |
+| llama-bench pp512 / pp4096 / pp16384 | 290 / 958 / 992 | 306 / 1,175 / 1,184 | LB |
+| Thinking-cap test | 5/5 held | run not finished | owner's run |
+| Image hand-over (chat ↔ ComfyUI) | passed (`test-load.sh image`) | not re-run | – |
+
+The v1.1.1 run of that evening is below the 2026-12-14 run in 2.2 (pp4096 1,160, tg128 35.84); both 2026-12-17 runs had the 150 W GPU cap, the 2026-12-14 run did not (cause of the gap not measured). `llama-task` (CPU title helper) stays on v1.1.1.
 
 ## 3. Quality
 
@@ -544,6 +557,7 @@ Result files on ai-server unless noted; all read 2026-12-17.
 | CS | `results/coding-setup/*/summary.txt`, `clients/README.md` "Measured" |
 | CEN | `results/censorship/*-qwen4-35b-a3b*/classification.json` |
 | PL | `results/pill-live-20261216.txt` |
+| LB | `results/llama-bench/20261217T224620Z-q4-before-v1.2.0/summary.json`, `…/20261217T231923Z-q4-after-v1.2.0/summary.json` |
 | Q | `docs/specs/fair-queue.md` status (load tests, verifier) |
 | T | tuning log 2026-12-14 00:20–01:09Z (`bench-runs-power.csv`, kept on fastpi; same rows as README "Tuning") |
 | PW | `scripts/power-window.sh` over the windows above (Home Assistant `sensor.ai_power`), run 2026-12-17; standby/idle-no-model rows from [power-and-speed.md](power-and-speed.md); `results/power-phases.log` for the token counts |
