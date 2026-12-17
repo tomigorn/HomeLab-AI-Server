@@ -234,7 +234,7 @@ fn queued(waiting: u32) -> Inputs {
 // Fair queue (spec docs/specs/fair-queue.md): requests wait in the queue, not in llama, so "waiting" comes from the queue.
 #[test]
 fn waiting_comes_from_the_queue() {
-    assert_eq!(parse_queue(r#"{"running":3,"waiting":2,"model":"x"}"#), Some(QueueCounts { running: 3, waiting: 2 }));
+    assert_eq!(parse_queue(r#"{"running":3,"waiting":2,"model":"x"}"#), Some(QueueCounts { running: 3, waiting: 2, image: false }));
     assert_eq!(parse_queue("nope"), None);
     let s = build(&queued(2), 1);
     assert_eq!((s.state, s.waiting), ("busy", 2));
@@ -250,4 +250,15 @@ fn mine_is_parsed_to_three_numbers() {
     assert_eq!(parse_mine("{}"), None);
     let s = build(&idle(), 1);
     assert_eq!(s.mine, None, "nobody's own data unless the caller adds the viewer's");
+}
+
+#[test]
+fn image_being_made_is_its_own_state() {
+    assert_eq!(parse_queue(r#"{"running":1,"waiting":0,"model":"image","image":true}"#), Some(QueueCounts { running: 1, waiting: 0, image: true }));
+    assert_eq!(parse_queue(r#"{"running":1,"waiting":0,"model":"x"}"#).map(|q| q.image), Some(false));
+    let making = Inputs { queue: parse_queue(r#"{"running":1,"waiting":2,"model":"image","image":true}"#), ..idle() };
+    let s = build(&making, 1);
+    assert_eq!((s.state, s.work, s.waiting), ("image", Some("image"), 2));
+    let bench = Inputs { benchmark_flag: true, ..making };
+    assert_eq!(build(&bench, 1).state, "benchmark");
 }

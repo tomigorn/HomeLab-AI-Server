@@ -144,14 +144,17 @@ pub fn build(i: &Inputs, now: u64) -> Status {
     let waiting: u32 = i.queue.map(|q| q.waiting).unwrap_or_else(|| i.loaded.iter().map(|l| l.metrics.deferred).sum());
     let busy = running + waiting > 0;
     let current = i.loaded.first();
-    let state = match (i.benchmark_flag && (busy || switching), switching, busy) {
+    let image = i.queue.is_some_and(|q| q.image);
+    let state = match (i.benchmark_flag && (busy || switching || image), switching, busy) {
         (true, _, _) => "benchmark",
+        _ if image => "image",
         (_, true, _) => "switching",
         (_, _, true) => "busy",
         _ => "free",
     };
     let work = match state {
         "benchmark" => Some("benchmark"),
+        "image" => Some("image"),
         "busy" => Some(match current {
             Some(l) if CHAT_MODELS.iter().any(|(m, _)| *m == l.id) => "chat or coding API",
             _ => "coding API",

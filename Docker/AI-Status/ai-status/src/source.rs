@@ -178,11 +178,13 @@ pub fn core_pct(logical_pct: f64, logical: u32, cores: u32) -> f64 {
 pub struct QueueCounts {
     pub running: u32,
     pub waiting: u32,
+    /// The GPU belongs to ComfyUI: an image is being made (the queue's image gate).
+    pub image: bool,
 }
 
 pub fn parse_queue(body: &str) -> Option<QueueCounts> {
     let v: Value = serde_json::from_str(body).ok()?;
-    Some(QueueCounts { running: v.get("running")?.as_u64()? as u32, waiting: v.get("waiting")?.as_u64()? as u32 })
+    Some(QueueCounts { running: v.get("running")?.as_u64()? as u32, waiting: v.get("waiting")?.as_u64()? as u32, image: v.get("image").and_then(Value::as_bool).unwrap_or(false) })
 }
 
 /// Docker/Llama-Queue `/queue/mine`: the viewer's own place, nothing else is taken over.

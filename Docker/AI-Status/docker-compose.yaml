@@ -8,7 +8,7 @@ services:
   ai-status:
     # Live usage for the chat pill (spec docs/specs/ai-usage-status.md): only GETs llama.cpp /models, /slots, /metrics (autoload=false), the queue's counts, dcgm-exporter, /proc; counts only, plus the viewer's own queue place (login header X-authentik-email, never stored or logged)
     build: ./ai-status
-    image: ai-status:1.1.0
+    image: ai-status:1.2.0
     container_name: ai-status
     restart: unless-stopped
     mem_limit: 64m
