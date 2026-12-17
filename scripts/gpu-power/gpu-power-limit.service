@@ -1,0 +1,13 @@
+[Unit]
+Description=RTX 3060 power limit 150 W (default 170 W) after the 2026-12-17 crash under image load
+After=nvidia-persistenced.service
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nvidia-smi -pm 1
+ExecStart=/usr/bin/nvidia-smi -pl 150
+
+[Install]
+WantedBy=multi-user.target
