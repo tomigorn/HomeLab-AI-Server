@@ -28,7 +28,9 @@ docker network create --internal --subnet "$SUB.0/24" "$net" >/dev/null || { ech
 fake='import http.server,sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        b=("%s %s %s" % (sys.argv[1], self.path, self.headers.get("Host"))).encode()
+        n=int(self.headers.get("Content-Length") or 0)
+        while n > 0: n -= len(self.rfile.read(min(n, 65536)))
+        b=("%s %s %s cn=%s" % (sys.argv[1], self.path, self.headers.get("Host"), self.headers.get("X-Queue-Client"))).encode()
         self.send_response(200); self.send_header("Content-Length",str(len(b))); self.end_headers(); self.wfile.write(b)
     do_POST=do_GET
     def log_message(self,*a): pass
@@ -73,6 +75,10 @@ expect "ai-stats -> llama /models" ai-stats 8443 /models 200
 expect "waker not -> llama completions" waker 8443 /v1/chat/completions 403
 expect "ai-stats not -> llama completions" ai-stats 8443 /completion 403
 expect "unknown CN not -> llama models" other 8443 /v1/models 403
+out=$(curl -s --max-time 5 --cacert "$t/c/ca.crt" --cert "$t/c/traefik.crt" --key "$t/c/traefik.key" --resolve "ai-server.lan:8443:$SUB.30" -H 'X-Queue-Client: someone-else' -d '{}' https://ai-server.lan:8443/v1/chat/completions)
+[ "$out" = "llama /v1/chat/completions ai-server.lan:8443 cn=traefik" ] && echo "ok   queue gets the certificate CN, not the client's header" || { echo "FAIL client CN header: $out"; fail=1; }
+code=$(head -c $((17 * 1024 * 1024)) /dev/zero | curl -s -o /dev/null -w '%{http_code}' --max-time 20 --cacert "$t/c/ca.crt" --cert "$t/c/traefik.crt" --key "$t/c/traefik.key" --resolve "ai-server.lan:8443:$SUB.30" -H 'Content-Type: application/json' --data-binary @- https://ai-server.lan:8443/v1/chat/completions)
+[ "$code" = 413 ] && echo "ok   llama API body over 16 MiB refused" || { echo "FAIL 17 MiB body: $code"; fail=1; }
 expect "ai-stats -> dcgm" ai-stats 9443 /metrics 200 "dcgm /metrics"
 expect "traefik not -> dcgm" traefik 9443 /metrics 403
 expect "ai-stats -> Web-VPN status" ai-stats 9444 /status 200 "webvpn /status"
