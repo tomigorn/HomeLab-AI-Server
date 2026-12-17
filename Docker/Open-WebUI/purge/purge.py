@@ -1,6 +1,6 @@
 # Runs inside the open-webui container (stdin of `docker exec -i open-webui python -`). Two modes:
 # default (daily timer ai-purge-uncensored): destroys every chat that used MODEL once its last activity is older than DAYS (archived ones too, pinned ones never), with its files, vector entries, feedback and notifications, then rewrites the SQLite files so the deleted rows are gone from disk.
-# --deleted (timer ai-purge-deleted, every minute): when anything was deleted since the last run (flag from the delete_watch event function, or an id that vanished), removes what Open WebUI leaves behind (files of deleted chats or users, their vectors, feedback, notifications, links) and rewrites the SQLite files. Does nothing, and imports nothing of Open WebUI, when nothing was deleted.
+# --deleted (timer ai-purge-deleted, every minute): when anything was deleted since the last run (flag from the delete_watch event function, or an id that vanished), removes what Open WebUI leaves behind (files of deleted chats or users, their vectors, feedback, notifications, links), empties the voice and image caches (read-aloud audio, transcriptions: not linked to a chat) and rewrites the SQLite files. Does nothing, and imports nothing of Open WebUI, when nothing was deleted.
 # Usage: python - [--dry-run] [--days 7] [--model qwen4-35b-a3b-uncensored,image-uncensored] | python - --deleted
 # Logs counts only, never ids, titles or content.
 import argparse
@@ -256,6 +256,8 @@ async def deleted_mode():
     files = orphan_files(db)
     dangling = {t: db.execute(f"select count(*) from {t} where {w}").fetchone()[0] for t, w in DANGLING.items()}
     collections, dirs = orphan_vectors(db)
+    # cache files carry no chat id: after any delete they all go (they are made again when needed)
+    cached = clear_caches(time.time() + 1) if (flagged or gone) else 0
     if not (flagged or gone or files or any(dangling.values()) or collections or dirs):
         db.close()
         if now != prev:
@@ -282,7 +284,7 @@ async def deleted_mode():
     save_state(now)
     rows = sum(dangling.values())
     trigger = "event" if flagged else ("ids vanished" if gone else "leftovers")
-    print(f"<5>deleted cleanup ({trigger}): files={len(files)} rows={rows} vector_collections={vectors} failed={failed}; {state}", flush=True)
+    print(f"<5>deleted cleanup ({trigger}): files={len(files)} rows={rows} vector_collections={vectors} cache_files={cached} failed={failed}; {state}", flush=True)
     if failed:
         raise SystemExit(1)
 
