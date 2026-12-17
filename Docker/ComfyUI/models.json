@@ -1,0 +1,166 @@
+{
+  "flux2-klein-4b": {
+    "label": "FLUX.2 klein 4B (Black Forest Labs)",
+    "license": "Apache 2.0",
+    "files": [
+      "diffusion_models/flux-2-klein-4b.safetensors",
+      "text_encoders/qwen_3_4b.safetensors",
+      "vae/flux2-vae.safetensors"
+    ],
+    "generate": {
+      "workflow": "workflows/flux2-klein-4b.generate.json",
+      "nodes": [
+        {
+          "type": "prompt",
+          "node_ids": [
+            "prompt"
+          ],
+          "key": "text"
+        },
+        {
+          "type": "width",
+          "node_ids": [
+            "latent",
+            "sched"
+          ],
+          "key": "width"
+        },
+        {
+          "type": "height",
+          "node_ids": [
+            "latent",
+            "sched"
+          ],
+          "key": "height"
+        },
+        {
+          "type": "seed",
+          "node_ids": [
+            "noise"
+          ],
+          "key": "noise_seed"
+        }
+      ]
+    },
+    "edit": {
+      "workflow": "workflows/flux2-klein-4b.edit.json",
+      "nodes": [
+        {
+          "type": "prompt",
+          "node_ids": [
+            "prompt"
+          ],
+          "key": "text"
+        },
+        {
+          "type": "image",
+          "node_ids": [
+            "image"
+          ],
+          "key": "image"
+        },
+        {
+          "type": "seed",
+          "node_ids": [
+            "noise"
+          ],
+          "key": "noise_seed"
+        }
+      ]
+    },
+    "measured": {
+      "generate": "25 s/image, 1.2 Wh",
+      "edit": "32 s/edit, 1.3 Wh"
+    }
+  },
+  "chroma1-hd": {
+    "label": "Chroma1-HD (lodestones, no safety alignment)",
+    "license": "Apache 2.0",
+    "files": [
+      "diffusion_models/Chroma1-HD-fp8mixed.safetensors",
+      "text_encoders/t5xxl_fp8_e4m3fn_scaled.safetensors",
+      "vae/ae.safetensors"
+    ],
+    "generate": {
+      "workflow": "workflows/chroma1-hd.generate.json",
+      "nodes": [
+        {
+          "type": "prompt",
+          "node_ids": [
+            "prompt"
+          ],
+          "key": "text"
+        },
+        {
+          "type": "negative_prompt",
+          "node_ids": [
+            "negative"
+          ],
+          "key": "text"
+        },
+        {
+          "type": "width",
+          "node_ids": [
+            "latent"
+          ],
+          "key": "width"
+        },
+        {
+          "type": "height",
+          "node_ids": [
+            "latent"
+          ],
+          "key": "height"
+        },
+        {
+          "type": "seed",
+          "node_ids": [
+            "noise"
+          ],
+          "key": "noise_seed"
+        }
+      ]
+    },
+    "measured": {
+      "generate": "163 s/image, 11.3 Wh"
+    }
+  },
+  "qwen-image-edit-2511": {
+    "label": "Qwen-Image-Edit-2511 (Alibaba Qwen, fp8 + Lightning 4 steps)",
+    "license": "Apache 2.0",
+    "files": [
+      "diffusion_models/qwen_image_edit_2511_fp8_e4m3fn_scaled_lightning_comfyui_4steps_v1.0.safetensors",
+      "text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+      "vae/qwen_image_vae.safetensors"
+    ],
+    "edit": {
+      "workflow": "workflows/qwen-image-edit-2511.edit.json",
+      "nodes": [
+        {
+          "type": "prompt",
+          "node_ids": [
+            "prompt"
+          ],
+          "key": "prompt"
+        },
+        {
+          "type": "image",
+          "node_ids": [
+            "image"
+          ],
+          "key": "image"
+        },
+        {
+          "type": "seed",
+          "node_ids": [
+            "sample"
+          ],
+          "key": "seed"
+        }
+      ]
+    },
+    "measured": {
+      "edit": "61 s/edit, 4.3 Wh"
+    }
+  }
+}

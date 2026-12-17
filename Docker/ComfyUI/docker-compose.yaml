@@ -1,0 +1,74 @@
+# =========================================================
+# Services ================================================
+# =========================================================
+services:
+# #########################################################
+# COMFYUI #################################################
+# #########################################################
+  comfyui:
+    # Image generation and editing (spec docs/specs/image-generation.md); own image from a pinned ComfyUI release, no custom nodes
+    build:
+      context: ./image
+      args:
+        COMFY_VERSION: ${COMFY_VERSION}
+    image: comfyui:${COMFY_VERSION}
+    container_name: comfyui
+    restart: unless-stopped
+    volumes:
+      # Public weights only, downloaded once on the host by models.sh
+      - ${MODELS_DIR}:/models:ro
+    # Inputs, outputs, temp files and ComfyUI's user dir live in RAM only; Open WebUI copies each result into its encrypted volume
+    tmpfs:
+      - /work:size=${WORK_TMPFS},uid=10001,gid=10001,mode=0700
+      - /tmp:size=1g,uid=10001,gid=10001,mode=0700
+      # Triton's kernel cache: the only writable place that may execute (torch and comfy-kitchen JIT-compile kernels and load them as .so)
+      - /triton:size=512m,uid=10001,gid=10001,mode=0700,exec
+    environment:
+      TRITON_CACHE_DIR: /triton
+    shm_size: 2g
+    # No published port, not on network "ai": only the image gate in Docker/Llama-Queue reaches it (internal network "comfy", no route out)
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${MEM_LIMIT}
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8188/system_stats', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      comfy:
+        ipv4_address: 172.30.12.10
+
+# =========================================================
+# Networks ================================================
+# =========================================================
+networks:
+  # Internal: no route out; only the queue's image gate (172.30.12.2) and ComfyUI
+  comfy:
+    name: comfy
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.12.0/24
+
+# =========================================================
+# Volumes =================================================
+# =========================================================
+# (none: weights are a read-only bind, everything else is tmpfs)
