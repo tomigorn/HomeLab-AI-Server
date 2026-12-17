@@ -7,18 +7,18 @@ Image generation and editing for the chat (spec `docs/specs/image-generation.md`
 |---|---|
 | `comfyui` (`comfyui:v0.49.2`, `image/Dockerfile`: python 3.12 slim, torch 2.14.1 cu130, gcc for Triton's run-time kernels) | only on the internal network `comfy` (`172.30.12.0/24`: ComfyUI `.10`, queue `.2`): no route out, no published port, not on `ai`. uid 10001, `cap_drop: ALL`, `no-new-privileges`, read-only root, `--offline --disable-all-custom-nodes --disable-metadata --disable-assets`, DB in memory, previews off, `--disable-dynamic-vram` (classic loading: 25 instead of 45 s per image) |
 | Weights | `/srv/models/comfyui` (public weights, read-only), 57 GB, downloaded once on the host by `models.sh` (`models.lst`: pinned revisions + sha256) |
-| RAM only | tmpfs `/work` (inputs, outputs, temp, 4 GB), `/tmp`, `/triton` (Triton's kernel cache: the only writable place that may execute). Open WebUI copies each result into its encrypted volume and links it to the chat |
+| RAM only | tmpfs `/work` (inputs, outputs, temp, 4 GB), `/tmp`, `/triton` (Triton's kernel cache: the only writable place that may execute). Open WebUI copies each result into its encrypted volume and links it to the chat; timer `ai-comfy-cleanup` (`cleanup/`, every minute, only while ComfyUI is idle) then removes inputs, outputs and temp files older than 2 min and the job history with the prompts |
 | Image gate (`Docker/Llama-Queue/src/gate.rs`, in the queue container) | Open WebUI's ComfyUI connection (`comfyui-local`, bearer = the llama key). `POST /prompt`: hard block → queued as model `image` (a model switch: running answers finish) → llama unloaded → ComfyUI runs → `/free`, then waits until torch holds < 1 GiB → next chat reloads llama. Allow-list: `/prompt`, `/upload/image`, `/history/<own job>`, `/view` (own outputs), `/ws`, `/object_info`, `/image/check` |
-| Open WebUI | presets **🎨 Image** / **🎨 Image ⚠️ UNCENSORED** (owner only) with the actions 🎨 Generate and ✏️ Change; README "Open WebUI", row Images |
-| Model choice | `models.json` (files, workflow, node mapping, license, measured speed) + `workflows/*.json` (ComfyUI API format); `ai-image-model` (below) |
+| Open WebUI | presets **🎨 Image** / **🎨 Image ⚠️ UNCENSORED** (owner only) with the actions 🎨 Generate, 🔁 Improve (review round) and ✏️ Change; the chat AI picks the model per image; README "Open WebUI", row Images |
+| Model choice | `models.json` (files, workflow, node mapping, license, measured speed, `guide` and `choose` per task) + `workflows/*.json` (ComfyUI API format) + `prompting/*.md` (guides for the chat AI, review checklist); `ai-image-model` (below) sets the defaults and loads all installed models as the chat AI's choice |
 | GPU power | `scripts/gpu-power/gpu-power-limit.service`: 150 W at boot (default 170 W; after the 2026-12-17 reset under image load) |
 
 ## Models (measured 2026-12-17, RTX 3060 at 150 W, docs/benchmarks.md section 9)
 | Name | Task | License | Per image in the chat | Wh per image | In use |
 |---|---|---|---|---|---|
-| `flux2-klein-4b` | generate, edit | Apache 2.0 | 25 s / 32 s | 1.2 / 1.3 | generate (owner's pick) |
-| `chroma1-hd` | generate | Apache 2.0, no safety alignment | 163 s | 11.3 | – |
-| `qwen-image-edit-2511` | edit (fp8 + Lightning 4 steps) | Apache 2.0 | 61 s | 4.3 | edit (owner's pick) |
+| `flux2-klein-4b` | generate, edit | Apache 2.0 | 25 s / 32 s | 1.2 / 1.3 | default for generate (owner's pick); the AI picks it for edits that restyle the whole image |
+| `chroma1-hd` | generate | Apache 2.0, no safety alignment | 163 s | 11.3 | picked by the AI when FLUX cannot (adult, gore, art styles) |
+| `qwen-image-edit-2511` | edit (fp8 + Lightning 4 steps) | Apache 2.0 | 61 s | 4.3 | default for edit (owner's pick) |
 
 ## Switch the image model
 Owner manual. Every step: where, command, what you should see. Tab completion: `ai-image-model <Tab>`.
@@ -62,7 +62,13 @@ sudo ai-image-model set edit qwen-image-edit-2511
 
 **4. Check without switching:** `sudo ai-image-model show` (models in use), `sudo ai-image-model test generate|edit` (one test picture).
 
-A model that is not downloaded is refused with the download command. A new model: its files in `models.lst`, an entry in `models.json`, a workflow in `workflows/`, then `sudo bash models.sh`.
+**Which model makes an image:** the chat AI picks one per image from every installed model (`model:` line in the prompt block), by the `choose` text of each task in `models.json` and the guides; `set` only sets the default (a block without a valid model line, and the model named first in the chat AI's list). The reviewer (🔁 Improve) may switch to another model for the next try. Each image shows the model that made it. After editing `choose` texts: `sudo ai-image-model refresh`.
+
+**5. Prompting guides:** each model has a guide for the chat AI in `prompting/<model>.<task>.md` (how to prompt it, whether the negative prompt is used), plus `prompting/review.md`, the reviewer's checklist (AI giveaways, plausibility, accuracy to the request). `set` loads them with the model; after editing them: `sudo ai-image-model refresh` (nothing restarts). The 🎨 Generate tooltip names the models in use.
+
+**6. Review rounds:** 🔁 Improve under an image: the chat AI looks at the last image, writes a short review (score, problems) and, unless it is good enough, an improved prompt and one new image. Automatic rounds after every 🎨 Generate: Open WebUI → Admin → Functions → 🎨 Generate → ⚙️ Valves → `review_rounds` (0 = off, at most 3; each round is one more image, about 4 min with chroma1-hd, 1 min with flux2-klein-4b). The other valves are written by `ai-image-model`.
+
+A model that is not downloaded is refused with the download command. A new model: its files in `models.lst`, an entry in `models.json` (with `guide` per task), a workflow in `workflows/`, a guide in `prompting/`, then `sudo bash models.sh`.
 
 ## Run
 | Task | Where, command |
@@ -70,6 +76,7 @@ A model that is not downloaded is refused with the download command. A new model
 | Download models (once; the host has egress, containers do not) | ai-server, `~/HomeLab-AI-Server/Docker/ComfyUI`: `sudo bash models.sh` |
 | Build and start | same folder: `sudo docker build --network host -t comfyui:v0.49.2 image && sudo docker compose up -d` (start order: `Llama-Cpp`, `ComfyUI` (creates `comfy`), `Llama-Queue`, the rest) |
 | Install the switch command | same folder: `sudo bash install-cli.sh` (builds `ai-image-model/`, tests gate the build; bash completion to `/etc/bash_completion.d/`) |
+| Install the cleanup timer (every minute: once ComfyUI is idle, inputs, outputs and temp files older than 2 min and the job history with the prompts are removed; Open WebUI keeps its own copy) | same folder: `bash cleanup/install.sh`; log `journalctl -u ai-comfy-cleanup` (counts only) |
 | GPU limit (once) | ai-server: `sudo install -m 0644 ~/HomeLab-AI-Server/scripts/gpu-power/gpu-power-limit.service /etc/systemd/system/ && sudo systemctl enable --now gpu-power-limit.service`; check `nvidia-smi -q -d POWER` (Current Power Limit 150 W) |
 
 ## Tests

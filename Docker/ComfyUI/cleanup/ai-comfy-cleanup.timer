@@ -1,0 +1,9 @@
+[Unit]
+Description=Every minute: remove ComfyUI's files and job history of finished jobs
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

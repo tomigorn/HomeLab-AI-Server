@@ -1,0 +1,12 @@
+[Unit]
+Description=Remove ComfyUI's inputs, outputs and job history once a job is done (cleanup.py; RAM only, Open WebUI keeps its own copy)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecCondition=/bin/sh -c 'docker inspect -f "{{.State.Running}}" comfyui 2>/dev/null | grep -qx true'
+ExecStart=/usr/bin/docker exec -i comfyui python -
+StandardInput=file:/home/ai/HomeLab-AI-Server/Docker/ComfyUI/cleanup/cleanup.py
+TimeoutStartSec=2min
+LogLevelMax=notice
