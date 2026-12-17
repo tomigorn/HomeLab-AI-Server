@@ -21,3 +21,4 @@ docs/working/
 .claude/settings.local.json
 CLAUDE.local.md
 AGENTS.md
+__pycache__/
