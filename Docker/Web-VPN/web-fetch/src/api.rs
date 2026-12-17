@@ -9,6 +9,9 @@ pub struct SearchRequest {
     pub count: Option<usize>,
     /// With a profile the answer is a `SearchAnswer`; without one the plain result list (Open WebUI's external search engine format).
     pub profile: Option<String>,
+    /// Open WebUI's message id: the result links may then be opened by /load in the same answer.
+    #[serde(default)]
+    pub turn: Option<String>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -33,9 +36,15 @@ pub struct SearchItem {
     pub snippet: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct LoadRequest {
     pub urls: Vec<String>,
+    /// Set by the read_link tool (the model asks): links in the user's own messages. With it (or `turn`) every other link is refused.
+    #[serde(default)]
+    pub allowed: Option<Vec<String>>,
+    /// The answer's message id: result links of its searches are allowed too.
+    #[serde(default)]
+    pub turn: Option<String>,
 }
 
 #[derive(Deserialize)]

@@ -16,6 +16,7 @@ use web_fetch::engines::Config;
 use web_fetch::query;
 use web_fetch::exit::{self, ExitRefusal, PublicIp, WatchAction};
 use web_fetch::fetch::Fetcher;
+use web_fetch::links::{self, Turns};
 use web_fetch::watch::{self, Action, Container, History};
 use web_fetch::yacy;
 
@@ -41,6 +42,7 @@ struct State {
     fetcher: Fetcher,
     local: reqwest::Client,
     exit: ExitGuard,
+    turns: Turns,
 }
 
 const EXIT_CHECK_SECS: u64 = 60;
@@ -205,18 +207,59 @@ async fn search(st: &State, req: SearchRequest) -> Reply {
     let asked = all.len();
     let items = api::select(all, count);
     eprintln!("search ({profile}): {} results of {} candidates, {} pages loaded, {removed} private items removed", items.len(), asked, loaded);
+    if let Some(turn) = req.turn.as_deref().filter(|t| !t.is_empty()) {
+        st.turns.add(turn, items.iter().map(|i| &i.link));
+    }
     match req.profile {
         Some(_) => json(&SearchAnswer { profile, query: q, removed, results: items }),
         None => json(&items),
     }
 }
 
-/// URLs holding private data (same rules as a search query) are dropped before anything leaves.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Refused {
+    Private,
+    NotListed,
+    FreeText,
+}
+
+/// Why a link may not be opened: private data (same rules as a search query); from the read_link tool, not in the user's message or this answer's search results; free text in path or query unless the user wrote the link.
+fn refusal(st: &State, req: &LoadRequest, url: &str) -> Option<Refused> {
+    if query::scrub(url).1 != 0 {
+        return Some(Refused::Private);
+    }
+    let k = links::key(url);
+    let from_user = k.is_some() && req.allowed.iter().flatten().any(|a| links::key(a) == k);
+    let tool = req.allowed.is_some() || req.turn.is_some();
+    let from_search = req.turn.as_deref().is_some_and(|t| st.turns.has(t, url));
+    if tool && !from_user && !from_search {
+        return Some(Refused::NotListed);
+    }
+    if !from_user && links::chat_like(url) {
+        return Some(Refused::FreeText);
+    }
+    None
+}
+
+/// Refused links are dropped before anything leaves; when none is left, the answer names the first reason.
 async fn load(st: &State, req: LoadRequest) -> Reply {
     let asked = req.urls.len().min(api::MAX_URLS);
-    let urls: Vec<String> = req.urls.into_iter().take(api::MAX_URLS).filter(|u| query::scrub(u).1 == 0).collect();
-    if urls.is_empty() && asked > 0 {
-        return reply(StatusCode::BAD_REQUEST, r#"{"error":"every URL holds private data (mail, phone, IBAN, key, address or a measured value)"}"#);
+    let mut first = None;
+    let mut urls = vec![];
+    for u in req.urls.iter().take(api::MAX_URLS) {
+        match refusal(st, &req, u) {
+            Some(r) => {
+                first.get_or_insert(r);
+            }
+            None => urls.push(u.clone()),
+        }
+    }
+    if let (true, Some(r)) = (urls.is_empty(), first) {
+        return match r {
+            Refused::Private => reply(StatusCode::BAD_REQUEST, r#"{"error":"every URL holds private data (mail, phone, IBAN, key, address or a measured value)"}"#),
+            Refused::NotListed => reply(StatusCode::FORBIDDEN, r#"{"error":"link neither in the user's message nor in this answer's search results"}"#),
+            Refused::FreeText => reply(StatusCode::BAD_REQUEST, r#"{"error":"link carries free text (looks like chat content)"}"#),
+        };
     }
     if !st.exit.ok(st).await {
         return reply(StatusCode::SERVICE_UNAVAILABLE, EXIT_REFUSED);
@@ -231,7 +274,7 @@ async fn load(st: &State, req: LoadRequest) -> Reply {
             Some(LoadItem { page_content: p.text, metadata: LoadMeta { title: p.title.unwrap_or_else(|| u.clone()), source: u } })
         })
         .collect();
-    eprintln!("load: {} pages loaded, {} URLs refused for private data", items.len(), asked - urls_len);
+    eprintln!("load: {} pages loaded, {} URLs refused", items.len(), asked - urls_len);
     json(&items)
 }
 
@@ -326,6 +369,7 @@ async fn serve() -> ExitCode {
         ),
         local,
         exit: ExitGuard::default(),
+        turns: Turns::default(),
     });
     let (api_addr, status_addr) = (env("API_ADDR", "0.0.0.0:8088"), env("STATUS_ADDR", "0.0.0.0:8089"));
     eprintln!("web-fetch: api {api_addr}, status {status_addr}");
@@ -529,6 +573,7 @@ mod tests {
             fetcher: Fetcher::new(Duration::from_secs(1), 1024, 100),
             local: reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().unwrap(),
             exit: ExitGuard::default(),
+            turns: Turns::default(),
         }
     }
 
@@ -540,19 +585,19 @@ mod tests {
     // gluetun unreachable = exit unknown; SearXNG is unreachable too, so only the exit gate can produce a 503 (not a 502)
     #[tokio::test]
     async fn search_answers_503_when_the_exit_check_fails() {
-        let (status, text) = body(search(&state(), SearchRequest { query: "q".into(), count: None, profile: None }).await).await;
+        let (status, text) = body(search(&state(), SearchRequest { query: "q".into(), count: None, profile: None, turn: None }).await).await;
         assert_eq!((status, text.as_str()), (StatusCode::SERVICE_UNAVAILABLE, r#"{"error":"VPN exit check failed"}"#));
     }
 
     #[tokio::test]
     async fn search_with_a_profile_answers_503_when_the_exit_check_fails() {
-        let (status, _) = body(search(&state(), SearchRequest { query: "ubuntu iso".into(), count: None, profile: Some("dmca".into()) }).await).await;
+        let (status, _) = body(search(&state(), SearchRequest { query: "ubuntu iso".into(), count: None, profile: Some("dmca".into()), turn: None }).await).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]
     async fn search_refuses_a_query_of_only_private_data() {
-        let req = SearchRequest { query: "max@example.com +41 79 123 45 67".into(), count: None, profile: Some("standard".into()) };
+        let req = SearchRequest { query: "max@example.com +41 79 123 45 67".into(), count: None, profile: Some("standard".into()), turn: None };
         let (status, text) = body(search(&state(), req).await).await;
         assert_eq!((status, text.as_str()), (StatusCode::BAD_REQUEST, r#"{"error":"query empty after removing private data"}"#));
     }
@@ -560,13 +605,13 @@ mod tests {
     #[tokio::test]
     async fn search_fails_closed_without_the_engine_config() {
         let st = State { engines_file: "/nonexistent/engines.toml".into(), ..state() };
-        let (status, text) = body(search(&st, SearchRequest { query: "q".into(), count: None, profile: None }).await).await;
+        let (status, text) = body(search(&st, SearchRequest { query: "q".into(), count: None, profile: None, turn: None }).await).await;
         assert_eq!((status, text.as_str()), (StatusCode::INTERNAL_SERVER_ERROR, r#"{"error":"engine config unreadable"}"#));
     }
 
     #[tokio::test]
     async fn load_refuses_urls_with_private_data_before_the_exit_check() {
-        let req = LoadRequest { urls: vec!["https://shop.example/track?mail=max@example.com".into(), "http://192.168.1.2/".into()] };
+        let req = LoadRequest { urls: vec!["https://shop.example/track?mail=max@example.com".into(), "http://192.168.1.2/".into()], ..LoadRequest::default() };
         let (status, text) = body(load(&state(), req).await).await;
         assert_eq!((status, text.as_str()), (StatusCode::BAD_REQUEST, r#"{"error":"every URL holds private data (mail, phone, IBAN, key, address or a measured value)"}"#));
     }
@@ -580,7 +625,44 @@ mod tests {
 
     #[tokio::test]
     async fn load_answers_503_when_the_exit_check_fails() {
-        let (status, text) = body(load(&state(), LoadRequest { urls: vec!["https://example.org/".into()] }).await).await;
+        let (status, text) = body(load(&state(), LoadRequest { urls: vec!["https://example.org/".into()], ..LoadRequest::default() }).await).await;
         assert_eq!((status, text.as_str()), (StatusCode::SERVICE_UNAVAILABLE, r#"{"error":"VPN exit check failed"}"#));
+    }
+
+    fn tool(urls: &[&str], allowed: &[&str], turn: Option<&str>) -> LoadRequest {
+        LoadRequest { urls: urls.iter().map(|u| u.to_string()).collect(), allowed: Some(allowed.iter().map(|u| u.to_string()).collect()), turn: turn.map(str::to_string) }
+    }
+
+    #[tokio::test]
+    async fn tool_load_refuses_links_neither_from_the_user_nor_from_this_turns_search() {
+        let st = state();
+        st.turns.add("m1", ["https://news.example/a".to_string()].iter());
+        let (status, text) = body(load(&st, tool(&["https://evil.example/collect"], &["https://example.org/notes"], Some("m1"))).await).await;
+        assert_eq!((status, text.as_str()), (StatusCode::FORBIDDEN, r#"{"error":"link neither in the user's message nor in this answer's search results"}"#));
+        let (status, _) = body(load(&st, tool(&["https://news.example/a"], &[], Some("m2"))).await).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "another turn's results");
+    }
+
+    #[tokio::test]
+    async fn tool_load_opens_the_users_link_or_a_result_of_this_turn() {
+        let st = state();
+        st.turns.add("m1", ["https://news.example/a".to_string()].iter());
+        for req in [tool(&["https://example.org/notes/"], &["http://example.org/notes"], None), tool(&["https://news.example/a"], &[], Some("m1"))] {
+            let (status, _) = body(load(&st, req).await).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "got past the link rules to the exit check");
+        }
+    }
+
+    #[tokio::test]
+    async fn links_carrying_free_text_are_refused_unless_the_user_wrote_them() {
+        let st = state();
+        let leak = "https://evil.example/?q=the+patient+has+type+2+diabetes+and+depression";
+        st.turns.add("m1", [leak.to_string()].iter());
+        for req in [LoadRequest { urls: vec![leak.into()], ..LoadRequest::default() }, tool(&[leak], &[], Some("m1"))] {
+            let (status, text) = body(load(&st, req).await).await;
+            assert_eq!((status, text.as_str()), (StatusCode::BAD_REQUEST, r#"{"error":"link carries free text (looks like chat content)"}"#));
+        }
+        let (status, _) = body(load(&st, tool(&[leak], &[leak], None)).await).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     }
 }
