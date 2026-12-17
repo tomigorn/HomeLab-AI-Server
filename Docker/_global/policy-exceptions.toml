@@ -69,7 +69,7 @@ reason = "runs as 0:0 with cap_drop ALL; non-root needs a chown of the encrypted
 project = "Open-WebUI"
 service = "open-webui"
 rule = "env_secret"
-reason = "Open WebUI reads EXTERNAL_WEB_LOADER_API_KEY, EXTERNAL_WEB_SEARCH_API_KEY, OAUTH_CLIENT_SECRET, OPENAI_API_KEY, WEBUI_ADMIN_PASSWORD, WEBUI_SECRET_KEY only from the environment (no _FILE); values in the gitignored .env (0600)"
+reason = "Open WebUI reads EXTERNAL_WEB_LOADER_API_KEY, EXTERNAL_WEB_SEARCH_API_KEY, OAUTH_CLIENT_SECRET, OPENAI_API_KEY, WEBUI_ADMIN_PASSWORD, WEBUI_SECRET_KEY only from the environment (no _FILE); values in the env_file secrets/open-webui.env (gitignored, 600), not in compose"
 
 # --- Web-VPN
 [[exception]]
@@ -82,10 +82,10 @@ reason = "root by design: creates tun + iptables rules (as fastpi mouse/gluetun)
 project = "Web-VPN"
 service = "searxng"
 rule = "env_secret"
-reason = "SearXNG takes its secret_key from SEARXNG_SECRET (or settings.yml, which would put it in the repo); value in the gitignored .env"
+reason = "SearXNG takes its secret_key from SEARXNG_SECRET (or settings.yml, which would put it in the repo); value in the env_file secrets/searxng.env (gitignored, 600)"
 
 [[exception]]
 project = "Web-VPN"
 service = "web-fetch"
 rule = "env_secret"
-reason = "web-fetch 1.4.0 reads API_KEY and YACY_ADMIN_PASSWORD from the environment; values in the gitignored .env (backlog: _FILE support in our own code)"
+reason = "web-fetch 1.4.0 reads API_KEY and YACY_ADMIN_PASSWORD from the environment; values in the env_files secrets/web-fetch.env and yacy.env (gitignored, 600) (backlog: _FILE support in our own code)"

@@ -49,6 +49,7 @@ sudo ai-ops logs <container> [n]             # never a container that holds chat
 sudo ai-ops ps [container]
 sudo ai-ops journal <unit> [n]
 sudo ai-ops health                            # /run/ai-idle.prom + /run/ai-health.prom
+sudo ai-ops update-status                     # /var/lib/ai-update/ai_update.prom (weekly update result, README "Updates")
 ```
 Not: shell, `docker exec`, editors, anything off the list, `~ai` (750: repo and `Docker/*/secrets`), `/srv/webui/data` (700 root since 2026-12-17, was world-readable), `/srv/bulk/ai` (750 ai).
 ```
@@ -121,6 +122,31 @@ ssh ai-server-direct 'cd ~/HomeLab-AI-Server/Docker/AI-Status && sudo docker bui
 - `custom.css` changes: `ai.holy-grail.ch` is reached directly (no Cloudflare in the path), so a hard reload shows the new file; browsers keep it up to `max-age=14400` otherwise.
 - Llama-Cpp creates the internal network `llama` (172.30.11.0/24: llama-server `.10`, llama-queue `.2`); ComfyUI creates the internal network `comfy` (172.30.12.0/24: comfyui `.10`, llama-queue `.2`); Llama-Queue creates `ai` (172.30.10.0/24), the rest join it. Fixed IPs on `ai`: llama-queue `.10` (llama's old address, so clients need no change), open-webui `.11`, dcgm-exporter `.12`, ai-status `.13`, llama-task `.14`, web-vpn gluetun `.20`, tls-proxy `.30`.
 - Secrets (gitignored): `Llama-Cpp/secrets/api-keys`, `Open-WebUI/secrets/open-webui.env` (`WEBUI_SECRET_KEY`, `OPENAI_API_KEY`, `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `WEBUI_ADMIN_EMAIL`, `WEBUI_ADMIN_NAME`, `WEBUI_ADMIN_PASSWORD`, `EXTERNAL_WEB_SEARCH_API_KEY`, `EXTERNAL_WEB_LOADER_API_KEY`), `Web-VPN/secrets/` (see its README).
+
+## Updates
+Same setup as fastpi (spec `docs/specs/same-setup-as-fastpi.md`): template, container policy, customization checks, weekly auto-update with rollback.
+
+| Part | Where |
+|---|---|
+| Shared scripts, byte-identical to fastpi's | `Docker/_global/scripts/` (`policy_check.py`, `update-project.sh`, `post-update-check.sh`, `auto_update.py` + 2 tests); parity test `bash Docker/_global/tests/test_parity.sh` (fastpi). A change goes into fastpi's file first, then is copied |
+| Template | every project: sectioned compose, `.env` + `.env.example`, own `.gitignore`, `COMPOSE_PROJECT_NAME` = folder lowercase; test `bash Docker/_global/tests/test_template.sh` |
+| Container policy | `python3 Docker/_global/scripts/policy_check.py` (ai-server), exceptions with reasons in `Docker/_global/policy-exceptions.toml` |
+| Customizations | `Docker/CUSTOMIZATIONS.md`, checks `Docker/_global/post-update.d/`; `bash Docker/_global/scripts/post-update-check.sh all` (ai-server) |
+| Tiers | `Docker/_global/auto-update.conf`: auto rows have tag-only refs, the digest behind the tag moves; Open WebUI, llama.cpp, gluetun, YaCy pinned by digest (notify); own builds local |
+| Weekly run | `scripts/ai-update/` root timer **Sat 03:45**: `auto_update.py` (update-project.sh: backup, recreate, checks, rollback), `unattended-upgrade` (security + updates; NVIDIA driver, kernel, Docker engine held by `/etc/apt/apt.conf.d/52ai-update`), one-way list, reboot only when required and every check passes (`ai-update-boot.service` checks again after it). The daily `apt-daily-upgrade` keeps running with the same holds |
+| Wake and alerts | fastpi `AI-Server-Waker/scripts/ai-server-maintenance.*` wakes ai-server Sat 03:30, reads `sudo ai-ops update-status`, writes `ai_server_maintenance_*`; failed step, rollback, unhealthy after reboot, missed week → `AiServerUpdateFailed` / `AiServerMaintenanceStale` (Telegram + email); one-way updates in the `AiServerWeeklyUpdate` digest message |
+| One-way, by hand | Open WebUI (DB migration: chat backup first), llama.cpp (re-benchmark), NVIDIA driver + kernel, Docker engine: listed weekly, never automatic |
+
+```sh
+# ai-server, ~/HomeLab-AI-Server (as ai):
+sudo bash scripts/ai-update/ai-update.sh --dry-run          # what the weekly run would do; changes nothing
+sudo systemctl start ai-update.service                      # run it now
+SERVICES=<svc> bash Docker/_global/scripts/update-project.sh Docker/<Project> pull|recreate   # one project by hand (backup, checks, rollback)
+bash Docker/_global/scripts/update-project.sh Docker/<Project> snapshot   # before editing an image ref by hand, then pull
+sudo bash scripts/ai-update/install.sh                      # apt holds, units, timer
+# fastpi:
+bash scripts/ai-update/test_ai-update.sh; bash Docker/_global/tests/test_parity.sh; bash Docker/_global/tests/test_template.sh; bash Docker/_global/tests/test_customizations.sh
+```
 
 ## Idle off and wake
 ai-server will power itself off after **30 min** idle and AI-Server-Waker on fastpi wakes it when a signed-in user opens `https://ai.holy-grail.ch` (about 4 min to the chat). **Armed since 2026-12-17** (`DRY_RUN=0`, `/etc/ai-keep-awake` removed). Cold wake tested 2026-12-17 (box off, plug read 0 W): WoL, no plug cycle, waker "up" (model loaded) after 194 s and 199 s; the page then shows Open WebUI's sign-in, one click on "Continue with Holy Grail" opens the chat. Waker: fastpi repo `Docker/AI-Server-Waker` ([spec](https://github.com/tomigorn/HomeLab-FastPi/blob/main/docs/specs/ai-server-waker.md)).

@@ -1,7 +1,7 @@
 # Roadmap (ai-server)
 
 ## AI stack
-- 🔨 Same setup as fastpi/beefy: template, container policy, CUSTOMIZATIONS + post-update checks, weekly auto-update with rollback and alerts → [spec](specs/same-setup-as-fastpi.md)
+- 🔨 Same setup as fastpi/beefy: template, container policy, CUSTOMIZATIONS + post-update checks, weekly auto-update with rollback and alerts → [spec](specs/same-setup-as-fastpi.md) (2026-12-17: built and live, forced-failure alert arrived; open: first scheduled run Sat 2026-12-19, `policy_check.py` copy uncommitted: the leak hook flags its regex/fixtures, owner to decide) → README "Updates"
 - 🔨 AI stack: drives, Docker + NVIDIA toolkit, llama.cpp Qwen4-35B-A3B, Open WebUI + API → [spec](specs/ai-stack.md) (live 2026-12-14; open: OpenCode check on Bazzite)
 - ✅ Speed tuning: n-cpu-moe 38, batch 4096, MTP draft → prompt 199 → 792–1160 tok/s, generation 32 → 41 tok/s (2026-12-14)
 - ✅ Second model: uncensored Qwen4 (Heretic v3), GPU switching via llama.cpp router, ~7 s per switch (2026-12-14)
