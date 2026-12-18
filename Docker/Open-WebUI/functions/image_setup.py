@@ -47,7 +47,7 @@ PRESETS = {
         name="🎨 Image ⚠️ UNCENSORED · deleted after 7 days unless 📌 Keep",
         base=UNCENSORED,
         actions=["image_generate", "image_improve", "image_change", "keep_chat", "release_chat"],
-        description="Uncensored image chat: adult, violence, satire allowed; minors and real people stay blocked. Deleted 7 days after the last message unless 📌 Keep.",
+        description="Uncensored image chat: adult, violence, satire allowed. Deleted 7 days after the last message unless 📌 Keep.",
     ),
 }
 
