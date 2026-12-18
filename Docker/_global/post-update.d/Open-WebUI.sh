@@ -73,6 +73,13 @@ async def main():
     ok(bool((c.get("config") or {}).get("workflow")) and bool((c.get("config") or {}).get("edit_workflow")), "images.workflows-kept")
     perms = await Config.get("user.permissions") or {}
     ok((perms.get("features") or {}).get("image_generation") is False, "images.users-no-button")
+    # the closing line under an image block comes from the image_hint outlet, attached to the presets by filterIds
+    from open_webui.models.models import Models
+    from open_webui.utils.filter import get_model_filter_ids
+    hint = await Functions.get_function_by_id("image_hint")
+    metas = [(await Models.get_model_by_id(m)).meta.model_dump() for m in ("image", "image-uncensored")]
+    ok(bool(hint and hint.is_active) and all(m.get("filterIds") == ["image_hint"] for m in metas)
+       and get_model_filter_ids({"info": {"meta": metas[0]}}, [("image_hint", False)]) == ["image_hint"], "images.hint-filter")
 asyncio.run(main())
 PY
 )
