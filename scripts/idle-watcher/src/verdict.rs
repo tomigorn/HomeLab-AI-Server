@@ -29,16 +29,63 @@ impl Busy {
     }
 }
 
-/// Interactive SSH logins: OpenSSH's per-session process title `sshd-session: user@pts/N` (`sshd: user@pts/N` before 9.8).
-pub fn ssh_sessions(cmdlines: &[String]) -> usize {
-    cmdlines
+/// SSH sessions that count as use: interactive logins (`sshd-session: user@pts/N`, `sshd: user@pts/N` before OpenSSH 9.8) of any age, and commands (`user@notty`: deploys, builds) open at least `min_notty` seconds, so short monitoring pulls never count. Input: (age in seconds, cmdline).
+pub fn ssh_sessions(procs: &[(u64, String)], min_notty: u64) -> usize {
+    procs
         .iter()
-        .filter(|c| {
+        .filter(|(age, c)| {
             let c = c.trim_end_matches('\0').trim();
             let rest = c.strip_prefix("sshd-session: ").or_else(|| c.strip_prefix("sshd: "));
-            rest.is_some_and(|r| r.split_whitespace().next().is_some_and(|u| u.contains("@pts/")))
+            match rest.and_then(|r| r.split_whitespace().next()) {
+                Some(u) if u.contains("@pts/") => true,
+                Some(u) if u.ends_with("@notty") => *age >= min_notty,
+                _ => false,
+            }
         })
         .count()
+}
+
+/// Seconds a process has run, from its `/proc/PID/stat` and the system uptime (start time in 100 Hz ticks, the x86_64 Linux USER_HZ).
+pub fn process_age(stat: &str, uptime: f64) -> Option<u64> {
+    let start: f64 = stat.rsplit_once(')')?.1.split_whitespace().nth(19)?.parse().ok()?;
+    Some((uptime - start / 100.0).max(0.0) as u64)
+}
+
+#[derive(Debug, PartialEq)]
+pub enum KeepAwake {
+    Absent,
+    Active,
+    /// Older than the limit: a forgotten flag, ignored until touched again.
+    Stale,
+}
+
+/// The keep-awake file by its age (None = no file); `max` 0 = never expires.
+pub fn keep_awake(age: Option<u64>, max: u64) -> KeepAwake {
+    match age {
+        None => KeepAwake::Absent,
+        Some(a) if max > 0 && a > max => KeepAwake::Stale,
+        Some(_) => KeepAwake::Active,
+    }
+}
+
+/// Last time each reason was busy: now for the busy ones, else the stored `last_<reason>`. In REASONS order, only reasons seen at least once.
+pub fn last_seen(b: &Busy, state: &std::collections::HashMap<String, u64>, now: u64) -> Vec<(&'static str, u64)> {
+    REASONS
+        .iter()
+        .zip(b.flags)
+        .filter_map(|(r, f)| if f { Some((*r, now)) } else { state.get(&format!("last_{r}")).map(|t| (*r, *t)) })
+        .collect()
+}
+
+pub fn textfile_last_seen(l: &[(&str, u64)]) -> String {
+    let mut o = vec![
+        "# HELP ai_idle_last_busy_timestamp_seconds Last check that found this reason busy (shows what reset the idle time between Prometheus pulls).".to_string(),
+        "# TYPE ai_idle_last_busy_timestamp_seconds gauge".to_string(),
+    ];
+    for (r, t) in l {
+        o.push(format!("ai_idle_last_busy_timestamp_seconds{{reason=\"{r}\"}} {t}"));
+    }
+    o.join("\n") + "\n"
 }
 
 /// Running containers that are not the always-on stack (benchmarks, sandboxes, proxies of a run).
@@ -104,7 +151,7 @@ pub fn decide(now: u64, last_busy: u64, limit: u64) -> (u64, bool) {
     (idle, idle >= limit)
 }
 
-pub fn textfile(b: &Busy, idle: u64, limit: u64, dry_run: bool, boot: u64, now: u64) -> String {
+pub fn textfile(b: &Busy, idle: u64, limit: u64, dry_run: bool, boot: u64, now: u64, keep_stale: bool) -> String {
     let mut o = vec![
         "# HELP ai_idle_busy What keeps ai-server awake (1 = busy for this reason).".to_string(),
         "# TYPE ai_idle_busy gauge".to_string(),
@@ -121,6 +168,9 @@ pub fn textfile(b: &Busy, idle: u64, limit: u64, dry_run: bool, boot: u64, now: 
     o.push("# HELP ai_idle_dry_run 1 = logs only, never powers off.".into());
     o.push("# TYPE ai_idle_dry_run gauge".into());
     o.push(format!("ai_idle_dry_run {}", u8::from(dry_run)));
+    o.push("# HELP ai_idle_keep_awake_stale 1 = the keep-awake file is older than KEEP_AWAKE_MAX_HOURS and ignored.".into());
+    o.push("# TYPE ai_idle_keep_awake_stale gauge".into());
+    o.push(format!("ai_idle_keep_awake_stale {}", u8::from(keep_stale)));
     o.push("# HELP ai_boot_time_seconds Boot time of ai-server (btime).".into());
     o.push("# TYPE ai_boot_time_seconds gauge".into());
     o.push(format!("ai_boot_time_seconds {boot}"));
@@ -135,19 +185,52 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ssh_counts_only_pty_logins() {
-        let c: Vec<String> = [
-            "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups",
-            "sshd-session: ai [priv]",
-            "sshd-session: ai@notty",
-            "sshd-session: ai@pts/0\0",
-            "sshd: bob@pts/3",
-            "bash",
+    fn ssh_counts_pty_logins_and_lasting_commands() {
+        let c: Vec<(u64, String)> = [
+            (500, "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"),
+            (30, "sshd-session: ai [priv]"),
+            (2, "sshd-session: ai@notty"),
+            (30, "sshd-session: ai-ops@notty"),
+            (10, "sshd-session: ai@notty"),
+            (1, "sshd-session: ai@pts/0\0"),
+            (900, "sshd: bob@pts/3"),
+            (900, "bash"),
         ]
         .iter()
-        .map(|s| s.to_string())
+        .map(|(a, s)| (*a, s.to_string()))
         .collect();
-        assert_eq!(ssh_sessions(&c), 2);
+        assert_eq!(ssh_sessions(&c, 10), 4);
+        assert_eq!(ssh_sessions(&c, 60), 2);
+    }
+
+    #[test]
+    fn process_age_from_proc_stat() {
+        let stat = "4242 (sshd-session) S 1 4242 4242 0 -1 4194560 600 0 0 0 1 2 0 0 20 0 1 0 12000 9000000 1500 18446744073709551615";
+        assert_eq!(process_age(stat, 150.5), Some(30));
+        assert_eq!(process_age("1 (a b) S 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 99999", 1.0), Some(0));
+        assert_eq!(process_age("garbage", 10.0), None);
+    }
+
+    #[test]
+    fn keep_awake_expires() {
+        assert_eq!(keep_awake(None, 12 * 3600), KeepAwake::Absent);
+        assert_eq!(keep_awake(Some(3600), 12 * 3600), KeepAwake::Active);
+        assert_eq!(keep_awake(Some(12 * 3600), 12 * 3600), KeepAwake::Active);
+        assert_eq!(keep_awake(Some(12 * 3600 + 1), 12 * 3600), KeepAwake::Stale);
+        assert_eq!(keep_awake(Some(99 * 3600), 0), KeepAwake::Active);
+    }
+
+    #[test]
+    fn last_busy_per_reason_carries_over() {
+        let mut b = Busy::default();
+        b.set("llama", "tokens");
+        let prev = [("last_webui".to_string(), 900u64), ("last_llama".to_string(), 800)].into_iter().collect();
+        let l = last_seen(&b, &prev, 1000);
+        assert_eq!(l, vec![("llama", 1000), ("webui", 900)]);
+        let t = textfile_last_seen(&l);
+        assert!(t.contains("ai_idle_last_busy_timestamp_seconds{reason=\"llama\"} 1000\n"));
+        assert!(t.contains("ai_idle_last_busy_timestamp_seconds{reason=\"webui\"} 900\n"));
+        assert!(!t.contains("reason=\"ssh\""));
     }
 
     #[test]
@@ -197,7 +280,8 @@ mod tests {
         b.set("containers", "replay-run-1");
         assert!(b.any());
         assert_eq!(b.names(), vec!["inhibit", "containers"]);
-        let t = textfile(&b, 60, 1800, true, 1797, 2000);
+        let t = textfile(&b, 60, 1800, true, 1797, 2000, true);
+        assert!(t.contains("ai_idle_keep_awake_stale 1\n"));
         assert!(t.contains("ai_idle_busy{reason=\"inhibit\"} 1\n"));
         assert!(t.contains("ai_idle_busy{reason=\"ssh\"} 0\n"));
         assert!(t.contains("ai_idle_dry_run 1\n"));

@@ -56,12 +56,17 @@ fn boot_time() -> u64 {
         .unwrap_or(0)
 }
 
-fn cmdlines() -> Vec<String> {
+/// (age in seconds, cmdline) of every process.
+fn processes() -> Vec<(u64, String)> {
+    let uptime: f64 = std::fs::read_to_string("/proc/uptime").ok().and_then(|t| t.split_whitespace().next()?.parse().ok()).unwrap_or(0.0);
     let Ok(dir) = std::fs::read_dir("/proc") else { return vec![] };
     dir.flatten()
         .filter(|e| e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()))
-        .filter_map(|e| std::fs::read(e.path().join("cmdline")).ok())
-        .map(|b| String::from_utf8_lossy(&b).replace('\0', " ").trim().to_string())
+        .filter_map(|e| {
+            let cmd = std::fs::read(e.path().join("cmdline")).ok()?;
+            let age = std::fs::read_to_string(e.path().join("stat")).ok().and_then(|st| verdict::process_age(&st, uptime)).unwrap_or(0);
+            Some((age, String::from_utf8_lossy(&cmd).replace('\0', " ").trim().to_string()))
+        })
         .collect()
 }
 
@@ -137,13 +142,18 @@ fn main() {
     let mut busy = Busy::default();
 
     let keep = c.get("KEEP_AWAKE_FILE", "/etc/ai-keep-awake");
-    if Path::new(&keep).exists() {
-        busy.set("inhibit", "keep-awake file");
+    let keep_age = std::fs::metadata(&keep).ok().map(|m| m.modified().ok().and_then(|t| t.elapsed().ok()).map(|d| d.as_secs()).unwrap_or(0));
+    let keep_max = c.num("KEEP_AWAKE_MAX_HOURS", 12) * 3600;
+    let keep_state = verdict::keep_awake(keep_age, keep_max);
+    match keep_state {
+        verdict::KeepAwake::Active => busy.set("inhibit", "keep-awake file"),
+        verdict::KeepAwake::Stale => println!("{keep} is {} h old (over KEEP_AWAKE_MAX_HOURS={}): ignored; touch it again to renew", keep_age.unwrap_or(0) / 3600, keep_max / 3600),
+        verdict::KeepAwake::Absent => {}
     }
 
-    let n = verdict::ssh_sessions(&cmdlines());
+    let n = verdict::ssh_sessions(&processes(), c.num("SSH_MIN_SECONDS", 10));
     if n > 0 {
-        busy.set("ssh", format!("{n} ssh login(s)"));
+        busy.set("ssh", format!("{n} ssh session(s)"));
     }
 
     let base = c.get("BASE_CONTAINERS", "llama-server open-webui");
@@ -199,12 +209,16 @@ fn main() {
 
     let last_busy = if busy.any() { t } else { state.get("last_busy").copied().unwrap_or(boot).max(boot) };
     let (idle, off) = verdict::decide(t, last_busy, limit);
+    let last = verdict::last_seen(&busy, &state, t);
     let mut st = format!("last_busy={last_busy}\nlast_run={t}\n");
+    for (r, ts) in &last {
+        st.push_str(&format!("last_{r}={ts}\n"));
+    }
     if let Some(tok) = counter_now {
         st.push_str(&format!("llama_counter={tok}\n"));
     }
     write_atomic(&state_path, &st);
-    write_atomic(&metrics_path, &verdict::textfile(&busy, idle, limit, dry_run, boot, t));
+    write_atomic(&metrics_path, &(verdict::textfile(&busy, idle, limit, dry_run, boot, t, keep_state == verdict::KeepAwake::Stale) + &verdict::textfile_last_seen(&last)));
 
     let what = if busy.any() { format!("busy: {} ({})", busy.names().join(","), busy.details.join("; ")) } else { "idle".into() };
     println!("idle={}m/{}m {what}", idle / 60, limit / 60);
