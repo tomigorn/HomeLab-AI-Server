@@ -7,7 +7,7 @@ services:
 # #########################################################
   llama-task:
     # Open WebUI task model (chat titles), CPU only; chain F chose qwen3.5-2b (docs/specs/tuning-round-g.md); IP .14 (.13 is ai-status: chain F failed on that clash)
-    image: ghcr.io/ggml-org/llama.cpp:server-v1.1.1
+    image: ghcr.io/ggml-org/llama.cpp:server-v1.2.0
     container_name: llama-task
     restart: unless-stopped
     command:
