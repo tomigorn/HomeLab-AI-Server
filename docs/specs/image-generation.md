@@ -44,6 +44,12 @@ Gate (2026-12-17, review M1): only `POST /prompt` (hard block + GPU ticket), `PO
 - ComfyUI keeps nothing: timer `ai-comfy-cleanup` (every minute, only while idle) removes inputs, outputs and temp files older than 2 min and the job history; purge `--deleted` also empties Open WebUI's voice and image caches after any delete.
 - Hard-block lists may be empty (an empty list blocks nothing, logged at start); a missing list still fails closed; private cases are skipped while a list is empty.
 
+## Fix (2026-12-18, owner: "showing russian instead of english")
+- Cause: the system prompt let the model write the closing line itself ("one short line in the user's language"); the uncensored weights wrote it in Russian for an English request (reproduced live).
+- The closing line comes from code: filter `image_hint` (outlet, only on the image presets via `filterIds`) replaces whatever follows the last image block with "Press 🎨 Generate below, or ✏️ Change to adjust." or its German version; a block the model left open is closed. Status lines and notes of 🎨 Generate, 🔁 Improve and ✏️ Change come from code too.
+- Language: Open WebUI keeps the UI language in the browser only, so it is read from the user's latest message (German or English, default English).
+- Every prompt pins the language: chat prompt (text outside the block in the language of the user's latest message, nothing after the block), reviewer (problems and summary). Tests: `test_image_language.py` (incl. no Cyrillic in our code and guides); post-update check `images.hint-filter`. Live: both presets, an English and a German request, each closing line in the request's language.
+
 ## Status (2026-12-17)
 | # | State | Evidence |
 |---|---|---|
