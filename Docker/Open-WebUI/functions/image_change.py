@@ -1,7 +1,7 @@
 """
 title: ✏️ Change
 description: ✏️ Change the image prompt above (say what to change)
-version: 1.1.0
+version: 1.2.0
 """
 
 import json
@@ -18,6 +18,41 @@ REWRITE = (
     "You edit image prompts. Apply the user's change to the block below and answer with the whole updated block only, "
     "same format (```image with model/prompt/negative/size lines, or ```image-edit with model/instruction lines; keep the model unless the change clearly needs another one), in English, nothing else."
 )
+
+# Notes and the question in the user's language (from their latest message, as image_hint does)
+TEXTS = {
+    "en": {
+        "not_saved": "This chat cannot be changed (not saved yet, or not yours).",
+        "no_prompt": "No image prompt in this answer yet.",
+        "title": "✏️ Change the image",
+        "question": "What should be different?",
+        "placeholder": "e.g. at night, more snow, as an oil painting",
+        "rewrite_failed": "Rewriting the prompt failed. Try again.",
+        "wrong_format": "The new prompt came back in a wrong format. Try again or type the change in the chat.",
+        "changed": "✏️ Prompt changed. Press 🎨 Generate to make it.",
+    },
+    "de": {
+        "not_saved": "Dieser Chat kann nicht geändert werden (noch nicht gespeichert, oder nicht deiner).",
+        "no_prompt": "In dieser Antwort ist noch kein Bild-Prompt.",
+        "title": "✏️ Bild ändern",
+        "question": "Was soll anders sein?",
+        "placeholder": "z.B. in der Nacht, mehr Schnee, als Ölbild",
+        "rewrite_failed": "Der Prompt konnte nicht umgeschrieben werden. Versuch es nochmals.",
+        "wrong_format": "Der neue Prompt kam im falschen Format zurück. Versuch es nochmals oder schreib die Änderung in den Chat.",
+        "changed": "✏️ Prompt geändert. Drück auf 🎨 Generate, um das Bild zu machen.",
+    },
+}
+GERMAN = re.compile(
+    r"\b(ich|du|ein|eine|einen|einem|einer|der|die|das|dem|den|und|mit|mach|mache|bitte|bild|foto|zeichne|erstelle|im|auf|nicht|ist|wie|von|vom|zum|zur|für|über|unter|nacht|kein|keine)\b"
+)
+ENGLISH = re.compile(r"\b(i|you|a|an|the|and|with|make|please|picture|image|photo|draw|create|in|on|not|is|how|of|for|at|night|no)\b")
+
+
+def language(text: str) -> str:
+    """'de' when the text reads as German, else 'en' (the UI language lives in the browser only)."""
+    t = (text or "").lower()
+    de = len(GERMAN.findall(t)) + 2 * len(re.findall(r"[äöüß]", t))
+    return "de" if de > len(ENGLISH.findall(t)) else "en"
 
 
 def parse_block(text: str) -> dict | None:
@@ -80,18 +115,20 @@ class Action:
 
         chat_id, mid = (body or {}).get("chat_id") or "", (body or {}).get("id") or ""
         user = __user__ or {}
+        said = [m.get("content") for m in (body or {}).get("messages") or [] if m.get("role") == "user" and isinstance(m.get("content"), str)]
+        tx = TEXTS[language(said[-1] if said else "")]
         chat = await Chats.get_chat_by_id_and_user_id(chat_id, user.get("id") or "") if chat_id and user.get("id") else None
         clicked = next((m for m in (body or {}).get("messages") or [] if m.get("id") == mid), None)
         if chat is None or clicked is None or not isinstance(clicked.get("content"), str):
-            await note("error", "This chat cannot be changed (not saved yet, or not yours).")
+            await note("error", tx["not_saved"])
             return None
         found = list(BLOCK_RE.finditer(clicked["content"]))
         if not found or parse_block(clicked["content"]) is None:
-            await note("warning", "No image prompt in this answer yet.")
+            await note("warning", tx["no_prompt"])
             return None
         if __event_call__ is None:
             return None
-        change = await __event_call__({"type": "input", "data": {"title": "✏️ Change the image", "message": "What should be different?", "placeholder": "e.g. at night, more snow, as an oil painting"}})
+        change = await __event_call__({"type": "input", "data": {"title": tx["title"], "message": tx["question"], "placeholder": tx["placeholder"]}})
         if not isinstance(change, str) or not change.strip():
             return None
         model = (body or {}).get("model") or ""
@@ -100,11 +137,11 @@ class Action:
         try:
             out = await asyncio.to_thread(rewrite, base, found[-1].group(0), change.strip(), user.get("email") or "")
         except Exception:
-            await note("error", "Rewriting the prompt failed. Try again.")
+            await note("error", tx["rewrite_failed"])
             return None
         new = BLOCK_RE.search(out or "")
         if new is None or parse_block(new.group(0)) is None:
-            await note("error", "The new prompt came back in a wrong format. Try again or type the change in the chat.")
+            await note("error", tx["wrong_format"])
             return None
         content = replace_block(clicked["content"], new.group(0))
         stored = ((chat.chat or {}).get("history") or {}).get("messages", {}).get(mid)
@@ -118,5 +155,5 @@ class Action:
             if isinstance(old, str):
                 stored["content"] = replace_block(old, new.group(0))
             await Chats.upsert_message_to_chat_by_id_and_message_id(chat_id, mid, stored, touch=True)
-        await note("success", "✏️ Prompt changed. Press 🎨 Generate to make it.")
+        await note("success", tx["changed"])
         return {"messages": [{"id": mid, "content": content}]}

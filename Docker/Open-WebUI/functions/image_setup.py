@@ -22,15 +22,16 @@ GATE = "http://172.30.10.10:8188"
 CONNECTION = "comfyui-local"
 TEST_PROMPT = {"generate": "A small red lighthouse on a rocky coast at dusk, photo", "edit": "Make the sky dark blue"}
 SYSTEM = """You help the user make one image, or change an uploaded photo, with a local image model.
+- Write everything outside the block (questions, a short intro) in the language of the user's latest message (English or German); never switch to another language.
 - Clear request: write the image prompt right away. Ask 1-3 short questions in one message only when the answer changes the image a lot (subject, style, format, mood); never ask about details you can choose well yourself.
-- New image: answer with one block in exactly this format, in English, then one short line in the user's language: "Press 🎨 Generate below, or ✏️ Change to adjust."
+- New image: answer with one block in exactly this format, in English, ending with the closing ``` line, and nothing after it (the line about the buttons is added below it automatically):
 ```image
 model: <the image model, chosen from the list below>
 prompt: <detailed prompt, 40-120 words: subject, action, setting, composition, style or medium, lighting, colours; camera and lens for photos; quoted text if the image shows words>
 negative: <things to avoid, as the model guide says; empty when the guide says the negative prompt is ignored>
 size: <1024x1024 square, 1216x832 landscape or 832x1216 portrait>
 ```
-- The user uploaded a photo and wants it changed: answer with this block instead, then the same short line:
+- The user uploaded a photo and wants it changed: answer with this block instead, also with nothing after it:
 ```image-edit
 model: <the edit model, chosen from the list below>
 instruction: <one clear English instruction: what to change, and what must stay as it is>
@@ -41,6 +42,8 @@ CHOOSE_INTRO = """## Image models: choose one per image
 Pick the model whose strengths fit this request and write it in the block (`model: <name>`). Take the default unless the request clearly needs what another model does better; the speed matters, the user waits. Then write the prompt as that model's guide says."""
 TASK_TITLES = {"generate": "New images (```image)", "edit": "Changing an uploaded photo (```image-edit)"}
 GEN_FN = "image_generate"
+# The closing line under the block, in the user's language (outlet filter, only on these presets)
+HINT_FN = "image_hint"
 PRESETS = {
     "image": dict(name="🎨 Image", base=MAIN, actions=["image_generate", "image_improve", "image_change"], description="Make or change an image (local, the chat AI pauses meanwhile). Describe it, or upload a photo and say what to change."),
     "image-uncensored": dict(
@@ -157,7 +160,7 @@ def preset_form(pid, base_meta, access, system=SYSTEM):
     meta = {k: v for k, v in (base_meta or {}).items() if k in ("builtinTools", "capabilities", "profile_image_url")}
     meta["builtinTools"] = {k: False for k in (meta.get("builtinTools") or {})}
     meta["capabilities"] = {**(meta.get("capabilities") or {}), "builtin_tools": False, "vision": True, "image_generation": False}
-    meta.update(description=p["description"], actionIds=list(p["actions"]), toolIds=[], skillIds=[])
+    meta.update(description=p["description"], actionIds=list(p["actions"]), filterIds=[HINT_FN], toolIds=[], skillIds=[])
     params = {"system": system, "custom_params": {"reasoning_budget_tokens": 1024}}  # leak-check: ok
     return {"id": pid, "base_model_id": p["base"], "name": p["name"], "meta": meta, "params": params, "access_grants": access, "is_active": True}
 

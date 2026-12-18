@@ -1,7 +1,7 @@
 """
 title: 🎨 Generate
 description: 🎨 Make the image from the prompt above (local, the chat AI pauses meanwhile); optional automatic review rounds
-version: 2.0.0
+version: 2.1.0
 """
 
 import base64
@@ -21,7 +21,51 @@ SIZES = {"1024x1024", "1216x832", "832x1216"}
 BLOCK_RE = re.compile(r"```(image|image-edit)[ \t]*\n(.*?)```", re.S)
 IMAGE_RE = re.compile(r"!\[🎨 image\]\(/api/v1/files/([A-Za-z0-9_-]+)/content\)")
 TASKS = {"image": "generate", "image-edit": "edit"}
-WAIT_TEXT = "🎨 Making the image: the chat AI pauses meanwhile (about 10–60 s, longer when others are chatting)…"
+# Status lines and notes in the user's language (from their latest message, as image_hint does)
+TEXTS = {
+    "en": {
+        "not_saved": "This chat cannot be changed (not saved yet, or not yours).",
+        "no_prompt": "No image prompt in this answer yet. Describe the image first.",
+        "no_photo": "Upload the photo to change first (📎), then ask again.",
+        "no_image": "No image in this answer yet. Press 🎨 Generate first.",
+        "gate_down": "The image service is not answering; nothing was made.",
+        "wait": "🎨 Making the image: the chat AI pauses meanwhile (about 10–60 s, longer when others are chatting)…",
+        "refused_status": "🎨 Refused",
+        "failed_status": "🎨 The image failed",
+        "refused": "Refused by the image filter.",
+        "failed": "Making the image failed. Try again in a minute.",
+        "ready": "🎨 Image ready",
+        "empty": "The image model returned nothing. Try again.",
+        "reviewing": "🔁 The chat AI is looking at the image…",
+        "reviewed": "🔁 Review done",
+        "review_failed_status": "🔁 The review failed",
+        "review_failed": "The review failed (no usable answer). Try 🔁 Improve again.",
+        "good_enough": "✓ Good enough: no new image.",
+    },
+    "de": {
+        "not_saved": "Dieser Chat kann nicht geändert werden (noch nicht gespeichert, oder nicht deiner).",
+        "no_prompt": "In dieser Antwort ist noch kein Bild-Prompt. Beschreib zuerst das Bild.",
+        "no_photo": "Lade zuerst das Foto hoch, das geändert werden soll (📎), dann frag nochmals.",
+        "no_image": "In dieser Antwort ist noch kein Bild. Drück zuerst auf 🎨 Generate.",
+        "gate_down": "Der Bild-Dienst antwortet nicht; es wurde nichts gemacht.",
+        "wait": "🎨 Das Bild wird gemacht: die Chat-KI pausiert so lange (etwa 10–60 s, länger wenn andere chatten)…",
+        "refused_status": "🎨 Abgelehnt",
+        "failed_status": "🎨 Das Bild ist fehlgeschlagen",
+        "refused": "Vom Bildfilter abgelehnt.",
+        "failed": "Das Bild konnte nicht gemacht werden. Versuch es in einer Minute nochmals.",
+        "ready": "🎨 Bild fertig",
+        "empty": "Das Bildmodell hat nichts geliefert. Versuch es nochmals.",
+        "reviewing": "🔁 Die Chat-KI schaut sich das Bild an…",
+        "reviewed": "🔁 Prüfung fertig",
+        "review_failed_status": "🔁 Die Prüfung ist fehlgeschlagen",
+        "review_failed": "Die Prüfung ist fehlgeschlagen (keine brauchbare Antwort). Drück nochmals auf 🔁 Improve.",
+        "good_enough": "✓ Gut genug: kein neues Bild.",
+    },
+}
+GERMAN = re.compile(
+    r"\b(ich|du|ein|eine|einen|einem|einer|der|die|das|dem|den|und|mit|mach|mache|bitte|bild|foto|zeichne|erstelle|im|auf|nicht|ist|wie|von|vom|zum|zur|für|über|unter|nacht|kein|keine)\b"
+)
+ENGLISH = re.compile(r"\b(i|you|a|an|the|and|with|make|please|picture|image|photo|draw|create|in|on|not|is|how|of|for|at|night|no)\b")
 # The reviewer sees the image at this size (enough for composition and most flaws, few tokens)
 REVIEW_PX = 1024
 # A review at or above this score ends the rounds: the rest is luck, not prompt
@@ -36,12 +80,12 @@ Look carefully at the actual image. Judge only what you can see; never invent fl
 The improved prompt describes only what should be there: never write "no ...", "without ..." or "not ..." in it (the image model then tends to add exactly that); things to avoid go into the negative, if the model guide says it is used.
 Answer with ONE JSON object and nothing else:
 {"score": <1-10: 10 = exactly what was asked, no visible flaw>,
- "problems": [<short concrete problems, most important first; [] if none>],
+ "problems": [<short concrete problems, most important first, in the language of the user's latest message; [] if none>],
  "done": <true when the image is good and the remaining flaws are minor or just random>,
  "model": "<the image model for the next try: keep the same one unless another one clearly fits the request better (for example a style or content the current one cannot do)>",
  "prompt": "<the complete improved prompt (for an edit: the complete improved instruction), English, following the model guide; keep what already worked>",
  "negative": "<the complete negative prompt following the model guide, or empty>",
- "summary": "<1-2 short sentences for the user, in the language of the user's messages: what is good, what the next image changes>"}"""
+ "summary": "<1-2 short sentences for the user, in the language of the user's latest message (English or German, never another language): what is good, what the next image changes>"}"""
 
 
 class Valves(BaseModel):
@@ -192,6 +236,17 @@ def models_text(cat: dict, task: str) -> str:
     return ("Image models you can choose from:\n" + "\n".join(out) + "\n\n" + "\n\n".join(guides)) if out else ""
 
 
+def language(text: str) -> str:
+    """'de' when the text reads as German, else 'en' (the UI language lives in the browser only)."""
+    t = (text or "").lower()
+    de = len(GERMAN.findall(t)) + 2 * len(re.findall(r"[äöüß]", t))
+    return "de" if de > len(ENGLISH.findall(t)) else "en"
+
+
+def text(key: str, user_text: str) -> str:
+    return TEXTS[language(user_text)][key]
+
+
 def refusal_markdown(text: str) -> str:
     return "\n\n> [!CAUTION]\n> **" + text + "**"
 
@@ -217,7 +272,7 @@ def parse_review(text: str) -> dict | None:
     return {"model": model, "score": score, "problems": problems, "done": r.get("done") is True or score >= GOOD_ENOUGH, "prompt": r["prompt"].strip(), "negative": negative.strip(), "summary": str(r.get("summary") or "").strip()}
 
 
-def review_markdown(n: int, review: dict) -> str:
+def review_markdown(n: int, review: dict, lang: str = "en") -> str:
     """One quoted review line under the image (no code fences: the last ``` block must stay the prompt)."""
     clean = lambda s: " ".join(str(s).replace("`", "'").split())
     out = f"\n\n> 🔁 **Review {n}** · {review['score']}/10"
@@ -226,7 +281,7 @@ def review_markdown(n: int, review: dict) -> str:
     if review["problems"]:
         out += "\n> " + "; ".join(clean(p) for p in review["problems"])
     if review["done"]:
-        out += "\n> ✓ Good enough: no new image."
+        out += "\n> " + TEXTS[lang]["good_enough"]
     return out
 
 
@@ -351,22 +406,25 @@ class Action:
         chat = await Chats.get_chat_by_id_and_user_id(chat_id, user_id) if chat_id and user_id else None
         branch = stored_branch(((chat.chat or {}).get("history") or {}) if chat else {}, mid)
         stored = branch[-1] if branch else None
+        said = user_texts(branch or (body or {}).get("messages") or [])
+        lang = language(said[-1] if said else "")
+        tx = TEXTS[lang]
         if chat is None or stored is None:
-            await emit("notification", {"type": "error", "content": "This chat cannot be changed (not saved yet, or not yours)."})
+            await emit("notification", {"type": "error", "content": tx["not_saved"]})
             return None
         base = _text_of(stored.get("content"))
         block = parse_block(base)
         if block is None:
-            await emit("notification", {"type": "warning", "content": "No image prompt in this answer yet. Describe the image first."})
+            await emit("notification", {"type": "warning", "content": tx["no_prompt"]})
             return None
         edit = block["kind"] == "image-edit"
         source = latest_image(branch) if edit else None
         if edit and source is None:
-            await emit("notification", {"type": "warning", "content": "Upload the photo to change first (📎), then ask again."})
+            await emit("notification", {"type": "warning", "content": tx["no_photo"]})
             return None
         current = last_made_image(base) if improve else None
         if improve and current is None:
-            await emit("notification", {"type": "warning", "content": "No image in this answer yet. Press 🎨 Generate first."})
+            await emit("notification", {"type": "warning", "content": tx["no_image"]})
             return None
 
         wishes = user_texts(branch)
@@ -383,11 +441,11 @@ class Action:
             try:
                 verdict = await asyncio.to_thread(gate_check, wishes + [b["prompt"]], edit, [b["negative"]] if b.get("negative") else [])
             except Exception:
-                await emit("notification", {"type": "error", "content": "The image service is not answering; nothing was made."})
+                await emit("notification", {"type": "error", "content": tx["gate_down"]})
                 return None, ""
             if verdict.get("block"):
                 return None, refusal_markdown(verdict.get("message") or "Refused.")
-            await emit("status", {"description": WAIT_TEXT, "done": False})
+            await emit("status", {"description": tx["wait"], "done": False})
             user = user or await Users.get_user_by_id(user_id)
             try:
                 if b["model"]:
@@ -399,12 +457,12 @@ class Action:
                     files = await image_generations(__request__, form, metadata=meta, user=user)
             except Exception as e:
                 refused = "image_refused" in str(e) or "403" in str(e)
-                await emit("status", {"description": "🎨 Refused" if refused else "🎨 The image failed", "done": True})
-                await emit("notification", {"type": "error", "content": "Refused by the image filter." if refused else "Making the image failed. Try again in a minute."})
+                await emit("status", {"description": tx["refused_status"] if refused else tx["failed_status"], "done": True})
+                await emit("notification", {"type": "error", "content": tx["refused"] if refused else tx["failed"]})
                 return None, ""
-            await emit("status", {"description": "🎨 Image ready", "done": True})
+            await emit("status", {"description": tx["ready"], "done": True})
             if not files:
-                await emit("notification", {"type": "error", "content": "The image model returned nothing. Try again."})
+                await emit("notification", {"type": "error", "content": tx["empty"]})
                 return None, ""
             fid = None
             out = ""
@@ -418,7 +476,7 @@ class Action:
         async def review(fid: str, b: dict) -> dict | None:
             from open_webui.models.models import Models
 
-            await emit("status", {"description": "🔁 The chat AI is looking at the image…", "done": False})
+            await emit("status", {"description": tx["reviewing"], "done": False})
             try:
                 made = await file_bytes(fid, user_id)
                 images = [small_jpeg(made)] if made else []
@@ -436,9 +494,9 @@ class Action:
             except Exception:
                 out = None
             r = parse_review(out)
-            await emit("status", {"description": "🔁 Review done" if r else "🔁 The review failed", "done": True})
+            await emit("status", {"description": tx["reviewed"] if r else tx["review_failed_status"], "done": True})
             if r is None:
-                await emit("notification", {"type": "error", "content": "The review failed (no usable answer). Try 🔁 Improve again."})
+                await emit("notification", {"type": "error", "content": tx["review_failed"]})
             return r
 
         added, final = "", None
@@ -460,7 +518,7 @@ class Action:
             if r is None:
                 break
             n += 1
-            added += review_markdown(n, r)
+            added += review_markdown(n, r, lang)
             if r["done"]:
                 break
             nxt = {**cur_block, "model": pick(cat, task, r["model"], cur_block.get("model")), "prompt": r["prompt"], "negative": r["negative"] or None}
