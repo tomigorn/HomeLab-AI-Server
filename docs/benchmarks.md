@@ -34,7 +34,7 @@ Short version:
 | RAM | 256 GB DDR4-2133 LRDIMM, 4 channels = 68 GB/s theoretical | README |
 | GPU | RTX 3060 12 GB (GA106, 360 GB/s), stock vBIOS | README |
 | Drives | boot Samsung 850 EVO 500 GB; models Crucial MX300 1 TB (`/srv/models`, 341 GB used); bulk WD Black 2 TB (LUKS2) | L |
-| llama.cpp | `ghcr.io/ggml-org/llama.cpp:server-cuda-v1.2.0` since 2026-12-17 (before: v1.1.1, build `b12977-1579b0254`; all older numbers here are v1.1.1), router mode, one model on the GPU at a time; `llama-task` stays on `server-v1.1.1` | B, compose, 2.9 |
+| llama.cpp | `ghcr.io/ggml-org/llama.cpp:server-cuda-v1.2.0` since 2026-12-17 (`llama-task` CPU `server-v1.2.0` since 2026-12-18, not benchmarked; before: v1.1.1, build `b12977-1579b0254`; all older numbers here are v1.1.1), router mode, one model on the GPU at a time; `llama-task` stays on `server-v1.1.1` | B, compose, 2.9 |
 | Front | Llama-Queue (fair queue, Rust) → llama router; Open WebUI; TLS proxy for the coding API | Q |
 
 Live config of the main model (`Docker/Llama-Cpp/models.ini`, since chain F/G 2026-12-16):

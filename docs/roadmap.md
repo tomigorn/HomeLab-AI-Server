@@ -3,7 +3,7 @@
 ## AI stack
 - 🔨 Same setup as fastpi/beefy: template, container policy, CUSTOMIZATIONS + post-update checks, weekly auto-update with rollback and alerts → [spec](specs/same-setup-as-fastpi.md) (2026-12-17: built and live, forced-failure alert arrived; open: first scheduled run Sat 2026-12-19, `policy_check.py` copy uncommitted: the leak hook flags its regex/fixtures, owner to decide) → README "Updates"
 - 🔨 AI stack: drives, Docker + NVIDIA toolkit, llama.cpp Qwen4-35B-A3B, Open WebUI + API → [spec](specs/ai-stack.md) (live 2026-12-14; open: OpenCode check on Bazzite)
-- ✅ llama.cpp v1.1.1 → v1.2.0 (main server; `llama-task` stays v1.1.1): live gen 31.83 → 33.24 tok/s, prompt 884 → 919 → [benchmarks 2.9](benchmarks.md) (2026-12-17; open: thinking-cap test on v1.2.0 not finished, image hand-over not re-run)
+- ✅ llama.cpp v1.1.1 → v1.2.0 (main server; `llama-task` followed 2026-12-18, title check ok): live gen 31.83 → 33.24 tok/s, prompt 884 → 919 → [benchmarks 2.9](benchmarks.md) (2026-12-17; open: thinking-cap test on v1.2.0 not finished, image hand-over not re-run)
 - ✅ Speed tuning: n-cpu-moe 38, batch 4096, MTP draft → prompt 199 → 792–1160 tok/s, generation 32 → 41 tok/s (2026-12-14)
 - ✅ Second model: uncensored Qwen4 (Heretic v3), GPU switching via llama.cpp router, ~7 s per switch (2026-12-14)
 - ✅ Power tracking: plug in Home Assistant, wall power per AI activity → [power and speed](power-and-speed.md) (2026-12-14)
