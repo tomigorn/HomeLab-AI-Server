@@ -310,7 +310,7 @@ sudo clevis luks list -d /srv/open-webui.luks
 ```
 
 ### WD Black 2 TB (`/srv/bulk`)
-Whole partition LUKS2, formatted and mounted 2026-12-14 (`/srv/bulk`, YaCy data and `ai/image-bakeoff` on it). `/home/ai/bench` (740 MB) and `/home/ai/replay` (19.1 GB) moved here 2026-12-17 with `move-ai-data.sh` (`/srv/bulk/ai/`, symlinks at the old paths, byte and file counts equal, `fstrim /` done). Same unlock chain as Open WebUI, without the loop device.
+Whole partition LUKS2, formatted and mounted 2026-12-14 (`/srv/bulk`, YaCy data and `ai/image-bakeoff` on it). `/home/ai/bench` (740 MB) and `/home/ai/replay` (19.1 GB) moved here 2026-12-17 with `move-ai-data.sh` (`/srv/bulk/ai/`, symlinks at the old paths, byte and file counts equal, `fstrim /` done). Checked 2026-12-20: both symlinks on `/dev/mapper/bulk`, writable by `ai`, no plaintext leftovers; disk usage now 927 MB and 7.8 GB (replay grade files deleted 2026-12-17). Same unlock chain as Open WebUI, without the loop device.
 
 | Part | What |
 |---|---|
@@ -376,7 +376,7 @@ Rule: public model files may stay unencrypted; everything else we download or pr
 | Model files (public downloads, incl. image models in `/srv/models/comfyui`) | `/srv/models` | no |
 | Chats, uploads, vector DB | `/srv/webui` | LUKS (file on the boot SSD) |
 | Chat backup (one copy, nightly) | `/srv/bulk/ai/webui-backup` | LUKS (WD) |
-| Benchmark results with model answers, aider logs, replay transcripts and session DBs | `/srv/bulk/ai/bench`, `/srv/bulk/ai/replay` (symlinks at `/home/ai/bench`, `/home/ai/replay`; moved 2026-12-17) | LUKS (WD) |
+| Benchmark results with model answers, aider logs, replay transcripts and session DBs | `/srv/bulk/ai/bench`, `/srv/bulk/ai/replay` (symlinks at `/home/ai/bench`, `/home/ai/replay`; moved 2026-12-17, checked 2026-12-20) | LUKS (WD) |
 | Search index (YaCy, private Robinson peer, `Docker/Web-VPN` section YaCy), crawls, downloaded documents | `/srv/bulk/yacy`, `/srv/bulk/…` | LUKS (WD); YaCy does not start while the WD is locked |
 | Web-VPN pages and searches | RAM only: SearXNG cache tmpfs, `web-fetch` read-only, no volume; YaCy's query log and logs tmpfs, its Docker logging off | n/a |
 | Scratch | `/tmp` (tmpfs) | RAM |
