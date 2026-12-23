@@ -221,7 +221,7 @@ async fn search(st: &State, req: SearchRequest) -> Reply {
     }
 }
 
-/// Real pictures of a named thing, from the pages a normal search finds. Same order as /search: private data out, then the exit check, then the web.
+/// Real pictures of a named thing, from the image engines and from the pages a normal search finds. Same order as /search: private data out, then the exit check, then the web.
 async fn find_pictures(st: &State, req: PicturesRequest) -> Reply {
     let (q, removed) = query::sanitize(&req.query);
     if q.is_empty() {
@@ -233,43 +233,61 @@ async fn find_pictures(st: &State, req: PicturesRequest) -> Reply {
     let known = cfg.known();
     let known: Vec<(&str, bool)> = known.iter().map(|(n, r)| (n.as_str(), *r)).collect();
     let profile = query::route(None, &q, &known, st.topics.as_ref());
-    let engines = cfg.profiles().into_iter().find(|p| p.name == profile).map(|p| p.engines).unwrap_or_default();
+    let engines = |name: &str| cfg.profiles().into_iter().find(|p| p.name == name).map(|p| p.engines).unwrap_or_default();
     if !st.exit.ok(st).await {
         return reply(StatusCode::SERVICE_UNAVAILABLE, EXIT_REFUSED);
     }
-    let Some(url) = api::searxng_url(&st.searxng, &q, &engines) else {
-        return reply(StatusCode::INTERNAL_SERVER_ERROR, "{}");
+    let ask = async |url: Option<reqwest::Url>| match st.local.get(url?).send().await {
+        Ok(r) if r.status().is_success() => r.bytes().await.ok(),
+        _ => None,
     };
-    let body = match st.local.get(url).send().await {
-        Ok(r) if r.status().is_success() => r.bytes().await.unwrap_or_default(),
-        _ => return reply(StatusCode::BAD_GATEWAY, r#"{"error":"search engine unreachable"}"#),
-    };
-    let Some(hits) = api::parse_searxng(&body, pictures::PAGES) else {
-        return reply(StatusCode::BAD_GATEWAY, r#"{"error":"search engine answer unreadable"}"#);
-    };
+    let image_engines = engines(pictures::PROFILE);
+    let image_url = if image_engines.is_empty() { None } else { api::searxng_pictures_url(&st.searxng, &q, &image_engines) };
+    let (images, web) = tokio::join!(ask(image_url), ask(api::searxng_url(&st.searxng, &q, &engines(&profile))));
+    if images.is_none() && web.is_none() {
+        return reply(StatusCode::BAD_GATEWAY, r#"{"error":"search engine unreachable"}"#);
+    }
+    let images = images.map(|b| pictures::image_hits(&b)).unwrap_or_default();
+    let hits = web.and_then(|b| api::parse_searxng(&b, pictures::PAGES)).unwrap_or_default();
     let pages = join_all(hits.iter().map(|h| st.fetcher.html(&h.url))).await;
-    let links = pictures::interleave(
+    let from_pages = pictures::interleave(
         hits.iter()
             .zip(pages)
-            .map(|(h, p)| p.map(|p| pictures::candidates(&p, &h.url, &q)).unwrap_or_default().into_iter().map(|l| (l, h)).collect())
+            .map(|(h, p)| {
+                let found = p.map(|p| pictures::candidates(&p, &h.url, &q)).unwrap_or_default();
+                found.into_iter().map(|l| pictures::Link { urls: vec![l], source: h.url.clone(), title: h.title.clone() }).collect()
+            })
             .collect::<Vec<Vec<_>>>(),
     );
+    let (n_images, n_pages) = (images.len(), from_pages.len());
+    let links = pictures::interleave(vec![images, from_pages]);
     let count = pictures::picture_count(req.count);
+    let load = async |l: &pictures::Link| {
+        for u in &l.urls {
+            if let Some(file) = st.fetcher.picture(u).await {
+                return Some(file);
+            }
+        }
+        None
+    };
     let mut found: Vec<pictures::Picture> = vec![];
-    // a few at a time: the memory limit stays far away and later pages are only asked when needed
-    for group in links.chunks(count) {
-        for ((_, hit), file) in group.iter().zip(join_all(group.iter().map(|(l, _)| st.fetcher.picture(l))).await) {
+    // a few at a time: the memory limit stays far away and later ones are only asked when needed
+    for group in links.chunks(4) {
+        for (l, file) in group.iter().zip(join_all(group.iter().map(load)).await) {
             if let Some((mime, data)) = file
                 && found.len() < count
             {
-                found.push(pictures::Picture { mime, data: pictures::base64(&data), source: hit.url.clone(), title: hit.title.clone() });
+                let data = pictures::base64(&data);
+                if !found.iter().any(|p| p.data == data) {
+                    found.push(pictures::Picture { mime, data, source: l.source.clone(), title: l.title.clone() });
+                }
             }
         }
         if found.len() >= count {
             break;
         }
     }
-    eprintln!("pictures: {} of {} links on {} pages, {removed} private items removed", found.len(), links.len(), hits.len());
+    eprintln!("pictures: {} loaded, {n_images} image hits, {n_pages} from {} pages, {removed} private items removed", found.len(), hits.len());
     json(&PicturesAnswer { query: q, removed, pictures: found })
 }
 

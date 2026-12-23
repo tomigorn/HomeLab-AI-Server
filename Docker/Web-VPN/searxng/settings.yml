@@ -2,7 +2,12 @@
 use_default_settings:
   engines:
     keep_only:
+      - bing images
+      - flickr
       - mwmbl
+      - openverse
+      - unsplash
+      - wikicommons.images
       - yacy
       - yahoo
       - yandex
@@ -32,7 +37,22 @@ outgoing:
   max_request_timeout: 8.0
 
 engines:
+  - name: bing images
+    disabled: false
+    inactive: false
+  - name: flickr
+    disabled: false
+    inactive: false
   - name: mwmbl
+    disabled: false
+    inactive: false
+  - name: openverse
+    disabled: false
+    inactive: false
+  - name: unsplash
+    disabled: false
+    inactive: false
+  - name: wikicommons.images
     disabled: false
     inactive: false
   - name: yacy

@@ -160,7 +160,7 @@ impl Drop for Probe {
 
 /// Temporary SearXNG in gluetun's netns with only this engine (same image, user, firewall rules and DNS as the real one).
 fn start_probe(web_vpn: &Path, engine: &str, base: &str) -> Result<Probe, String> {
-    let mini = Config::parse(&format!("[profiles.standard]\nengines = [\"{engine}\"]\n[engines.{engine}]\n"))?;
+    let mini = Config::parse(&format!("[profiles.standard]\nengines = [\"{engine}\"]\n[engines.\"{engine}\"]\n"))?;
     let dir = std::env::temp_dir().join(format!("{PROBE}-{}", std::process::id()));
     let probe = Probe { dir: dir.clone() };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

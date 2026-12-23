@@ -16,6 +16,9 @@ description = "Only content Western engines remove for copyright (films, music, 
 restricted = true
 engines = ["yandex", "yacy"]
 
+[profiles.pictures]
+engines = ["openverse", "flickr", "unsplash", "bing images", "wikicommons.images"]
+
 # ---------------------------------------------------------
 # Engines: one table per SearXNG engine; every key but `checked` and `note` goes into SearXNG's engine entry as it is
 # Template (web-vpn-engine add writes it for you):
@@ -43,3 +46,18 @@ weight = 0.3
 # Only in "dmca" (censored on political topics by its home country's law); safe search off like every engine
 [engines.yandex]
 checked = "2026-12-14: 4 of 4 test queries answered, relevant, from the VPN exit"
+
+[engines.openverse]
+checked = "2026-12-23: 3 of 3 test queries answered, 3 relevant, from the VPN exit"
+
+[engines.flickr]
+checked = "2026-12-23: 3 of 3 test queries answered, 3 relevant, from the VPN exit"
+
+[engines.unsplash]
+checked = "2026-12-23: 3 of 3 test queries answered, 2 relevant, from the VPN exit"
+
+[engines."bing images"]
+checked = "2026-12-23: 3 of 3 test queries answered, 3 relevant, from the VPN exit"
+
+[engines."wikicommons.images"]
+checked = "2026-12-23: 3 of 3 test queries answered, 3 relevant, from the VPN exit"

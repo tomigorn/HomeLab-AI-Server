@@ -1,11 +1,15 @@
-//! Real pictures of a named thing (`POST /pictures`): the preview and product photos of the pages a normal web search finds.
+//! Real pictures of a named thing (`POST /pictures`): the hits of the image engines (profile `pictures`), taking turns with the preview and product photos of the pages a normal web search finds (makers' own pages).
 
 use crate::guard::check_url;
 use scraper::{Html, Selector};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-pub const MAX_PICTURES: usize = 6;
+pub const MAX_PICTURES: usize = 8;
+/// Profile in engines.toml with the image engines; without it only pages are read.
+pub const PROFILE: &str = "pictures";
+/// Image hits looked at per search.
+pub const HITS: usize = 16;
 /// Search hits whose pages are read, pictures taken per page.
 pub const PAGES: usize = 8;
 pub const PER_PAGE: usize = 3;
@@ -91,6 +95,46 @@ pub fn candidates(html: &str, page: &str, query: &str) -> Vec<String> {
     found
 }
 
+/// One photo to load: the links to try in turn (full size, then the engine's own preview), its page and title.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Link {
+    pub urls: Vec<String>,
+    pub source: String,
+    pub title: String,
+}
+
+/// Image hits of a SearXNG answer, the engines taking turns, every photo once.
+pub fn image_hits(body: &[u8]) -> Vec<Link> {
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else { return vec![] };
+    let mut engines: Vec<(String, Vec<Link>)> = vec![];
+    let mut seen: Vec<String> = vec![];
+    for r in v["results"].as_array().into_iter().flatten() {
+        let text = |k: &str| r[k].as_str().unwrap_or_default().trim().to_string();
+        let urls: Vec<String> = [text("img_src"), text("thumbnail_src")]
+            .into_iter()
+            .map(|u| if u.starts_with("//") { format!("https:{u}") } else { u })
+            .filter(|u| {
+                let path = u.split(['?', '#']).next().unwrap_or(u).to_ascii_lowercase();
+                check_url(u).is_ok() && ![".svg", ".gif", ".ico"].iter().any(|e| path.ends_with(e))
+            })
+            .collect();
+        let Some(first) = urls.first() else { continue };
+        if seen.contains(first) {
+            continue;
+        }
+        seen.push(first.clone());
+        let link = Link { source: text("url"), title: text("title"), urls };
+        let engine = text("engine");
+        match engines.iter_mut().find(|(n, _)| *n == engine) {
+            Some((_, l)) => l.push(link),
+            None => engines.push((engine, vec![link])),
+        }
+    }
+    let mut out = interleave(engines.into_iter().map(|(_, l)| l).collect());
+    out.truncate(HITS);
+    out
+}
+
 /// The first picture of every page before the second of any, so one shop page does not fill the answer.
 pub fn interleave<T>(pages: Vec<Vec<T>>) -> Vec<T> {
     let mut rows: Vec<_> = pages.into_iter().map(Vec::into_iter).collect();
@@ -128,6 +172,21 @@ mod tests {
             candidates(html, "https://shop.example.com/lamp", "Acme Lamp green"),
             ["https://shop.example.com/hero.jpg", "https://cdn.example.com/hero2.png", "https://shop.example.com/l.jpg"]
         );
+    }
+
+    #[test]
+    fn image_engines_take_turns_and_every_photo_comes_once() {
+        let body = br#"{"results":[
+            {"engine":"flickr","url":"https://f.example.com/1","title":"Tower","img_src":"https://f.example.com/1.jpg","thumbnail_src":"https://f.example.com/1s.jpg"},
+            {"engine":"flickr","url":"https://f.example.com/2","title":"Tower 2","img_src":"//f.example.com/2.jpg"},
+            {"engine":"bing images","url":"https://b.example.com/","title":"Tower","img_src":"https://f.example.com/1.jpg"},
+            {"engine":"bing images","url":"https://b.example.com/3","title":"Tower 3","img_src":"https://b.example.com/3.png?w=1"},
+            {"engine":"bing images","url":"https://b.example.com/4","title":"local","img_src":"http://192.168.1.2/a.jpg"},
+            {"engine":"bing images","url":"https://b.example.com/5","title":"drawing","img_src":"https://b.example.com/5.svg?x=1"}]}"#;
+        let got = image_hits(body);
+        assert_eq!(got.iter().map(|l| l.urls[0].as_str()).collect::<Vec<_>>(), ["https://f.example.com/1.jpg", "https://b.example.com/3.png?w=1", "https://f.example.com/2.jpg"]);
+        assert_eq!((got[0].urls.len(), got[0].source.as_str(), got[0].title.as_str()), (2, "https://f.example.com/1", "Tower"));
+        assert!(image_hits(b"no json").is_empty());
     }
 
     #[test]

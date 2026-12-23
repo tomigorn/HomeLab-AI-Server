@@ -37,6 +37,11 @@ const OWN_KEYS: &[&str] = &["checked", "note"];
 /// SearXNG engine settings that mean an account or a key.
 const ACCOUNT_KEYS: &[&str] = &["api_key", "apikey", "token", "client_id", "client_secret", "secret", "username", "password", "app_id", "access_key", "auth"];
 
+/// SearXNG has engine names with a space ("bing images"); profile names are typed by the AI and stay single words.
+fn valid_engine(s: &str) -> bool {
+    s.len() <= 40 && s.split(' ').all(valid_name)
+}
+
 fn valid_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 40 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-' | '.'))
 }
@@ -107,8 +112,8 @@ impl Config {
     }
 
     pub fn add(&mut self, engine: &str, profile: &str, checked: &str) -> Result<(), String> {
-        if !valid_name(engine) || !valid_name(profile) {
-            return Err("engine and profile names: lower case letters, digits, - _ . only".into());
+        if !valid_engine(engine) || !valid_name(profile) {
+            return Err("engine and profile names: lower case letters, digits, - _ . only (an engine name may have single spaces)".into());
         }
         if self.profiles().iter().any(|p| p.name == profile && p.engines.iter().any(|e| e == engine)) {
             return Err(format!("{engine} is already in profile {profile}"));
@@ -365,7 +370,7 @@ engines:
     fn add_twice_or_bad_names_are_refused() {
         let mut c = Config::parse(SAMPLE).unwrap();
         assert!(c.add("yahoo", "standard", "x").unwrap_err().contains("already"));
-        assert!(c.add("ya hoo", "standard", "x").is_err());
+        assert!(c.add("Yahoo", "standard", "x").is_err());
         assert!(c.add("yahoo", "Bad Profile", "x").is_err());
     }
 
@@ -459,5 +464,16 @@ engines:
             live(&e, &a),
             vec![("yahoo".into(), Live::Results(2)), ("yacy".into(), Live::Results(1)), ("mojeek".into(), Live::Refused("access denied".into())), ("mwmbl".into(), Live::Empty)]
         );
+    }
+
+    #[test]
+    fn engine_names_with_a_space_or_a_dot_survive_the_file() {
+        let mut c = Config::parse("[profiles.standard]\nengines = [\"yahoo\"]\n[engines.yahoo]\n").unwrap();
+        for e in ["bing images", "wikicommons.images"] {
+            c.add(e, "pictures", "ok").unwrap();
+        }
+        let again = Config::parse(&c.text()).unwrap();
+        assert_eq!(again.profiles().iter().find(|p| p.name == "pictures").unwrap().engines, ["bing images", "wikicommons.images"]);
+        assert!(c.add("bing  images", "pictures", "ok").is_err() && c.add("x", "two words", "ok").is_err());
     }
 }

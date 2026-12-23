@@ -29,6 +29,13 @@ pub fn searxng_url(base: &str, query: &str, engines: &[String]) -> Option<reqwes
     Some(url)
 }
 
+/// The same for photos (engines of the profile `pictures`), with the engines' own family filter on: the photos are only references for a picture.
+pub fn searxng_pictures_url(base: &str, query: &str, engines: &[String]) -> Option<reqwest::Url> {
+    let mut url = reqwest::Url::parse(&format!("{base}/search")).ok()?;
+    url.query_pairs_mut().append_pair("q", query).append_pair("format", "json").append_pair("safesearch", "2").append_pair("engines", &engines.join(","));
+    Some(url)
+}
+
 #[derive(Serialize, Debug, PartialEq)]
 pub struct SearchItem {
     pub link: String,
