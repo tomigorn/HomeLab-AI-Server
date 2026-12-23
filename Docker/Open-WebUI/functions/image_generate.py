@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import time
 import urllib.request
 
 from pydantic import BaseModel, Field
@@ -204,9 +205,9 @@ def replace_shown(message: dict, new_block: str) -> None:
         message["content"] = replace_block(message["content"], new_block)
 
 
-def image_markdown(url: str, model: str | None = None, label: str | None = None) -> str:
+def image_markdown(url: str, model: str | None = None, label: str | None = None, seconds: float | None = None) -> str:
     """The image, then a text line naming the model that made it."""
-    line = f"\n\n🎨 **Model:** {model}" + (f" ({label})" if label else "") if model else ""
+    line = f"\n\n🎨 **Model:** {model}" + (f" ({label})" if label else "") + (f" · ⏱ {seconds:.0f} s" if seconds is not None else "") if model else ""
     return f"\n\n![🎨 image]({url})" + line
 
 
@@ -350,7 +351,7 @@ async def url_bytes(url: str, user_id: str) -> bytes | None:
     return await file_bytes(m.group(1), user_id) if m else None
 
 
-async def run_comfy(request, user, task: str, entry: dict, b: dict, source: str | None, meta: dict) -> list:
+async def run_comfy(request, user, task: str, entry: dict, b: dict, source: str | list | None, meta: dict) -> list:
     """One image with the chosen model's own workflow through the gate, by Open WebUI's own ComfyUI code; stored and linked to the chat like Open WebUI's images."""
     import uuid
 
@@ -361,9 +362,12 @@ async def run_comfy(request, user, task: str, entry: dict, b: dict, source: str 
     wf = entry["workflow"]
     workflow = ComfyUIWorkflow(workflow=wf if isinstance(wf, str) else json.dumps(wf), nodes=entry.get("nodes") or [])
     if task == "edit":
-        item = get_image_file_item(await load_url_image(source, user))
-        up = await comfyui_upload_image(item, GATE, key)
-        form = ComfyUIEditImageForm(workflow=workflow, image=[up.get("name", item[1][0])], prompt=b["prompt"])
+        names = []
+        for s in [source] if isinstance(source, str) else source:
+            item = get_image_file_item(await load_url_image(s, user))
+            up = await comfyui_upload_image(item, GATE, key)
+            names.append(up.get("name", item[1][0]))
+        form = ComfyUIEditImageForm(workflow=workflow, image=names, prompt=b["prompt"])
         res = await comfyui_edit_image(None, form, str(uuid.uuid4()), GATE, key)
     else:
         w, h = map(int, (b.get("size") or "1024x1024").split("x"))
@@ -447,6 +451,7 @@ class Action:
                 return None, refusal_markdown(verdict.get("message") or "Refused.")
             await emit("status", {"description": tx["wait"], "done": False})
             user = user or await Users.get_user_by_id(user_id)
+            started = time.monotonic()
             try:
                 if b["model"]:
                     files = await run_comfy(__request__, user, task, cat[b["model"]][task], b, source, meta)
@@ -469,7 +474,7 @@ class Action:
             used = b["model"] or default or None
             label = (cat.get(used) or {}).get("label") if used else None
             for f in files:
-                out += image_markdown(f["url"], used, label)
+                out += image_markdown(f["url"], used, label, time.monotonic() - started)
                 fid = f.get("id") or fid
             return fid, out
 

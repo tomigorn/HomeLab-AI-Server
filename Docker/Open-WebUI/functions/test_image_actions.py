@@ -348,6 +348,13 @@ class Stored(unittest.TestCase):
         self.assertTrue(seen.get("saved"))
 
 
+class Retired(unittest.TestCase):
+    def test_the_button_chat_is_out_of_the_picker(self):
+        import image_setup as s
+
+        self.assertEqual([s.preset_form(pid, {}, [])["is_active"] for pid in ("image", "image-uncensored")], [False, True])
+
+
 class PresetIcon(unittest.TestCase):
     def test_a_preset_carries_the_icon_of_its_own_model(self):
         import image_setup as s

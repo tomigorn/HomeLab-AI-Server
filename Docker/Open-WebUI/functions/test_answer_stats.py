@@ -1,6 +1,8 @@
 import asyncio
 import unittest
 
+import answer_stats
+
 from answer_stats import UNCENSORED_MODEL, KEPT, WARNING, FOOTER_END, FOOTER_START, Filter, format_stats, strip_footer
 
 TIMINGS = {
@@ -81,6 +83,16 @@ class Outlet(unittest.TestCase):
     def test_replaces_old_footer_instead_of_stacking(self):
         body = {"messages": [{"role": "assistant", "content": "x" + FOOTER_START + "⚡ old" + FOOTER_END, "usage": TIMINGS}]}
         self.assertEqual(self.run_outlet(body)["messages"][-1]["content"], "x" + FOOTER_START + LINE + FOOTER_END)
+
+    def test_the_plain_chat_has_a_short_line(self):
+        body = {"model": "assistant-preview", "messages": [{"role": "assistant", "content": "x", "usage": TIMINGS}]}
+        self.assertEqual(self.run_outlet(body)["messages"][-1]["content"], "x" + FOOTER_START + "⚡ 34 tok/s" + FOOTER_END)
+
+    def test_short_line_with_a_picture(self):
+        line = answer_stats.short_stats(TIMINGS, 58.4, [("Z-Image-Turbo 6B", 44.2)])
+        self.assertEqual(line, "⏱ 58 s · 🎨 Z-Image-Turbo 6B 44 s · ⚡ 34 tok/s")
+        self.assertEqual(answer_stats.strip_footer("x" + FOOTER_START + line + FOOTER_END), "x")
+        self.assertEqual(answer_stats.short_stats(None, None, []), "")
 
 
 class WallClock(unittest.TestCase):

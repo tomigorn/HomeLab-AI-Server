@@ -54,6 +54,9 @@ PRESETS = {
     ),
 }
 
+# Out of the picker: the assistant makes and changes pictures by asking, without buttons (assistant_preview.py)
+RETIRED = {"image"}
+
 
 def call(token, method, path, data=None):
     req = urllib.request.Request(API + path, method=method, data=json.dumps(data).encode() if data is not None else None, headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
@@ -164,7 +167,7 @@ def preset_form(pid, base_meta, access, system=SYSTEM, icon=None):
         meta["profile_image_url"] = icon
     meta.update(description=p["description"], actionIds=list(p["actions"]), filterIds=[HINT_FN], toolIds=[], skillIds=[])
     params = {"system": system, "custom_params": {"reasoning_budget_tokens": 1024}}  # leak-check: ok
-    return {"id": pid, "base_model_id": p["base"], "name": p["name"], "meta": meta, "params": params, "access_grants": access, "is_active": True}
+    return {"id": pid, "base_model_id": p["base"], "name": p["name"], "meta": meta, "params": params, "access_grants": access, "is_active": pid not in RETIRED}
 
 
 def lock_users(token):

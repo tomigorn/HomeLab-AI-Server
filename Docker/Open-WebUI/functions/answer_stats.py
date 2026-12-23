@@ -19,6 +19,8 @@ FOOTER = re.compile(r"\n\n---\n\*(?:⏱|⚡) [^\n]*\*\s*$")
 UNCENSORED_MODEL = "qwen4-35b-a3b-uncensored"
 # Presets on the uncensored weights follow the same 7-day rule (functions/image_setup.py, purge --model)
 UNCENSORED_MODELS = (UNCENSORED_MODEL, "image-uncensored")
+# A short line under these (assistant_preview.py): time, picture model and time, speed
+SHORT_MODELS = ("assistant-preview",)
 WARNING_LINE = "⚠️ UNCENSORED: this chat is deleted 7 days after the last message unless you press 📌 Keep. Deleting is final."
 KEPT_LINE = "📌 KEPT FOREVER: this uncensored chat will NOT be deleted automatically. Press 🗑️ Release to let it be deleted 7 days after the last message."
 WARNING = "\n\n> [!CAUTION]\n> **" + WARNING_LINE + "**"
@@ -91,6 +93,22 @@ def _key(metadata) -> str | None:
     return metadata.get("message_id") or metadata.get("chat_id")
 
 
+def pictures_made(key) -> list:
+    """What the picture tool noted for this answer: [(model, seconds)]."""
+    import sys
+
+    return getattr(sys.modules.get("tool_picture"), "MADE", {}).get(key) or []
+
+
+def short_stats(usage: dict | None, wall: float | None, pictures: list) -> str:
+    speed = usage.get("predicted_per_second") if isinstance(usage, dict) else None
+    parts = [f"⏱ {wall:.0f} s"] if wall is not None else []
+    parts += [f"🎨 {model} {seconds:.0f} s" for model, seconds in pictures]
+    if speed:
+        parts.append(f"⚡ {speed:.0f} tok/s")
+    return " · ".join(parts) if parts and parts[0][0] in "⏱⚡" else ""
+
+
 class Filter:
     async def inlet(self, body: dict, __metadata__: dict | None = None, **kwargs) -> dict:
         key = _key(__metadata__)
@@ -112,7 +130,10 @@ class Filter:
         last = messages[-1] if messages else {}
         usage = last.get("usage") or (last.get("info") or {}).get("usage")
         footer = ""
-        line = format_stats(usage, wall)
+        if any(m in SHORT_MODELS for m in (body.get("model"), last.get("model"))):
+            line = short_stats(usage, wall, pictures_made(_key(__metadata__)))
+        else:
+            line = format_stats(usage, wall)
         if line:
             footer = FOOTER_START + line + FOOTER_END
         if any(m in UNCENSORED_MODELS for m in (body.get("model"), last.get("model"))):

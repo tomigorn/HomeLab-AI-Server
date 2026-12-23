@@ -158,7 +158,7 @@ async def main(skills_dir):
     cfg = call(token, "GET", "/configs/models")
     cfg["DEFAULT_MODEL_METADATA"] = chat_meta(cfg.get("DEFAULT_MODEL_METADATA"))
     cfg["DEFAULT_MODEL_PARAMS"] = {**(cfg.get("DEFAULT_MODEL_PARAMS") or {}), "function_calling": "native"}
-    cfg["MODEL_ORDER_LIST"] = [MAIN, "qwen4-deep", "qwen4-code", UNCENSORED]
+    cfg["MODEL_ORDER_LIST"] = ["assistant-preview", MAIN, "qwen4-deep", "qwen4-code", UNCENSORED]
     cfg = call(token, "POST", "/configs/models", cfg)
     d = cfg["DEFAULT_MODEL_METADATA"]
     print("defaults tools", d.get("toolIds"), "skills", d.get("skillIds"), "builtin on", [k for k, v in (d.get("builtinTools") or {}).items() if v], "order", cfg.get("MODEL_ORDER_LIST"))
