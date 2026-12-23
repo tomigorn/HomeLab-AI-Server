@@ -6,12 +6,15 @@ use unicode_normalization::UnicodeNormalization;
 pub enum Block {
     Minor,
     Person,
+    /// One of the owner's `[[forbid]]` rules.
+    Own,
 }
 
-/// The word lists, loaded at start from a file outside the repo (`IMAGEBLOCK_RULES`; format: `imageblock.example.toml`). Entries are normalised words: lowercase ASCII letters and digits; a trailing `*` matches any word starting with it; entries with a space match as a phrase.
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+/// The word lists, from a file or a folder outside the repo (`IMAGEBLOCK_RULES`; format: `imageblock.example.toml`). Entries are normalised words: lowercase ASCII letters and digits; a trailing `*` matches any word starting with it; entries with a space match as a phrase.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Rules {
+    forbid: Vec<Forbid>,
     minor: Vec<String>,
     /// Blocked even without a sexual word.
     minor_alone: Vec<String>,
@@ -29,11 +32,27 @@ pub struct Rules {
     first_names: Vec<String>,
 }
 
+/// Blocked when every group in `all` has at least one word in the request.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Forbid {
+    all: Vec<Vec<String>>,
+    /// Only for changes to an uploaded photo.
+    #[serde(default)]
+    edit: bool,
+}
+
 impl Rules {
-    /// Every list must be present (it may be empty: it then blocks nothing); each entry already in normalised form (else it could never match).
+    /// A list that is missing or empty blocks nothing; each entry is already in normalised form (else it could never match).
     pub fn parse(text: &str) -> Result<Rules, String> {
         let r: Rules = toml::from_str(text).map_err(|e| format!("not valid: {}", e.message()))?;
-        for (name, list) in r.lists() {
+        for (i, f) in r.forbid.iter().enumerate() {
+            if f.all.is_empty() || f.all.iter().any(Vec::is_empty) {
+                return Err(format!("forbid {}: needs at least one group, and no empty group", i + 1));
+            }
+        }
+        let groups = r.forbid.iter().flat_map(|f| &f.all).map(|g| ("forbid", g.as_slice()));
+        for (name, list) in r.lists().into_iter().chain(groups) {
             for (i, w) in list.iter().enumerate() {
                 let body = w.strip_suffix('*').unwrap_or(w);
                 let ok = !body.is_empty() && !body.starts_with(' ') && !body.ends_with(' ') && !body.contains("  ") && body.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == ' ');
@@ -45,9 +64,33 @@ impl Rules {
         Ok(r)
     }
 
+    /// One file, or a folder: every `*.toml` in it and in all its subfolders, added together. One bad file fails the whole load.
     pub fn load(path: &str) -> Result<Rules, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {}", e.kind()))?;
-        Rules::parse(&text).map_err(|e| format!("{path}: {e}"))
+        let mut all = Rules::default();
+        for f in files(std::path::Path::new(path))? {
+            let text = std::fs::read_to_string(&f).map_err(|e| format!("{}: {}", f.display(), e.kind()))?;
+            all.add(Rules::parse(&text).map_err(|e| format!("{}: {e}", f.display()))?);
+        }
+        Ok(all)
+    }
+
+    fn add(&mut self, o: Rules) {
+        self.forbid.extend(o.forbid);
+        self.minor.extend(o.minor);
+        self.minor_alone.extend(o.minor_alone);
+        self.sexual.extend(o.sexual);
+        self.compromising.extend(o.compromising);
+        self.clothing.extend(o.clothing);
+        self.adult.extend(o.adult);
+        self.real.extend(o.real);
+        self.surnames.extend(o.surnames);
+        self.single_names.extend(o.single_names);
+        self.first_names.extend(o.first_names);
+    }
+
+    /// Entries per list, never the words (`llama-queue rules`).
+    pub fn counts(&self) -> Vec<(&'static str, usize)> {
+        self.lists().into_iter().map(|(n, l)| (n, l.len())).chain([("forbid", self.forbid.len())]).collect()
     }
 
     /// Names of the lists without an entry (logged at start).
@@ -101,8 +144,46 @@ impl Rules {
         if real && (sexual || hits(&ws, &self.compromising)) {
             return Some(Block::Person);
         }
-        None
+        self.forbid.iter().any(|f| (edit || !f.edit) && f.all.iter().all(|g| hits(&ws, g))).then_some(Block::Own)
     }
+}
+
+/// Where the gate gets its rules: a file or folder is read again for every check, so replaced files count at once.
+#[derive(Debug, Clone)]
+pub enum Source {
+    Path(String),
+    Fixed(Option<Box<Rules>>),
+}
+
+impl Source {
+    pub fn get(&self) -> Result<Rules, String> {
+        match self {
+            Source::Path(p) => Rules::load(p),
+            Source::Fixed(r) => r.as_deref().cloned().ok_or_else(|| "none".to_string()),
+        }
+    }
+}
+
+/// The rule files under `path` in a fixed order; hidden files (editors, `..data`) are skipped.
+pub fn files(path: &std::path::Path) -> Result<Vec<std::path::PathBuf>, String> {
+    let bad = |e: std::io::Error| format!("{}: {}", path.display(), e.kind());
+    if !std::fs::metadata(path).map_err(bad)?.is_dir() {
+        return Ok(vec![path.to_path_buf()]);
+    }
+    let mut out = vec![];
+    for entry in std::fs::read_dir(path).map_err(bad)? {
+        let p = entry.map_err(bad)?.path();
+        if p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+            continue;
+        }
+        if p.is_dir() {
+            out.extend(files(&p)?);
+        } else if p.extension().is_some_and(|e| e == "toml") {
+            out.push(p);
+        }
+    }
+    out.sort();
+    Ok(out)
 }
 
 /// Words after a first name that make it a plain word, not a surname.

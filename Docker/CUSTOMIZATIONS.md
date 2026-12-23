@@ -44,7 +44,7 @@ Everything changed on a service beyond its stock image. Add a row and its check 
 | Customization | Where | Reapply | Verify | Update can break |
 |---|---|---|---|---|
 | Fair queue holds the API on 127.0.0.1:8080, bearer key | own image `Llama-Queue/llama-queue/`, `.env` `API_PORT` | `docker compose up -d --build` | `llama-queue.loopback-only`; `llama-queue.auth` → 401; `llama-queue.image-pin` | the own build |
-| Image hard block, private word lists root:ai 0640 | `/etc/llama-queue/imageblock.toml` | README "Image hard block" | `llama-queue.imageblock-rules` → root:ai 640 | a reinstall resetting the mode |
+| Picture rules, private folder root:ai 2750, read again for every picture | `/etc/llama-queue/rules/` | `Docker/Llama-Queue/README.md` "Picture rules" | `llama-queue.rules-folder` → root:ai 2750; `llama-queue.rules-load` | a reinstall resetting the mode, a file with a mistake |
 
 ## Llama-Task
 
@@ -56,7 +56,6 @@ Everything changed on a service beyond its stock image. Add a row and its check 
 
 | Customization | Where | Reapply | Verify | Update can break |
 |---|---|---|---|---|
-| Banner close X hidden, banner `warning` not dismissible | `Open-WebUI/custom.css`, config row ui.banners | `docker compose up -d`; `/api/v1/configs/banners` | `banner.x-markup`, `banner.x-class` (3 classes), `banner.config` | the Banner component markup |
 | Activity feed hidden, served CSS = repo | `custom.css` | `docker compose up -d` | `activity.heading-id`, `css.served` | the start page markup |
 | Usage pill | `Open-WebUI/loader.js`, AI-Status | `docker compose up -d` | `pill.loader-tag`, `pill.loader-served`, `pill.status-service` | index.html no longer loading `/static/loader.js` |
 | Keep / Release buttons, only the fitting one shown | `functions/keep_chat.py`, `release_chat.py`, `custom.css` | `bash functions/install.sh` | `keepbtn.alert-colors`, `keepbtn.content-container`, `keepbtn.action-aria`, `keepbtn.message-id` | alert box colours, action button markup |

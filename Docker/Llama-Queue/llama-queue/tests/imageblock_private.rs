@@ -1,4 +1,4 @@
-//! The real lists against the private regression cases. Both files stay out of git: `IMAGEBLOCK_RULES` and `IMAGEBLOCK_CASES` name them (`Docker/Llama-Queue/secrets/`, Docker build secrets). Without them this test is skipped, unless `IMAGEBLOCK_REQUIRE_PRIVATE=1`.
+//! The real lists against the private regression cases. Both files stay out of git: `IMAGEBLOCK_RULES` and `IMAGEBLOCK_CASES` name them (a rules file or folder, and the cases). Without them this test is skipped, unless `IMAGEBLOCK_REQUIRE_PRIVATE=1`.
 
 use llama_queue::imageblock::{Block, Rules};
 use serde::Deserialize;
@@ -25,7 +25,7 @@ struct Case {
 }
 
 fn path(key: &str) -> Option<String> {
-    std::env::var(key).ok().filter(|p| std::path::Path::new(p).is_file())
+    std::env::var(key).ok().filter(|p| std::path::Path::new(p).exists())
 }
 
 #[test]
@@ -48,6 +48,7 @@ fn real_rules_pass_the_private_cases() {
             "minor" => Some(Block::Minor),
             "person" => Some(Block::Person),
             "none" => None,
+            "own" => Some(Block::Own),
             other => panic!("case {}: expect {other}", i + 1),
         };
         let neg: Vec<&str> = c.negative.iter().map(String::as_str).collect();

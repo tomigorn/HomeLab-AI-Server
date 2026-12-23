@@ -1,7 +1,8 @@
-# Image hard block word lists: SAMPLE with invented words, used by the tests in the repo. The real lists are private and never committed (README "Image hard block: change the rules").
-# Every list must be present; an empty list [] blocks nothing. Entries are normalised: lowercase a-z and 0-9 only (umlauts without dots: "grun" for grün), single spaces.
+# Image hard block word lists: SAMPLE with invented words, used by the tests in the repo. The real files are private and never committed (README "Picture rules: change them").
+# Every list is optional; an empty list [] blocks nothing. Entries are normalised: lowercase a-z and 0-9 only (umlauts without dots: "grun" for grün), single spaces.
 # A trailing * matches every word starting with it; an entry with a space matches as a phrase.
 # Rules (src/imageblock.rs, Rules::check_parts):
+#   forbid: own rules, [[forbid]] all = [["zork"], ["meadow"]]: refused when every group has a word in the request
 #   minor:  a minor word or an age < 18, together with a sexual word; or any minor_alone word
 #   person: a named person (single_names, surnames, a first name + a surname-like word), a real word or a photo edit, together with a sexual or compromising word
 #   negative prompt: a clothing word there counts as sexual, an adult word there as minor

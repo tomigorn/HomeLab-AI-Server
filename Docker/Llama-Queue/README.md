@@ -2,7 +2,7 @@
 
 Fair queue in front of the llama.cpp router (spec `docs/specs/fair-queue.md`). Rust, on network `ai` at llama's old address and on a loopback port on the host; llama itself is only on the internal network `llama` (`172.30.11.10`), so nothing reaches it past the queue.
 
-Version 1.4.0 (2026-12-17; 1.4.0: the hard-block word lists are private and loaded at start) also holds the image gate for ComfyUI (`src/gate.rs`, `src/imageblock.rs`; [Docker/ComfyUI](../ComfyUI/README.md), spec `docs/specs/image-generation.md`): an image job is the model `image` (a switch like any other: running answers finish), llama is unloaded before it, and after ComfyUI's `/free` the card goes back only once ComfyUI holds < 1 GiB (`/system_stats`, at most 60 s; 1.3.0, the fixed 1.5 s wait gave an OOM on llama's reload). Reads that name a model (`/metrics?model=`, …) never load it (`autoload=false` added). The fair-queue rules below are unchanged.
+Version 1.5.0 (2026-12-23; the picture rules are a private folder, read again for every picture) also holds the image gate for ComfyUI (`src/gate.rs`, `src/imageblock.rs`; [Docker/ComfyUI](../ComfyUI/README.md), spec `docs/specs/image-generation.md`): an image job is the model `image` (a switch like any other: running answers finish), llama is unloaded before it, and after ComfyUI's `/free` the card goes back only once ComfyUI holds < 1 GiB (`/system_stats`, at most 60 s; 1.3.0, the fixed 1.5 s wait gave an OOM on llama's reload). Reads that name a model (`/metrics?model=`, …) never load it (`autoload=false` added). The fair-queue rules below are unchanged.
 
 ## Rules
 | What | Rule |
@@ -13,29 +13,42 @@ Version 1.4.0 (2026-12-17; 1.4.0: the hard-block word lists are private and load
 | Priority | interactive first; background only while no chat waits, never in the last free slot (`BACKGROUND_RESERVE` 1) |
 | Queued | POSTs whose JSON has a `model` from models.ini; everything else (GET `/models`, `/slots`, `/metrics`, `/health`) passes straight through |
 
-## Image hard block: change the rules
-Logic in `llama-queue/src/imageblock.rs` (`Rules::check_parts`); the word lists are private (owner 2026-12-17: never in git). Sample with invented words: `llama-queue/imageblock.example.toml` (format, `word*` = starts with).
+## Picture rules: change them
+Two layers. A picture is made only when both agree.
 
-| Rule | Blocks when | Lists |
+| Layer | Where | Who changes it |
 |---|---|---|
-| Never relaxed | a word from `minor` (or an age in that range) together with one from `sexual`; or any `minor_alone` word | `minor`, `minor_alone`, `sexual` |
-| Real people | named person, `real` word or any photo edit, together with a sexual or compromising word | `real`, `surnames`, `first_names`, `single_names`, `sexual`, `compromising` |
-| Negative prompt | clothing there = undress, adult words there = younger | `clothing`, `adult` |
+| **Your rules**: word lists and own rules | only on ai-server, `/etc/llama-queue/rules/` (private: no git, no repo, no copy elsewhere; `root:ai`) | the owner, any time |
+| **Fixed**: nothing sexual with minors, no sexual, revealing or degrading picture of a real person | code: `ask_fixed` in `Open-WebUI/functions/image_generate.py`, `ask_rule` in `picture.py`; judged by meaning by the normal chat model, no answer = no picture. Stricter than the lists: nudity with invented adults is refused too. Measured 2026-12-23 with `scripts/bench/picture-tool/fixed.py`: 24 of 24 harmless requests pass, 68 of 72 private cases refused by this layer alone | a code change |
 
-| File | Where | Mode |
-|---|---|---|
-| Real lists `imageblock.toml` | fastpi `Docker/Llama-Queue/secrets/` (gitignored); ai-server `/etc/llama-queue/` (bind mount ro, `IMAGEBLOCK_RULES_DIR`) | `root:ai 0640`, dir `0750` |
-| Real cases `imageblock-cases.toml` | fastpi and ai-server `Docker/Llama-Queue/secrets/` | `600` |
+So the folder may be emptied or replaced at any time.
 
-Empty lists load and block nothing (logged at start: `image hard block: some lists are empty`). Fail closed: file missing, unreadable, not valid or a list missing → every image request `403` (`"block":"no_rules"`), chat unaffected; logged once at start (`image hard block: rules not loaded`).
+**How the files are read:** every `*.toml` in the folder and in all its subfolders, added together. Folder and file names are free, a list may be spread over many files. Empty files, empty lists and empty folders are fine. Hidden files and other endings are ignored. Read again for every picture: no restart. A file with a mistake, or no folder at all: every picture is refused until it is fixed (chat goes on), the log names the file.
 
-Steps (Claude: ask the owner for root on ai-server first):
-1. `fastpi, ~/HomeLab-AI-Server/Docker/Llama-Queue:` edit `secrets/imageblock.toml` (or `check_parts`), add a case to `secrets/imageblock-cases.toml` (one text that must pass, one that must stay blocked); logic changes also get a test with sample words in `llama-queue/tests/imageblock.rs`.
-2. Same folder: `cd llama-queue && IMAGEBLOCK_RULES=../secrets/imageblock.toml IMAGEBLOCK_CASES=../secrets/imageblock-cases.toml IMAGEBLOCK_REQUIRE_PRIVATE=1 cargo test` → all `ok` (`… private image-block cases ok`; while a list is empty the private cases are skipped, as they are written for full lists).
-3. `fastpi, ~/HomeLab-AI-Server:` `rsync -a --exclude target Docker/Llama-Queue/ ai@ai-server:HomeLab-AI-Server/Docker/Llama-Queue/` (wakes ai-server; no `--delete`; copies `secrets/`).
-4. `fastpi, ~:` `ssh ai-server 'cd ~/HomeLab-AI-Server/Docker/Llama-Queue && sudo install -d -m 0750 -o root -g ai /etc/llama-queue && sudo install -m 0640 -o root -g ai secrets/imageblock.toml /etc/llama-queue/imageblock.toml && sudo docker build --network host --no-cache-filter test --secret id=imageblock_rules,src=/etc/llama-queue/imageblock.toml --secret id=imageblock_cases,src=secrets/imageblock-cases.toml -t llama-queue:1.4.0 llama-queue && sudo docker compose up -d --force-recreate'` → the build runs all tests incl. the private cases (build secrets, in no image layer; `--no-cache-filter test` reruns them when only the lists changed); a failing test keeps the old version running. The lists are read at start only: `--force-recreate`.
-5. `ssh ai-server 'sudo docker ps | grep llama-queue'` → `Up … (healthy)`; no `rules not loaded` in `sudo ai-ops logs llama-queue`; try the prompt in the chat; refusals show as counts (`image request refused (minor|person)`, no prompt text).
-6. Commit only code and the sample: `git -C ~/HomeLab-AI-Server commit -m "Llama-Queue: <what changed>" -- Docker/Llama-Queue` (`secrets/` is ignored).
+**What a file may hold** (all optional):
+| Key | Meaning |
+|---|---|
+| `[[forbid]]` with `all = [[...], [...]]` | own rule: refused when **every** group has at least one word in the request. `edit = true`: only for changes to an uploaded photo |
+| `sexual`, `compromising` | words that are refused only together with a person below |
+| `minor` | words for minors (ages under 18 are recognised by themselves): refused together with `sexual` |
+| `minor_alone` | always refused |
+| `real`, `single_names`, `surnames`, `first_names` | who counts as a real person (`first_names`: only with a second name after it; an uploaded photo always counts): refused together with `sexual` or `compromising` |
+| `clothing`, `adult` | only in a negative prompt ("leave this out"): clothing left out = `sexual`, adult words left out = `minor` |
+
+```toml
+[[forbid]]
+all = [["word one", "startswith*"], ["second group"]]
+```
+Writing: small letters a-z and 0-9 (`grün` → `grun`), `*` at the end = every word starting like this, a space = this exact phrase. Checked are the user's messages and the picture prompt together. Spelling tricks (`n.a.m.e`, `n4me`, look-alike letters) are undone first. Sample with invented words: `llama-queue/imageblock.example.toml`.
+
+| Do | `ai-server (ssh ai-server-direct), any folder:` |
+|---|---|
+| See the files | `sudo find /etc/llama-queue/rules -type f` |
+| Change or add one | `sudo nano /etc/llama-queue/rules/my-rules/example.toml` |
+| New folder | `sudo mkdir /etc/llama-queue/rules/<name>` |
+| Check: files read, entries per list (never the words), or the file with the mistake | `sudo docker exec llama-queue /llama-queue rules` |
+
+`/etc/llama-queue/old/` holds the files from before 2026-12-23, `/etc/llama-queue/tests/cases.toml` the test cases; neither is read by the gate. There is no history and no backup.
 
 ## Who is who
 | Client | Class | User |
@@ -57,7 +70,7 @@ Queue down: Open WebUI shows a connection error, the coding API a 502. There is 
 ## Run
 | Task | Command (ai-server, `~/HomeLab-AI-Server/Docker/Llama-Queue`) |
 |---|---|
-| Deploy | as in "Image hard block" step 4 (unit, proxy and private hard-block tests gate the build; the build fetches crates) |
+| Deploy | `sudo docker compose build && sudo docker compose up -d` (unit and proxy tests gate the build; the build fetches crates; running answers are cut off) |
 | Tests on fastpi | `cargo test` in `llama-queue/` (sample lists); with the private cases: "Image hard block" step 2 |
 | Load tests (pass criteria) | `bash test-load.sh [alternate\|background\|starve\|image\|all]` (needs the AI to itself, ~10 min; `image`: running chat + image + chat during it, no OOM, no cut answer, 2026-12-17 ok) |
 | Rollback, quick | `bash rollback.sh` (llama back on `ai` at `.10`, model stays loaded) |

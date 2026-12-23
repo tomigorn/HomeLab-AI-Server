@@ -1,5 +1,5 @@
 use llama_queue::class::Rules;
-use llama_queue::imageblock::Rules as ImageRules;
+use llama_queue::imageblock::{Rules as ImageRules, Source, files};
 use llama_queue::ini::Models;
 use llama_queue::proxy::{self, App, Settings};
 use llama_queue::sched::Config;
@@ -64,19 +64,30 @@ fn settings() -> Result<Settings, String> {
         max_body: (num("MAX_BODY_MB", 16.0)? * 1024.0 * 1024.0) as usize,
         current: None,
         comfy: std::env::var("COMFY_URL").ok().map(|u| u.trim_end_matches('/').to_string()).filter(|u| !u.is_empty()),
-        image_rules: match ImageRules::load(&env("IMAGEBLOCK_RULES", "/config/imageblock/imageblock.toml")) {
-            Ok(r) => {
-                if !r.empty().is_empty() {
-                    eprintln!("image hard block: some lists are empty");
-                }
-                Some(r)
-            }
-            Err(e) => {
-                eprintln!("image hard block: rules not loaded ({e}); every image request is refused, chat is not affected");
-                None
-            }
-        },
+        image_rules: Source::Path(rules_path()),
     })
+}
+
+fn rules_path() -> String {
+    env("IMAGEBLOCK_RULES", "/config/imageblock/rules")
+}
+
+/// `llama-queue rules`: which files count and how many entries each list has, never the words.
+fn rules() -> ExitCode {
+    let path = rules_path();
+    let loaded = files(std::path::Path::new(&path)).and_then(|f| ImageRules::load(&path).map(|r| (f, r)));
+    match loaded {
+        Ok((f, r)) => {
+            println!("{} file(s) in {path}", f.len());
+            f.iter().for_each(|p| println!("  {}", p.display()));
+            r.counts().iter().for_each(|(n, c)| println!("{n:<14}{c:>6}{}", if *c == 0 { "  (empty: blocks nothing)" } else { "" }));
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("not loaded, every picture is refused: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn serve() -> ExitCode {
@@ -129,6 +140,9 @@ fn serve() -> ExitCode {
             }
             None => None,
         };
+        if let Err(e) = s.image_rules.get() {
+            eprintln!("image hard block: rules not loaded ({e}); every image request is refused, chat is not affected");
+        }
         let app = App::new(s);
         if let Some(l) = image {
             tokio::spawn(llama_queue::gate::serve(app.clone(), l));
@@ -157,8 +171,9 @@ fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         None | Some("serve") => serve(),
         Some("health") => health(),
+        Some("rules") => rules(),
         Some(other) => {
-            eprintln!("unknown command {other}; use serve or health");
+            eprintln!("unknown command {other}; use serve, health or rules");
             ExitCode::FAILURE
         }
     }

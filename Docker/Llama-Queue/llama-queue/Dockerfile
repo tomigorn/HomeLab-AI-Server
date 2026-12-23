@@ -8,13 +8,10 @@ COPY tests tests
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target,id=llama-queue-target \
     CARGO_BUILD_JOBS=2 cargo build --release --locked && cp target/release/llama-queue /llama-queue
 
-# The private image-block rules and cases come in as build secrets (never in a layer); without them the build fails unless --build-arg IMAGEBLOCK_REQUIRE_PRIVATE=0.
+# The owner's private rules never come near the image; `llama-queue rules` checks them.
 FROM build AS test
 COPY imageblock.example.toml ./
-ARG IMAGEBLOCK_REQUIRE_PRIVATE=1
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target,id=llama-queue-target \
-    --mount=type=secret,id=imageblock_rules --mount=type=secret,id=imageblock_cases \
-    IMAGEBLOCK_RULES=/run/secrets/imageblock_rules IMAGEBLOCK_CASES=/run/secrets/imageblock_cases IMAGEBLOCK_REQUIRE_PRIVATE=$IMAGEBLOCK_REQUIRE_PRIVATE \
     CARGO_BUILD_JOBS=2 cargo test --release --locked
 
 FROM scratch

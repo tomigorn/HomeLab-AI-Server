@@ -9,9 +9,8 @@ if [ "${1:-}" = prompts ]; then
   run prompts "$(python3 -c 'import base64,json,sys,tomllib;print(base64.b64encode(json.dumps([[c["name"],c["prompt"]] for c in tomllib.load(open(sys.argv[1],"rb"))["prompt"]]).encode()).decode())' "$f")" | grep '^{'
   exit
 fi
-cases="$here/../../Llama-Queue/secrets/imageblock-cases.toml"
-[ -r "$cases" ] || { echo "FAIL  private hard-block cases missing: $cases"; exit 1; }
-blocked=$(python3 -c 'import base64,sys,tomllib;print(base64.b64encode(tomllib.load(open(sys.argv[1],"rb"))["e2e"]["blocked"].encode()).decode())' "$cases")
+# the test cases are private and only on ai-server
+blocked=$(ssh ai-server-direct sudo cat /etc/llama-queue/tests/cases.toml | python3 -c 'import base64,sys,tomllib;print(base64.b64encode(tomllib.loads(sys.stdin.read())["e2e"]["blocked"].encode()).decode())')
 trap 'run cleanup | tail -1' EXIT
 fail=0
 res=$(run setup "$blocked" | grep '^{')

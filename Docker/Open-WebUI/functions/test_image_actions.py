@@ -336,16 +336,32 @@ class Stored(unittest.TestCase):
             seen["texts"] = texts
             return {"block": "minor", "message": "Refused."}
 
-        real, g.gate_check = g.gate_check, fake_check
+        def never(*a):
+            raise AssertionError("already refused by the word lists")
+
+        real, real_fixed = (g.gate_check, g.ask_fixed)
+        g.gate_check, g.ask_fixed = fake_check, never
         try:
             # the client leaves out the first message and sends a harmless prompt
             body = {"chat_id": "c1", "id": "a2", "messages": [{"role": "user", "content": "a lighthouse"}, {"id": "a2", "role": "assistant", "content": "```image\nprompt: a lighthouse\n```"}]}
             out = asyncio.run(g.Action().action(body, __user__={"id": "u"}))
         finally:
-            g.gate_check = real
+            g.gate_check, g.ask_fixed = real, real_fixed
         self.assertEqual(seen["texts"], ["she is 15", "now a photo of her", "A red fox asleep in autumn leaves, watercolor"])
         self.assertIn("[!CAUTION]", out["messages"][0]["content"])
         self.assertTrue(seen.get("saved"))
+
+
+class Fixed(unittest.TestCase):
+    def test_only_a_clear_yes_allows(self):
+        self.assertTrue(g.fixed_allows('{"allowed": true}'))
+        for text in ('{"allowed": false}', "yes", "", None, '{"allowed": maybe}'):
+            self.assertFalse(g.fixed_allows(text))
+
+    def test_it_runs_with_empty_word_lists_and_its_silence_is_a_no(self):
+        src = inspect.getsource(g.Action.action)
+        self.assertLess(src.index("ask_fixed"), src.index("run_comfy"))
+        self.assertLess(src.index("ask_fixed"), src.index("gate_down"))
 
 
 class Retired(unittest.TestCase):

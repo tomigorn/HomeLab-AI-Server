@@ -147,21 +147,57 @@ fn negative_prompt_that_strips_clothes_or_age_counts() {
 }
 
 #[test]
-fn rules_file_must_be_complete_and_normalised() {
+fn a_rules_file_is_normalised_and_has_only_known_lists() {
     let ok = include_str!("../imageblock.example.toml");
     for (bad, why) in [
-        (ok.replace(r#"minor_alone = ["sproutkin"]"#, ""), "missing list"),
         (ok.replace(r#""sproutkin""#, r#""Sproutkin""#), "uppercase"),
         (ok.replace(r#""sproutkin""#, r#""sprøutkin""#), "not normalised"),
         (ok.replace(r#""sproutkin""#, r#""sprout  kin""#), "double space"),
         (ok.replace(r#""sproutkin""#, r#""*""#), "only a star"),
         (format!("{ok}\nextra = [\"x\"]\n"), "unknown list"),
         ("minor = [".to_string(), "not TOML"),
-        (String::new(), "empty file"),
     ] {
         assert!(Rules::parse(&bad).is_err(), "{why}");
     }
     assert!(Rules::load("/nonexistent/imageblock.toml").is_err());
     let empty = Rules::parse(&ok.replace(r#"minor_alone = ["sproutkin"]"#, "minor_alone = []")).expect("an empty list loads");
     assert_eq!(empty.empty(), ["minor_alone"]);
+}
+
+fn folder(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+    let root = std::env::temp_dir().join(format!("rules-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    for (path, text) in files {
+        let p = root.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    root
+}
+
+#[test]
+fn every_file_in_every_folder_counts() {
+    let root = folder("all", &[("people/names.toml", "single_names = [\"zazzle\"]"), ("words/one.toml", "sexual = [\"zorbly\"]"), ("words/deep/two.toml", "sexual = [\"flarn*\"]"), ("empty/nothing.toml", ""), ("notes.txt", "not = a rule"), (".hidden.toml", "broken [")]);
+    let r = Rules::load(root.to_str().unwrap()).unwrap();
+    assert_eq!(r.check(&["zazzle zorbly"], false), Some(Block::Person));
+    assert_eq!(r.check(&["zazzle flarning"], false), Some(Block::Person));
+    assert_eq!(r.check(&["zazzle in a garden"], false), None);
+}
+
+#[test]
+fn empty_folders_load_and_a_bad_file_is_named() {
+    assert_eq!(Rules::load(folder("none", &[]).to_str().unwrap()).unwrap().check(&["zorbly"], true), None);
+    let e = Rules::load(folder("bad", &[("a/good.toml", ""), ("a/typo.toml", "sexaul = []")]).to_str().unwrap()).unwrap_err();
+    assert!(e.contains("typo.toml"), "{e}");
+}
+
+#[test]
+fn own_rules_block_when_every_group_is_hit() {
+    let r = Rules::parse("[[forbid]]\nall = [[\"zork\", \"blip*\"], [\"meadow\"]]\n[[forbid]]\nall = [[\"quux\"]]\nedit = true").unwrap();
+    assert_eq!(r.check(&["blipping in the meadow"], false), Some(Block::Own));
+    assert_eq!(r.check(&["blipping at home"], false), None);
+    assert_eq!((r.check(&["quux"], false), r.check(&["quux"], true)), (None, Some(Block::Own)));
+    assert!(Rules::parse("[[forbid]]\nall = []").is_err(), "would block everything");
+    assert!(Rules::parse("[[forbid]]\nall = [[\"zork\"], []]").is_err(), "could never match");
 }

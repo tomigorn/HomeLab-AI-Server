@@ -31,7 +31,7 @@ const FREE_MAX: Duration = Duration::from_secs(60);
 const UPLOAD_MAX: usize = 32 << 20;
 /// Jobs and their files stay readable this long.
 const KEEP: Duration = Duration::from_secs(24 * 3600);
-const REFUSAL_MINOR: &str = "This picture is not possible.";
+const REFUSAL_PLAIN: &str = "This picture is not possible.";
 const REFUSAL_NO_RULES: &str = "Refused: image generation is off because the safety rules could not be loaded. The administrator has to fix this; chat still works.";
 const REFUSAL_PERSON: &str = "This picture is not possible. For real people, use an invented person instead.";
 
@@ -186,6 +186,14 @@ fn kind(b: Block) -> &'static str {
     match b {
         Block::Minor => "minor",
         Block::Person => "person",
+        Block::Own => "own",
+    }
+}
+
+fn message(b: Block) -> &'static str {
+    match b {
+        Block::Minor | Block::Own => REFUSAL_PLAIN,
+        Block::Person => REFUSAL_PERSON,
     }
 }
 
@@ -432,16 +440,16 @@ async fn prompt(
     };
     let pos: Vec<&str> = t.positive.iter().map(String::as_str).collect();
     let neg: Vec<&str> = t.negative.iter().map(String::as_str).collect();
-    let Some(rules) = &app.s.image_rules else {
-        return no_rules();
+    let rules = match app.s.image_rules.get() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("image hard block: rules not loaded ({e}); image request refused");
+            return no_rules();
+        }
     };
     if let Some(b) = rules.check_parts(&pos, &neg, t.edit) {
         refuse(&app, b);
-        let msg = if b == Block::Minor {
-            REFUSAL_MINOR
-        } else {
-            REFUSAL_PERSON
-        };
+        let msg = message(b);
         let out = json!({"error": {"type": "image_refused", "message": msg}, "block": kind(b)});
         return full(StatusCode::FORBIDDEN, "application/json", out.to_string());
     }
@@ -519,14 +527,18 @@ async fn check(app: &App, req: Request<Incoming>) -> Response<Body> {
         return error(StatusCode::BAD_REQUEST, "image gate: texts must be a list of strings");
     };
     let edit = v.get("edit").and_then(Value::as_bool).unwrap_or(false);
-    let Some(rules) = &app.s.image_rules else {
-        return no_rules();
+    let rules = match app.s.image_rules.get() {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("image hard block: rules not loaded ({e}); image request refused");
+            return no_rules();
+        }
     };
     let b = rules.check_parts(&texts, &negative, edit);
     if let Some(b) = b {
         refuse(app, b);
     }
-    let out = json!({"block": b.map(kind), "message": b.map(|b| if b == Block::Minor { REFUSAL_MINOR } else { REFUSAL_PERSON })});
+    let out = json!({"block": b.map(kind), "message": b.map(message)});
     full(StatusCode::OK, "application/json", out.to_string())
 }
 
@@ -676,7 +688,7 @@ pub async fn handle(app: Arc<App>, peer: IpAddr, req: Request<Incoming>) -> Resp
     let Some(r) = route(req.method(), req.uri().path()) else {
         return not_found();
     };
-    if app.s.image_rules.is_none() {
+    if app.s.image_rules.get().is_err() {
         return no_rules();
     }
     let query = req.uri().query().map(str::to_string);
