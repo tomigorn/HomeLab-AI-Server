@@ -1,6 +1,6 @@
 # Chat UX: one assistant, tools work by themselves
 
-Status: 🔨 preview live for the owner since 2026-12-23 ("Assistant (preview)" in the picker); next: the owner tries it, then it replaces the entries for everyone. First step done: [model list](archive/chat-model-list.md).
+Status: 🔨 live for everyone since 2026-12-23 (owner). Next: status pill only while waiting, warning banner off the start page, picture speed.
 
 ## Goal
 Open the chat, type, done. No choosing between presets that differ only in settings; search, links and images happen inside the same chat, like in ChatGPT.
@@ -69,11 +69,10 @@ The hard block for images (gate, and the check of the chat's own messages, which
 
 All people in the tests are invented.
 
-## Order from here
-1. The owner tries the preview.
-2. It becomes "Assistant" for everyone and the default; Deep and Code leave the picker.
-3. Images for all `ai-users`, when the owner says so.
-4. Status pill only when there is a wait, start page, wiki pages.
+## Live for everyone (2026-12-23)
+- "Assistant" is the default and, next to Uncensored, the only entry for `ai-users`; pictures included.
+- The old Qwen4 entries are hidden, not off: chats begun with them go on (checked as a plain user).
+- Friends' guide updated: "Using the chat", What's new.
 
 ## What bothers the owner most (2026-12-23), so it comes first
 1. The whole thing feels clunky.
@@ -84,7 +83,7 @@ All people in the tests are invented.
 So the mock-up shows an image chat first: "draw …" → picture, "make the sky darker" → new picture, nothing else on screen; the prompt only behind an ⓘ on the picture.
 
 ## Decisions
-- 2026-12-23: mock-up before any change; images stay with the owner until they run well (the recommended options, not objected to).
+- 2026-12-23: mock-up before any change; images first for the owner; for everyone since the owner's yes the same day.
 - 2026-12-23: Uncensored for all `ai-users`; one default model for everyone, "Set as default" hidden.
 
 ## One model or several?
