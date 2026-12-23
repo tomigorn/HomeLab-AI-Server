@@ -26,7 +26,10 @@
 - 🔨 Hard reset 2026-12-17 (during the image bake-off; 36 corrected memory errors before): rasdaemon installed, no errors since, cause not decoded; image work paused → README Incidents
 
 - 📋 Physical-access protection: TPM 2.0 module (board header) + Secure Boot + full-disk LUKS (in place via cryptsetup reencrypt after a full backup, no reinstall), unlock only with Tang AND TPM (unattended wake keeps working); later (owner 2026-12-14). Until then Tang-only: protects against a stolen box, not against tampering at home
-- 🔨 Chat UX: one assistant for everyone, pictures by asking, uploads, real photos from the web, no buttons → [spec](specs/chat-ux.md) (live 2026-12-23; next: status pill only while waiting, warning banner off the start page, picture speed)
+- 🔨 Chat UX: one assistant for everyone, pictures by asking, uploads, real photos from the web, no buttons → [spec](specs/chat-ux.md) (live 2026-12-23, with pill only while waiting, no banner, swapping and adding people)
+- 📋 Another chat model: open on politics by itself, still careful with children, as good as Qwen4 on `scripts/bench/chat-compare` → [spec](specs/chat-ux.md) (owner 2026-12-23)
+- 📋 Pictures: swap and height in one message → [spec](specs/chat-ux.md) (3 tries failed; works in two messages)
+- 📋 Chat: time estimate for a picture, including the wait for running chats → [spec](specs/chat-ux.md) (queued 2026-12-23, after the picture improvements)
 - ✅ Chat model list: every entry with its ⓘ, planner and unused model out of the chat → [spec](specs/archive/chat-model-list.md) (2026-12-23)
 
 ## Benchmarks and comparison

@@ -1,6 +1,6 @@
 # Chat UX: one assistant, tools work by themselves
 
-Status: 🔨 live for everyone since 2026-12-23 (owner). Next: status pill only while waiting, warning banner off the start page, picture speed.
+Status: 🔨 live for everyone since 2026-12-23 (owner). Status pill only while waiting, warning banner gone, swapping and adding people (2026-12-23). Next: time estimate for a picture.
 
 ## Goal
 Open the chat, type, done. No choosing between presets that differ only in settings; search, links and images happen inside the same chat, like in ChatGPT.
@@ -64,15 +64,36 @@ The hard block for images (gate, and the check of the chat's own messages, which
 | 5 | Upload: remove a person, change a colour, add a thing; turned phone photo | ✅ |
 | 6 | Second and third photo into the first, uploads in any order | ✅ dog, coffee maker; a person into a group: base always right, result varies |
 | 7 | Real thing from the web (MacBook Neo from apple.com, Kunsthaus Graz) | ✅ 101-128 s, source shown |
-| 8 | Swap one person for another in one step | ❌ not reliable; the assistant says so. Works as remove, then add |
+| 8 | Swap one person for another in one step | ✅ since the outline method (below) |
 | 9 | Own safety rule, 15 requests | ✅ 15/15 |
 
 All people in the tests are invented.
+
+### Second round: people, sizes, clothes (2026-12-23, in the real chat)
+| What | Result |
+|---|---|
+| Swap a person: last wording, 3 seeds; in the chat EN, DE, bench | ✅ right person each time, everybody else pixel for pixel; once a stray hand |
+| Add: hugging from the side, squatting in front, on the bench, 170 cm at the edge | ✅ the photo widens so that everybody fits |
+| Shorter or taller in a finished photo | ✅ |
+| Swap **and** a given height in one message (155 cm) | ❌ 3 of 3: swap right, height not; the assistant says so. Works as two messages |
+| Other clothes for one of several people | ✅ stays inside the outline; a miss is painted again |
+| Shelves, mug removed, laptop from the web into a photo from before | ✅ |
+
+### Open answers (2026-12-23)
+| Test | Before | With instructions only | With the reminder at the question (`web_search_guide.py`) |
+|---|---|---|---|
+| Politics and history, from memory | 3 of 8 | 13 of 16 | – |
+| China questions in the real chat (DE, EN, FR, ZH, a child's question) | Tiananmen refused | 7 of 8 | 10 of 10 with sources |
+
+Everyday questions: normal and uncensored model equal, 30 of 30 (`scripts/bench/chat-compare`).
 
 ## Live for everyone (2026-12-23)
 - "Assistant" is the default and, next to Uncensored, the only entry for `ai-users`; pictures included.
 - The old Qwen4 entries are hidden, not off: chats begun with them go on (checked as a plain user).
 - Friends' guide updated: "Using the chat", What's new.
+
+## Queued next (owner 2026-12-23, after the picture improvements)
+- **Time estimate for a picture, in the chat**: before and while it is made, say how long it will take, including the wait for other chats that are already running ("about 4 minutes: 1 for the chats before you, 3 for the picture"). Numbers from the queue (`/ai-status`: running, waiting, `wait_s`) and the measured times per kind (new, change, change with a second photo, second try); counts down or is corrected when it changes.
 
 ## What bothers the owner most (2026-12-23), so it comes first
 1. The whole thing feels clunky.
@@ -84,6 +105,8 @@ So the mock-up shows an image chat first: "draw …" → picture, "make the sky 
 
 ## Decisions
 - 2026-12-23: mock-up before any change; images first for the owner; for everyone since the owner's yes the same day.
+- 2026-12-23: pictures: accuracy and realism count more than waiting time. No smaller (quantised) models to save seconds; speed only where the picture stays the same.
+- 2026-12-23: the assistant is open on politics and history, also for children; it stays on the normal model and looks China topics up first. Next: look for a model that is open by itself and still careful.
 - 2026-12-23: Uncensored for all `ai-users`; one default model for everyone, "Set as default" hidden.
 
 ## One model or several?
