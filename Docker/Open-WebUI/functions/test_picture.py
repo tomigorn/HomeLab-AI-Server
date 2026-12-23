@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import datetime
 import io
 import json
 import sys
@@ -114,6 +115,31 @@ class Check(unittest.TestCase):
             self.assertEqual(p.read_check(text), (True, ""))
 
 
+class Estimate(unittest.TestCase):
+    def setUp(self):
+        p.TOOK.clear()
+
+    def test_the_wait_for_others(self):
+        for queue, want in (({}, 0), ({"running": 0, "waiting": 0}, 0), ({"running": 2, "waiting": 0}, 30), ({"running": 3, "waiting": 2}, 60), ({"running": 1, "waiting": 0, "image": True}, 90), ({"running": 1, "waiting": 1, "image": True}, 120)):
+            self.assertEqual(p.wait_before(queue), want, queue)
+
+    def test_it_learns_from_its_own_pictures(self):
+        self.assertEqual(p.usual("part2"), 150)
+        for s in (100, 110, 400):
+            p.remember("part2", s)
+        self.assertEqual((p.usual("part2"), p.usual("part")), (110, 100))
+        for s in range(200, 220):
+            p.remember("part2", s)
+        self.assertEqual(p.usual("part2"), 214)
+
+    def test_the_line_names_the_clock_time_and_the_wait(self):
+        at = datetime.datetime(2026, 12, 23, 20, 10, tzinfo=datetime.timezone.utc)
+        self.assertEqual(p.ready("en", 0, 150, at), "ready around 21:13 (about 3 min)")
+        self.assertEqual(p.ready("en", 60, 150, at), "ready around 21:14 (about 4 min, 1 of them for other chats)")
+        self.assertEqual(p.ready("de", 30, 50, at), "fertig etwa um 21:11 (rund 2 Min., davon 1 für andere Chats)")
+        self.assertEqual(p.ready("de", 0, 40, at), "fertig etwa um 21:11 (rund 1 Min.)")
+
+
 class Rule(unittest.TestCase):
     def test_only_a_clear_yes_allows(self):
         self.assertTrue(p.rule_allows('{"allowed": true}'))
@@ -217,7 +243,7 @@ class Run(unittest.TestCase):
         async def emit(e):
             events.append(e)
 
-        with mock.patch.dict(sys.modules, mods), mock.patch.object(p, "base", base), mock.patch.object(p, "find_reference", find), mock.patch.object(p, "upright", lambda d, *a: d.decode()), mock.patch.object(p, "check_change", lambda *a: checks.append(1) or came_out(len(checks))), mock.patch.object(p, "ask_rule", rule), mock.patch.object(p, "plan_pictures", plan or (lambda photos, change, *a: (1, change, None))), mock.patch.object(p, "locate", lambda photo, what, *a: calls["look"].append(what) or found), mock.patch.object(p, "with_gap", lambda entry, size, box, cut=True: {**entry, "gap" if cut else "inside": box}):
+        with mock.patch.dict(sys.modules, mods), mock.patch.object(p, "base", base), mock.patch.object(p, "find_reference", find), mock.patch.object(p, "upright", lambda d, *a: d.decode()), mock.patch.object(p, "check_change", lambda *a: checks.append(1) or came_out(len(checks))), mock.patch.object(p, "ask_rule", rule), mock.patch.object(p, "ask_queue", lambda: {"running": 1, "waiting": 0}), mock.patch.object(p, "plan_pictures", plan or (lambda photos, change, *a: (1, change, None))), mock.patch.object(p, "locate", lambda photo, what, *a: calls["look"].append(what) or found), mock.patch.object(p, "with_gap", lambda entry, size, box, cut=True: {**entry, "gap" if cut else "inside": box}):
             out = asyncio.run(getattr(p.Tools(), method)(*args, **kw, __user__={"id": "u"}, __request__=None, __event_emitter__=emit, __metadata__={"chat_id": "c", "message_id": "m"}))
         return json.loads(out), calls, events
 
@@ -270,6 +296,12 @@ class Run(unittest.TestCase):
         self.assertEqual(len(calls["comfy"]), 2)
         self.assertIn("the woman is missing", calls["comfy"][1]["job"]["prompt"])
         self.assertEqual([e["type"] for e in events].count("chat:message:files"), 1)
+
+    def test_the_status_says_when_it_is_ready(self):
+        _, _, events = self.run_tool("change_picture", "add her", branch=[user("add her", F1), made()], came_out=lambda n: (n > 1, "missing"))
+        lines = [e["data"]["description"] for e in events if e["type"] == "status"]
+        self.assertRegex(lines[0], r"Working on the picture, ready around \d\d:\d\d \(about 3 min, 1 of them for other chats\)")
+        self.assertRegex(lines[1], r"Not right yet, painting it once more, ready around \d\d:\d\d")
 
     def test_a_new_picture_is_painted_once(self):
         _, calls, _ = self.run_tool("make_picture", "a fox", came_out=lambda n: (False, "x"))

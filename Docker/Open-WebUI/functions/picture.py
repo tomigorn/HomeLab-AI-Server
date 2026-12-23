@@ -7,12 +7,15 @@ version: 2.0.0
 import asyncio
 import base64
 import copy
+import datetime
 import io
 import json
 import os
 import re
+import statistics
 import time
 import urllib.request
+from zoneinfo import ZoneInfo
 
 # Everything that touches the gate, ComfyUI and the hard block lives in the 🎨 Generate action; this tool calls the same code.
 BASE = "image_generate"
@@ -37,8 +40,8 @@ MADE: dict[str, list] = {}
 FILE_RE = re.compile(r"/api/v1/files/([A-Za-z0-9_-]+)/content")
 
 TEXTS = {
-    "en": {"look": "Looking for real photos: {}…", "make": "Painting, about a minute…", "change": "Working on the picture, two to three minutes…", "again": "Not right yet, painting it once more…", "done": "Picture ready", "refused": "Not possible", "failed": "The picture did not work out"},
-    "de": {"look": "Ich suche echte Fotos: {}…", "make": "Ich male, etwa eine Minute…", "change": "Ich arbeite am Bild, zwei bis drei Minuten…", "again": "Noch nicht richtig, ich male es nochmals…", "done": "Bild fertig", "refused": "Nicht möglich", "failed": "Das Bild hat nicht geklappt"},
+    "en": {"look": "Looking for real photos: {}…", "make": "Painting", "change": "Working on the picture", "again": "Not right yet, painting it once more", "size": "Now the height", "done": "Picture ready", "refused": "Not possible", "failed": "The picture did not work out"},
+    "de": {"look": "Ich suche echte Fotos: {}…", "make": "Ich male", "change": "Ich arbeite am Bild", "again": "Noch nicht richtig, ich male es nochmals", "size": "Jetzt die Grösse", "done": "Bild fertig", "refused": "Nicht möglich", "failed": "Das Bild hat nicht geklappt"},
 }
 SHOWN = "The picture is already visible to the user. Answer with one short, friendly sentence in the user's language. Do not describe the picture, repeat the prompt, name a model, or add a link or an image."
 NOT_FOUND = " No real photo of it was found, so it is drawn from memory: say that in the sentence."
@@ -46,6 +49,46 @@ CHOOSE = """You choose a reference photo for an artist. The user needs to see ex
 The numbered photos come from the web. Pick the one that shows this very thing (right model, right colour) most clearly and completely, best alone on a plain background.
 Not suitable: other models or colours, collages, screenshots, logos, boxes, and photos whose main subject is a person.
 Answer with JSON only: {{"best": <number, 0 when none is suitable>}}"""
+
+
+# Seconds per picture until enough own ones are measured (2026-12-23); the check afterwards included
+USUAL = {"make": 55, "make2": 105, "look": 45, "part": 100, "part2": 150}
+TOOK: dict[str, list] = {}
+QUEUE = os.environ.get("QUEUE_STATUS_URL", "http://172.30.10.10:8080/queue/status")
+
+
+def ask_queue() -> dict:
+    """Counts only: {running, waiting, image}; without an answer there is simply no wait in the estimate."""
+    try:
+        with urllib.request.urlopen(QUEUE, timeout=3) as r:
+            return json.loads(r.read())
+    except Exception:
+        return {}
+
+
+def wait_before(queue: dict) -> int:
+    """Rough seconds until the card is free: running answers finish side by side, a picture of somebody else first, then those already waiting."""
+    running, waiting = queue.get("running") or 0, queue.get("waiting") or 0
+    first = 90 if queue.get("image") else 30 if running else 0
+    return first + (30 * -(-waiting // 3) if waiting else 0)
+
+
+def usual(kind: str) -> int:
+    seen = TOOK.get(kind) or []
+    return round(statistics.median(seen)) if len(seen) >= 3 else USUAL[kind]
+
+
+def remember(kind: str, seconds: float) -> None:
+    TOOK[kind] = [*TOOK.get(kind, []), seconds][-10:]
+
+
+def ready(lang: str, wait: int, work: int, now: datetime.datetime | None = None) -> str:
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    at = (now + datetime.timedelta(seconds=wait + work + 30)).astimezone(ZoneInfo("Europe/Zurich")).strftime("%H:%M")
+    minutes, others = max(1, -(-(wait + work) // 60)), max(1, round(wait / 60)) if wait else 0
+    if lang == "de":
+        return f"fertig etwa um {at} (rund {minutes} Min.{f', davon {others} für andere Chats' if others else ''})"
+    return f"ready around {at} (about {minutes} min{f', {others} of them for other chats' if others else ''})"
 
 
 def file_url(f: dict) -> str | None:
@@ -283,7 +326,7 @@ def best_number(text: str, count: int) -> int:
 
 def find_reference(thing: str, llama: str, email: str) -> dict | None:
     """One real photo of `thing` from the web (only through the house VPN), chosen by the chat model's own eyes: {data, source, title}."""
-    found = post(PICTURES, {"query": thing, "count": 6}, os.environ.get("EXTERNAL_WEB_SEARCH_API_KEY", "").strip(), 60)
+    found = post(PICTURES, {"query": thing, "count": 8}, os.environ.get("EXTERNAL_WEB_SEARCH_API_KEY", "").strip(), 60)
     usable, seen = [], set()
     for p in found.get("pictures") or []:
         if p.get("data") in seen:
@@ -413,7 +456,8 @@ class Tools:
         # without the saved messages the hard block could not see what was really asked
         if not said:
             return answer(False, "Pictures need a saved chat with a message in words. Say so.")
-        tx = TEXTS[g.language(said[-1])]
+        lang = g.language(said[-1])
+        tx = TEXTS[lang]
         prompt, thing = " ".join((prompt or "").split()), " ".join((look_up or "").split())[:120]
         if not prompt:
             return answer(False, "Empty prompt.")
@@ -501,13 +545,21 @@ class Tools:
         plain, gap = entry, with_gap(entry, *place) if place else None
         entry = gap or (with_gap(entry, *single, cut=False) if single else None) or entry
         job = {"prompt": GAP.format(new=swap["new"].strip().rstrip(".")) if gap else legend(prompt, len(sources), thing if reference else None, blank, planned), "negative": None, "size": size}
-        await emit("status", {"description": tx["change" if sources else "make"], "done": False})
+        effort = ("look" if model == EDITORS["look"] else "part2" if len(sources) > 1 else "part") if own else "make2" if sources else "make"
+
+        async def announce(what: str, kind: str) -> int:
+            wait = wait_before(await asyncio.to_thread(ask_queue))
+            await emit("status", {"description": f"{tx[what]}, {ready(lang, wait, usual(kind))}", "done": False})
+            return wait
+
+        others = await announce("change" if own else "make", effort)
         started = time.monotonic()
         owner = await Users.get_user_by_id(user["id"])
         files, came_out, wrong = [], True, ""
         for attempt in range(TRIES if own else 1):
             if attempt:
-                await emit("status", {"description": tx["again"], "done": False})
+                others = await announce("again", effort)
+            begun = time.monotonic()
             try:
                 made = await g.run_comfy(request, owner, "edit" if sources else "generate", on_blank(entry, size) if blank else entry, job, sources or None, {"chat_id": chat_id, "message_id": message_id})
             except Exception as e:
@@ -517,6 +569,8 @@ class Tools:
                 await emit("status", {"description": tx["refused" if refused else "failed"], "done": True})
                 return answer(False, "Refused by the picture rules. Say so briefly." if refused else "Making the picture failed. Say so and offer to try again.")
             files = made or files
+            if made and not others:
+                remember(effort, time.monotonic() - begun)
             if not own or not made:
                 break
             try:
@@ -534,6 +588,7 @@ class Tools:
             way, _, height = swap["height"].strip().rstrip(".").rpartition(": ")
             way = "taller" if way.strip().lower() == "taller" else "shorter"
             wish = HEIGHT.format(who=who, way=way, height=height, size="larger" if way == "taller" else "smaller")
+            await announce("size", "part")
             try:
                 before = await self._load(g, files[-1]["url"], user["id"])
                 resized = await g.run_comfy(request, owner, "edit", plain, {**job, "prompt": wish}, [before], {"chat_id": chat_id, "message_id": message_id})

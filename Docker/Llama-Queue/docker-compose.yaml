@@ -21,7 +21,8 @@ services:
       BACKGROUND_MODELS: ${BACKGROUND_MODELS}
       WEBUI_PEER: 172.30.10.11
       INTERACTIVE_PEERS: 172.30.10.11,172.30.10.30
-      STATUS_PEERS: 172.30.10.13
+      # .13 = ai-status, .11 = Open WebUI (counts only, for the time estimate of a picture)
+      STATUS_PEERS: 172.30.10.13,172.30.10.11
       LISTEN: 0.0.0.0:8080
       # Image gate (src/gate.rs): Open WebUI's ComfyUI connection is http://172.30.10.10:8188; hard block, then the GPU in turns with llama
       COMFY_URL: http://172.30.12.10:8188
