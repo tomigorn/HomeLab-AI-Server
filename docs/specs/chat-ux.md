@@ -1,6 +1,6 @@
 # Chat UX: one assistant, tools work by themselves
 
-Status: 🔨 live for everyone since 2026-12-23 (owner). Status pill only while waiting, warning banner gone, swapping and adding people (2026-12-23). Next: calmer chat page.
+Status: 🔨 live for everyone since 2026-12-23 (owner). Status pill only while waiting, warning banner gone, swapping and adding people (2026-12-23). Calmer chat page (2026-12-24).
 
 ## Goal
 Open the chat, type, done. No choosing between presets that differ only in settings; search, links and images happen inside the same chat, like in ChatGPT.
@@ -107,6 +107,12 @@ Everyday questions: normal and uncensored model equal, 30 of 30 (`scripts/bench/
 - Photos from outside the home network vanished before the upload: the strict `connect-src` of the direct route blocked `data:` (fastpi repo, Traefik `ai-direct.yml`) ✅.
 - Every chat has web search, link reading and the everyday tools; Assistant and Uncensored also the picture tool.
 - The short line under the answer everywhere.
+
+## Calmer chat page (owner picked A, B, C in the preview, live 2026-12-24)
+- Uncensored: one small line, only under the newest answer.
+- "+" menu: file and camera. Tools and skills stay on, unlisted; no web search switch, the tool is always there and the model decides.
+- Under an answer: copy, read aloud, try again, 📌; the rest behind "…".
+- `custom.css` + marks set by `loader.js`; update check `calm.*`.
 
 ## What bothers the owner most (2026-12-23), so it comes first
 1. The whole thing feels clunky.
