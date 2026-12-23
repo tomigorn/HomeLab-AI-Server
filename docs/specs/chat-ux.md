@@ -1,6 +1,6 @@
 # Chat UX: one assistant, tools work by themselves
 
-Status: 📋 draft 2026-12-23, waits for the owner's answers. First step done: [model list](archive/chat-model-list.md).
+Status: 🔨 preview live for the owner since 2026-12-23 ("Assistant (preview)" in the picker); next: the owner tries it, then it replaces the entries for everyone. First step done: [model list](archive/chat-model-list.md).
 
 ## Goal
 Open the chat, type, done. No choosing between presets that differ only in settings; search, links and images happen inside the same chat, like in ChatGPT.
@@ -54,14 +54,26 @@ The hard block for images (gate, and the check of the chat's own messages, which
 - A filter with `toggle` appears as a switch at the message box.
 - An inactive base model leaves the picker.
 
-## To try first (one evening, owner-only preset)
-Does Qwen4 call the image tool reliably (20 prompts EN/DE: make, edit, and no image when none is wanted)? Does llama → ComfyUI → llama work in the middle of an answer? If not: keep a "Create image" switch at the message box.
+## Trial and preview (2026-12-23)
+| # | What | Result |
+|---|---|---|
+| 1 | Does the model call the picture tools by itself (20 cases EN/DE, twice) | ✅ 40/40 |
+| 2 | llama → ComfyUI → llama inside one answer | ✅ every browser run |
+| 3 | New picture | ✅ 58-83 s; German text on a poster nearly right ("18uhr") |
+| 4 | Change by asking, several times in a row | ✅ 76-115 s, the subject stays the same |
+| 5 | Upload: remove a person, change a colour, add a thing; turned phone photo | ✅ |
+| 6 | Second and third photo into the first, uploads in any order | ✅ dog, coffee maker; a person into a group: base always right, result varies |
+| 7 | Real thing from the web (MacBook Neo from apple.com, Kunsthaus Graz) | ✅ 101-128 s, source shown |
+| 8 | Swap one person for another in one step | ❌ not reliable; the assistant says so. Works as remove, then add |
+| 9 | Own safety rule, 15 requests | ✅ 15/15 |
 
-## Order
-1. Clickable mock-up of the start page, picker and an image chat; the owner picks.
-2. Picker, thinking switch, less clutter (settings and filters only).
-3. Image tool, after the trial.
-4. Wiki pages for friends.
+All people in the tests are invented.
+
+## Order from here
+1. The owner tries the preview.
+2. It becomes "Assistant" for everyone and the default; Deep and Code leave the picker.
+3. Images for all `ai-users`, when the owner says so.
+4. Status pill only when there is a wait, start page, wiki pages.
 
 ## What bothers the owner most (2026-12-23), so it comes first
 1. The whole thing feels clunky.
