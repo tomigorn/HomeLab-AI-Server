@@ -86,8 +86,8 @@ Work in this order:
 2. "main": the number of the ONE picture that is changed (the scene, room or group that stays); the others only give a person or thing.
 3. "left_to_right": everybody visible in the main picture from left to right, each with hair and clothes ("man with glasses, light blue shirt"). Empty when there are no people.
 4. "instruction": the change as one clear English instruction for an image editor that knows the pictures only by number.
-   - Replace: "Replace only the <hair or glasses, clothes>, <n>th from the left in Picture <main>, with the <person> from Picture <other>. She stands exactly where he stood, same size, same light."
-   - Add: "Add the <person> from Picture <other> to the group in Picture <main> as one more person <where and in which pose>, same size and light. Everybody already there stays exactly as they are."
+   - Replace: "Replace only the <hair or glasses, clothes>, <n>th from the left in Picture <main>, with the <person> from Picture <other>. She stands exactly where he stood, same size, same light, her face and hair copied exactly from Picture <other>."
+   - Add: "Add the <person> from Picture <other> to the group in Picture <main> as one more person <where and in which pose>, same size and light, face and hair copied exactly from Picture <other>. Everybody already there stays exactly as they are."
      Take place and pose from the user. Beside: "at the <left or right> edge, standing close beside the <neighbour>", hugging: "... and hugging them from the side with one arm". Beside and hugging always end with: "Move the camera back so that everybody fits completely in the picture, with free space at both edges." In front: "squatting in front of the group in the middle, head at the height of the others' waists, smiling at the camera". Nothing said: beside the group, on the side with more room.
    - With people always end with: "Only the new person wears <their clothes>; every other person keeps their own face, hair and clothes: " and what the direct neighbours wear.
 5. "swap": only when exactly one person or thing of the main picture goes and one from another picture takes its place, else null.
@@ -140,7 +140,7 @@ def main_first(pictures: list, prompt: str, main: int) -> tuple:
 SIDES = [(672, 1568), (688, 1504), (720, 1456), (752, 1392), (800, 1328), (832, 1248), (880, 1184), (944, 1104), (1024, 1024), (1104, 944), (1184, 880), (1248, 832), (1328, 800), (1392, 752), (1456, 720), (1504, 688), (1568, 672)]
 LOCATE = """Locate: {what}. Give the bounding box of the whole visible person or thing.
 Answer with JSON only: {{"bbox_2d": [x1, y1, x2, y2]}} with coordinates from 0 to 1000 relative to the image."""
-GAP = "Picture 1 has one flat grey shape: somebody or something is missing there. Put {new} exactly there, clearly visible and complete, as a natural part of the scene. Natural build and proportions as in its own picture, not stretched to fill the grey shape; only what is left of the grey around it becomes background. Same light as the others. Everybody and everything else stays as it is."
+GAP = "Picture 1 has one flat grey shape: somebody or something is missing there. Put {new} exactly there, clearly visible and complete, as a natural part of the scene. Copied from its own picture, not from these words: the same face, the same hair with its exact curls, length and colour, the same clothes, natural build and proportions, not stretched to fill the grey shape; only what is left of the grey around it becomes background. Same light as the others. Everybody and everything else stays as it is."
 HEIGHT = "Make {who} {way}: {height}, the whole body {size} in proportion. Fill in the background behind. Everybody else stays exactly as they are."
 
 
@@ -371,7 +371,7 @@ class Tools:
         Make a new picture. Use it whenever the user wants to see something: a drawing, photo, logo, card, wallpaper, illustration. Not for diagrams, tables or code.
         :param prompt: English, 40-100 words, plain sentences: subject and what it does, place, light, colours, style (photo, watercolour, ...). Only what should be there, never "no ...". Text inside the picture in quotes.
         :param shape: "square", "wide" (landscapes, wallpapers) or "tall" (portraits, posters, phone).
-        :param look_up: The one real thing in the picture whose exact looks matter and that you cannot know for sure: a product, car, building, logo, place. Full name with model, year and colour, for example "Apple MacBook Neo citrus". Real photos of it are then used, so in the prompt call it only by its kind ("the laptop"), without colour, shape or name. Empty for everything generic (a fox, a kitchen). Never a person.
+        :param look_up: ALWAYS filled when the picture shows something that exists in reality with looks of its own: a product, car, building, place, logo, flag, uniform, instrument, animal breed, plant variety, dish. A description is never good enough, also when you believe you know it. Full name with model, year and colour, for example "Apple MacBook Neo citrus", "Bernese mountain dog", "Zytglogge Bern". With several, the most important one. Real photos of it are then used, so in the prompt call it only by its kind ("the laptop"), without colour, shape or name. Empty only for the generic (a fox, a kitchen). Never a person.
         """
         return await self._run("make", prompt, "part", shape, look_up, "", "", __user__, __request__, __event_emitter__, __metadata__)
 
@@ -381,7 +381,7 @@ class Tools:
         :param change: English, one to three sentences: exactly what changes and where, and that everything else stays the same. With several photos describe each by what it shows: "Put the brown dog from the garden photo on the sofa in the living room photo, same light."
             A person's height: pass on the centimetres the user gave; taller or shorter in a finished picture: say which point of a neighbour the top of the head reaches (eyes, mouth, chin, shoulder), men count as 178 cm, women as 165 cm unless known.
         :param kind: "part" when something in it changes and the rest stays (default), "look" when the whole picture changes (style, season, time of day, light).
-        :param look_up: A real thing to add whose exact looks matter and that the user did not upload: full name with model and colour, for example "Apple MacBook Neo citrus". Never a person. Else empty.
+        :param look_up: ALWAYS filled when something is added or changed into something that exists in reality with looks of its own and the user did not upload it: product, car, building, logo, uniform, animal breed, plant variety. A description is never good enough. Full name with model and colour, for example "Apple MacBook Neo citrus". Never a person: people come only from photos the user uploads. Else empty.
         :param onto: "latest" (default) changes the picture the user just uploaded, or the newest one. "previous" when the photo just uploaded only shows the thing to add to the picture from before.
         :param only: When there are several people or things and just one of them gets other clothes, hair or colours: who or what, as seen in the picture ("the woman with red hair in the white shirt"). Empty for adding, removing, swapping, moving, taller or shorter.
         """
@@ -555,7 +555,7 @@ class Tools:
         await emit("chat:message:files", {"files": shown})
         await emit("status", {"description": tx["done"], "done": True})
         if not came_out:
-            return answer(False, f"The picture is visible, but the change did not come out, also not at the second try ({wrong or 'not visible'}). Say that honestly in one or two short sentences and suggest other words or smaller steps; do not claim it worked.")
+            return answer(False, f"The picture is visible to the user. The automatic check was not satisfied, also not at the second try ({wrong or 'change not visible'}), but it is sometimes wrong. Say in one or two short sentences what may not be right and ask the user to look; if it is wrong, other words or smaller steps help. Do not claim it worked, do not claim it failed, do not call the tool again.")
         return answer(True, SHOWN + (NOT_FOUND if missing else "") + (" The swap worked, but the height could not be adjusted: say that in the sentence." if short_of else ""))
 
     async def _load(self, g, url: str, user_id: str) -> str | None:
