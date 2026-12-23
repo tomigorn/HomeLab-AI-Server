@@ -12,7 +12,7 @@ import urllib.request
 
 API = "http://127.0.0.1:8080/api/v1"
 MAIN, UNCENSORED = "qwen4-35b-a3b", "qwen4-35b-a3b-uncensored"
-TOOLS = ["web_search", "read_link", "everyday"]
+TOOLS = ["web_search", "read_link", "everyday", "picture"]
 SKILLS = ["web-research", "explain-learn", "writing-email", "code-helper"]
 EVERYONE_READS = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
 # thinking cap per answer in tokens (llama.cpp reasoning_budget_tokens); chat budget chosen by scripts/bench/chat-budget (2026-12-16)

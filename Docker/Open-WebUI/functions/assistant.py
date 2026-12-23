@@ -37,7 +37,7 @@ SUGGESTIONS = [
 def form(base_meta: dict) -> dict:
     keep = {k: v for k, v in (base_meta or {}).items() if k in ("builtinTools", "capabilities", "profile_image_url")}
     meta = chat_meta(keep)
-    meta.update(description=DESCRIPTION, toolIds=[*TOOLS, TOOL], suggestion_prompts=SUGGESTIONS)
+    meta.update(description=DESCRIPTION, toolIds=list(TOOLS), suggestion_prompts=SUGGESTIONS)
     params = {"system": SYSTEM, "function_calling": "native", "model_controls": THINK}
     return {"id": PID, "base_model_id": MAIN, "name": NAME, "meta": meta, "params": params, "access_grants": EVERYONE_READS, "is_active": True}
 

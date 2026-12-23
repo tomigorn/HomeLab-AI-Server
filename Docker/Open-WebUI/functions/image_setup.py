@@ -165,8 +165,8 @@ def preset_form(pid, base_meta, access, system=SYSTEM, icon=None):
     meta["capabilities"] = {**(meta.get("capabilities") or {}), "builtin_tools": False, "vision": True, "image_generation": False}
     if icon:
         meta["profile_image_url"] = icon
-    meta.update(description=p["description"], actionIds=list(p["actions"]), filterIds=[HINT_FN], toolIds=[], skillIds=[])
-    params = {"system": system, "custom_params": {"reasoning_budget_tokens": 1024}}  # leak-check: ok
+    meta.update(description=p["description"], actionIds=list(p["actions"]), filterIds=[HINT_FN], toolIds=["web_search", "read_link", "everyday"], skillIds=[])
+    params = {"system": system, "function_calling": "native", "custom_params": {"reasoning_budget_tokens": 1024}}  # leak-check: ok
     return {"id": pid, "base_model_id": p["base"], "name": p["name"], "meta": meta, "params": params, "access_grants": access, "is_active": pid not in RETIRED}
 
 

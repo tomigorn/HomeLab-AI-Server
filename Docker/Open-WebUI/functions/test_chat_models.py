@@ -10,7 +10,7 @@ BUILTIN = {"knowledge": True, "skills": True, "time": True, "web_search": True}
 class Meta(unittest.TestCase):
     def test_tools_skills_and_no_builtin_tools(self):
         m = chat_meta({"builtinTools": BUILTIN, "capabilities": {"vision": True}, "actionIds": ["keep_chat"], "description": "x"})
-        self.assertEqual(m["toolIds"], ["web_search", "read_link", "everyday"])
+        self.assertEqual(m["toolIds"], ["web_search", "read_link", "everyday", "picture"])
         self.assertEqual(m["skillIds"], ["web-research", "explain-learn", "writing-email", "code-helper"])
         self.assertEqual(m["capabilities"], {"vision": True, "builtin_tools": False, "web_search": True})
         self.assertEqual(set(m["builtinTools"].values()), {False})
@@ -54,7 +54,7 @@ class Assistant(unittest.TestCase):
 
         f = assistant.form({"capabilities": {"vision": True}, "hidden": True, "description": "x"})
         self.assertEqual((f["id"], f["access_grants"][0]["principal_id"], f["is_active"]), ("assistant", "*", True))
-        self.assertEqual(f["meta"]["toolIds"], [*TOOLS, "picture"])
+        self.assertEqual(f["meta"]["toolIds"], TOOLS)
         self.assertNotIn("hidden", f["meta"])
         options = f["params"]["model_controls"]["thinking"]["options"]
         self.assertEqual([o["params"]["reasoning_budget_tokens"] for o in options.values()], [CHAT_BUDGET, DEEP_BUDGET])

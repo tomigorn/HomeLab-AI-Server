@@ -85,6 +85,9 @@ class Outlet(unittest.TestCase):
         self.assertEqual(self.run_outlet(body)["messages"][-1]["content"], "x" + FOOTER_START + LINE + FOOTER_END)
 
     def test_the_plain_chat_has_a_short_line(self):
+        for model in ("qwen4-35b-a3b-uncensored", "image-uncensored"):
+            out = asyncio.run(Filter().outlet({"model": model, "messages": [{"role": "assistant", "content": "x", "usage": TIMINGS}]}))
+            self.assertNotIn("prompt", out["messages"][-1]["content"].split("> [!")[0], model)
         body = {"model": "assistant", "messages": [{"role": "assistant", "content": "x", "usage": TIMINGS}]}
         self.assertEqual(self.run_outlet(body)["messages"][-1]["content"], "x" + FOOTER_START + "⚡ 34 tok/s" + FOOTER_END)
 
