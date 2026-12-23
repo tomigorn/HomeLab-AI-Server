@@ -9,3 +9,21 @@ div[id^="message-"]:has(#response-content-container .border-rose-500) button[ari
 
 /* Model picker: no "Set as default", the server sets one default for everyone (users: also off by ui.visibility; admins always get the button). */
 div:has(> button[class*="text-[0.65rem]"][class*="underline-offset-2"]) { display: none !important; }
+
+/* Calmer chat page (owner 2026-12-23), marks set by loader.js; without them everything stays visible.
+   Uncensored note: one small line, only under the newest answer. */
+div[data-ux-old] #response-content-container div.border-rose-500,
+div[data-ux-old] #response-content-container div.border-yellow-500 { display: none !important; }
+div[data-ux] #response-content-container div.border-rose-500,
+div[data-ux] #response-content-container div.border-yellow-500 { border-inline-start-width: 2px; margin-top: .4rem; font-size: .78rem; opacity: .85; }
+div[data-ux] #response-content-container div:is(.border-rose-500, .border-yellow-500) > div:first-child { display: none; }
+div[data-ux] #response-content-container div:is(.border-rose-500, .border-yellow-500) > div { padding-bottom: 0; }
+div[data-ux] #response-content-container div:is(.border-rose-500, .border-yellow-500) strong { font-weight: 400; }
+
+/* Icons under an answer: the rare ones behind "…" */
+.buttons:not([data-ux-open]) > [data-ux-more] { display: none !important; }
+
+/* "+" menu: file and camera. Attachments, tools and skills (always on) and machines go. Recognised by its first entry; the submenus are built differently. */
+.app-dropdown-menu > div:has(> div.w-full > button[role="menuitem"]) > button[role="menuitem"] ~ button[role="menuitem"],
+.app-dropdown-menu:has(> div > div.w-full > button[role="menuitem"]) > div.h-px ~ div > button[role="menuitem"],
+.app-dropdown-menu:has(> div > div.w-full > button[role="menuitem"]):not(:has([role="menuitemcheckbox"])) > div.h-px { display: none !important; }

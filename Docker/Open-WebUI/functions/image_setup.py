@@ -162,7 +162,7 @@ def preset_form(pid, base_meta, access, system=SYSTEM, icon=None):
     p = PRESETS[pid]
     meta = {k: v for k, v in (base_meta or {}).items() if k in ("builtinTools", "capabilities", "profile_image_url")}
     meta["builtinTools"] = {k: False for k in (meta.get("builtinTools") or {})}
-    meta["capabilities"] = {**(meta.get("capabilities") or {}), "builtin_tools": False, "vision": True, "image_generation": False}
+    meta["capabilities"] = {**(meta.get("capabilities") or {}), "builtin_tools": False, "vision": True, "image_generation": False, "web_search": False}
     if icon:
         meta["profile_image_url"] = icon
     meta.update(description=p["description"], actionIds=list(p["actions"]), filterIds=[HINT_FN], toolIds=["web_search", "read_link", "everyday"], skillIds=[])

@@ -271,3 +271,49 @@
   if (document.body) start();
   else document.addEventListener('DOMContentLoaded', start);
 })();
+
+// Calmer chat page: marks for custom.css (newest answer, rare icons) and the "…" button. By structure, not by text: works in every language.
+(() => {
+  if (window.__calmChat) return;
+  window.__calmChat = true;
+
+  const OFTEN = '.copy-response-button, [id^="speak-button"], .regenerate-response-button, .regenerate-response-button ~ button, img';
+
+  function moreButton(row) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.uxDots = '';
+    b.setAttribute('aria-label', 'More');
+    b.textContent = '…';
+    b.addEventListener('click', () => row.toggleAttribute('data-ux-open'));
+    return b;
+  }
+
+  function mark() {
+    const answers = [...document.querySelectorAll('div[id^="message-"]')].filter((m) => m.querySelector('#response-content-container'));
+    answers.forEach((m, i) => {
+      m.setAttribute('data-ux', '');
+      m.toggleAttribute('data-ux-old', i < answers.length - 1);
+      const row = m.querySelector('.buttons:has(.copy-response-button)');
+      if (!row) return;
+      let rare = 0;
+      for (const part of row.children) {
+        const hide = part.matches('div, button') && !part.dataset.uxDots && (part.matches('button') || part.querySelector('button')) && !part.matches(OFTEN) && !part.querySelector(OFTEN);
+        if (hide && !('uxDots' in part.dataset)) rare += 1;
+        if (!('uxDots' in part.dataset)) part.toggleAttribute('data-ux-more', hide);
+      }
+      const dots = row.querySelector('[data-ux-dots]');
+      if (!rare) { dots?.remove(); return; }
+      const b = dots || moreButton(row);
+      // looks and hides like the copy button beside it (old answers show icons only on hover)
+      const look = row.querySelector('.copy-response-button').className.replace('copy-response-button', '').trim();
+      if (b.className !== look) b.className = look;
+      if (!dots) row.insertBefore(b, [...row.children].find((c) => c.querySelector('time')) || null);
+    });
+  }
+
+  let due = 0;
+  const later = () => { if (!due) due = setTimeout(() => { due = 0; mark(); }, 150); };
+  new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
+  later();
+})();

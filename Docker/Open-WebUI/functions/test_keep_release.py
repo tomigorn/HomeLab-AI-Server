@@ -163,8 +163,8 @@ class KeepReleaseTest(unittest.TestCase):
         self.assertEqual(self.events[-1], {"type": "success", "content": keep_chat.DONE_TEXT})
 
     def test_box_texts(self):
-        self.assertEqual(keep_chat.WARNING_LINE, "⚠️ UNCENSORED: this chat is deleted 7 days after the last message unless you press 📌 Keep. Deleting is final.")
-        self.assertEqual(keep_chat.KEPT_LINE, "📌 KEPT FOREVER: this uncensored chat will NOT be deleted automatically. Press 🗑️ Release to let it be deleted 7 days after the last message.")
+        self.assertEqual(keep_chat.WARNING_LINE, "⚠️ UNCENSORED: deleted in 7 days unless 📌 Keep")
+        self.assertEqual(keep_chat.KEPT_LINE, "📌 KEPT FOREVER: not deleted · 🗑️ Release undoes it")
 
     def test_texts_match_answer_stats_and_each_other(self):
         import answer_stats

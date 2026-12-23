@@ -12,7 +12,7 @@ class Meta(unittest.TestCase):
         m = chat_meta({"builtinTools": BUILTIN, "capabilities": {"vision": True}, "actionIds": ["keep_chat"], "description": "x"})
         self.assertEqual(m["toolIds"], ["web_search", "read_link", "everyday", "picture"])
         self.assertEqual(m["skillIds"], ["web-research", "explain-learn", "writing-email", "code-helper"])
-        self.assertEqual(m["capabilities"], {"vision": True, "builtin_tools": False, "web_search": True})
+        self.assertEqual(m["capabilities"], {"vision": True, "builtin_tools": False, "web_search": False})
         self.assertEqual(set(m["builtinTools"].values()), {False})
         self.assertEqual((m["actionIds"], m["description"]), (["keep_chat"], "x"))
 

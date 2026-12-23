@@ -54,11 +54,12 @@ HIDDEN_CONTROLS = {"models.set_default": False}
 HIDDEN = (MAIN, "qwen4-deep", "qwen4-code")
 
 
+# web_search False only takes the switch out of the "+" menu; the web_search tool is in TOOLS and always on
 def chat_meta(meta: dict | None) -> dict:
     meta = dict(meta or {})
     meta["toolIds"] = list(TOOLS)
     meta["skillIds"] = list(SKILLS)
-    meta["capabilities"] = {**(meta.get("capabilities") or {}), "builtin_tools": False, "web_search": True}
+    meta["capabilities"] = {**(meta.get("capabilities") or {}), "builtin_tools": False, "web_search": False}
     meta["builtinTools"] = {k: False for k in (meta.get("builtinTools") or {})}
     return meta
 
