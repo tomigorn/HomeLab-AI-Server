@@ -9,6 +9,7 @@ Local LLM box `ai-server`: llama.cpp (Qwen4) and Open WebUI under `Docker/`, mea
 
 ## Docs
 - Roadmap `docs/roadmap.md`, specs `docs/specs/`, measurements `docs/power-and-speed.md`. `docs/working/` stays uncommitted.
+- The uncensored chat and images are called "uncensored", nothing more: never list or suggest what they could be misused for, in docs, texts, reports or replies.
 
 ## Docker projects (`Docker/`)
 - Same template as the fastpi repo (`tomigorn/HomeLab-FastPi`): sectioned compose with banners, `.env.example` identical to `.env` minus secret and private values (placeholders like `<port>`, `<vpn-provider>`), per-project `.gitignore`, fixed container IPs on network `ai` (172.30.10.0/24).
