@@ -17,6 +17,7 @@ use web_fetch::query;
 use web_fetch::exit::{self, ExitRefusal, PublicIp, WatchAction};
 use web_fetch::fetch::Fetcher;
 use web_fetch::links::{self, Turns};
+use web_fetch::pictures::{self, PicturesAnswer, PicturesRequest};
 use web_fetch::watch::{self, Action, Container, History};
 use web_fetch::yacy;
 
@@ -220,6 +221,58 @@ async fn search(st: &State, req: SearchRequest) -> Reply {
     }
 }
 
+/// Real pictures of a named thing, from the pages a normal search finds. Same order as /search: private data out, then the exit check, then the web.
+async fn find_pictures(st: &State, req: PicturesRequest) -> Reply {
+    let (q, removed) = query::sanitize(&req.query);
+    if q.is_empty() {
+        return reply(StatusCode::BAD_REQUEST, r#"{"error":"query empty after removing private data"}"#);
+    }
+    let Some(cfg) = std::fs::read_to_string(&st.engines_file).ok().and_then(|t| Config::parse(&t).ok()) else {
+        return reply(StatusCode::INTERNAL_SERVER_ERROR, r#"{"error":"engine config unreadable"}"#);
+    };
+    let known = cfg.known();
+    let known: Vec<(&str, bool)> = known.iter().map(|(n, r)| (n.as_str(), *r)).collect();
+    let profile = query::route(None, &q, &known, st.topics.as_ref());
+    let engines = cfg.profiles().into_iter().find(|p| p.name == profile).map(|p| p.engines).unwrap_or_default();
+    if !st.exit.ok(st).await {
+        return reply(StatusCode::SERVICE_UNAVAILABLE, EXIT_REFUSED);
+    }
+    let Some(url) = api::searxng_url(&st.searxng, &q, &engines) else {
+        return reply(StatusCode::INTERNAL_SERVER_ERROR, "{}");
+    };
+    let body = match st.local.get(url).send().await {
+        Ok(r) if r.status().is_success() => r.bytes().await.unwrap_or_default(),
+        _ => return reply(StatusCode::BAD_GATEWAY, r#"{"error":"search engine unreachable"}"#),
+    };
+    let Some(hits) = api::parse_searxng(&body, pictures::PAGES) else {
+        return reply(StatusCode::BAD_GATEWAY, r#"{"error":"search engine answer unreadable"}"#);
+    };
+    let pages = join_all(hits.iter().map(|h| st.fetcher.html(&h.url))).await;
+    let links = pictures::interleave(
+        hits.iter()
+            .zip(pages)
+            .map(|(h, p)| p.map(|p| pictures::candidates(&p, &h.url, &q)).unwrap_or_default().into_iter().map(|l| (l, h)).collect())
+            .collect::<Vec<Vec<_>>>(),
+    );
+    let count = pictures::picture_count(req.count);
+    let mut found: Vec<pictures::Picture> = vec![];
+    // a few at a time: the memory limit stays far away and later pages are only asked when needed
+    for group in links.chunks(count) {
+        for ((_, hit), file) in group.iter().zip(join_all(group.iter().map(|(l, _)| st.fetcher.picture(l))).await) {
+            if let Some((mime, data)) = file
+                && found.len() < count
+            {
+                found.push(pictures::Picture { mime, data: pictures::base64(&data), source: hit.url.clone(), title: hit.title.clone() });
+            }
+        }
+        if found.len() >= count {
+            break;
+        }
+    }
+    eprintln!("pictures: {} of {} links on {} pages, {removed} private items removed", found.len(), links.len(), hits.len());
+    json(&PicturesAnswer { query: q, removed, pictures: found })
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Refused {
     Private,
@@ -325,6 +378,10 @@ async fn handle(st: Arc<State>, status_port: bool, req: Request<Incoming>) -> Re
     Ok(match (req.method().clone(), req.uri().path()) {
         (Method::POST, "/search") => match read_json(req).await {
             Some(r) => search(&st, r).await,
+            None => reply(StatusCode::BAD_REQUEST, "{}"),
+        },
+        (Method::POST, "/pictures") => match read_json(req).await {
+            Some(r) => find_pictures(&st, r).await,
             None => reply(StatusCode::BAD_REQUEST, "{}"),
         },
         (Method::POST, "/load") => match read_json(req).await {

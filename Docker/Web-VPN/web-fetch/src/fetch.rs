@@ -1,5 +1,6 @@
 use crate::extract::{html_to_text, truncate_chars};
 use crate::guard::{check_url, public_only};
+use crate::pictures::{MAX_PICTURE_BYTES, MIN_PICTURE_BYTES, sniff};
 use futures_util::StreamExt;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::{Attempt, Policy};
@@ -56,6 +57,38 @@ impl Fetcher {
             .build()
             .expect("http client");
         Fetcher { client, max_bytes, max_chars }
+    }
+
+    /// Body of a public URL up to `max` bytes; None when it is longer (`whole`) or not a success. Same guards as a page.
+    async fn bytes(&self, raw: &str, max: usize, whole: bool) -> Option<Vec<u8>> {
+        let resp = self.client.get(check_url(raw).ok()?).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let mut body = Vec::new();
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            body.extend_from_slice(&chunk.ok()?);
+            if body.len() > max {
+                if whole {
+                    return None;
+                }
+                body.truncate(max);
+                break;
+            }
+        }
+        Some(body)
+    }
+
+    pub async fn html(&self, raw: &str) -> Option<String> {
+        Some(String::from_utf8_lossy(&self.bytes(raw, self.max_bytes, false).await?).into_owned())
+    }
+
+    /// A picture file and its type (by content).
+    pub async fn picture(&self, raw: &str) -> Option<(&'static str, Vec<u8>)> {
+        let body = self.bytes(raw, MAX_PICTURE_BYTES, true).await?;
+        let mime = sniff(&body).filter(|_| body.len() >= MIN_PICTURE_BYTES)?;
+        Some((mime, body))
     }
 
     pub async fn page(&self, raw: &str) -> Option<Page> {

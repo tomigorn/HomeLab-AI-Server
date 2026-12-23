@@ -5,6 +5,7 @@ pub mod extract;
 pub mod fetch;
 pub mod guard;
 pub mod links;
+pub mod pictures;
 pub mod query;
 pub mod watch;
 pub mod yacy;
