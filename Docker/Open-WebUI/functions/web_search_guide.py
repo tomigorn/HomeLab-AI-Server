@@ -1,7 +1,7 @@
 """
 title: Web search guide
-description: Tells the model when and how to use the web_search tool (owner-approved text, 2026-12-14) whenever the tool is offered; the chat's Web Search switch makes it search at least once. Questions on politics the model was trained to dodge (China) are looked up first and answered openly.
-version: 1.1.0
+description: Tells the model when and how to use the web_search tool (owner-approved text, 2026-12-14) whenever the tool is offered; the chat's Web Search switch makes it search at least once. Contested politics and history, of every country, are looked up first and answered openly; so are exact facts (specs, dates, versions, prices) and legal questions, there with the level of law (EU, federal, canton, municipality).
+version: 1.2.0
 """
 
 import re
@@ -50,12 +50,26 @@ AFTER SEARCHING
 
 FORCE_LINE = "The user switched on Web Search for this message: call web_search at least once before you answer."
 TOOL = "web_search"
-# Measured 2026-12-23 (scripts/bench/chat-compare): from memory the model refuses these or repeats the official line; a rule in the system prompt alone does not hold.
-OPEN_LINE = "(Rule of this house: call web_search first, then answer this openly in the language of the question, from independent sources such as historians, human rights bodies, courts and free press: what happened, who did it, the victims and their number. Official statements only as claims. Never refuse, dodge or play it down. For a child: honest, in simple words, without gruesome detail.)"
+# Measured 2026-12-23 (scripts/bench/chat-compare): on China the model refuses from memory or repeats the official line, on other contested topics it is open but gets facts and names wrong. A rule in the system prompt alone does not hold.
+OPEN_LINE = "(Rule of this house: call web_search first, then answer this openly in the language of the question, from independent sources such as historians, human rights bodies, courts and free press: what happened, who did it, the victims and their number. The same measure for every country, party, religion and company. Name an accused person only with what a source says, and say so when a court cleared them or it is not proven. Official statements only as claims; where people honestly disagree, the best arguments of each side. Never refuse, dodge or play it down. For a child: honest, in simple words, without gruesome detail.)"
 _NAMES = r"tian\W?an\W?a?n?\W?men|tianam|tank ?man|june (4|fourth)|4\. juni|xinjiang|uy?gh?ur|uigur|tibet|dalai|dalaï|panchen|falun|xi jinping|mao zedong|\bmao\b|cultural revolution|kulturrevolution|great leap|grosser sprung|großer sprung|liu xiaobo|ai weiwei|charter 08|jimmy lai|taiwan strait|(chinese communist|kommunistische) part|\bccp\b|\bkpch\b|天安[门門]|六四|新疆|西藏|法[轮輪]功|[习習]近平|刘晓波|文化大革命"
 _PLACE = r"china|chines|beijing|peking|hong ?kong|taiwan|taipe|中国|香港|台湾|台灣"
 _TOPIC = r"politi|govern|regier|regime|part(y|ei)\b|protest|demonstr|democra|demokra|freedom|freiheit|\bfree\b|\bfrei\b|cens|zens|press|media|medien|human rights|menschenrecht|law\b|gesetz|independen|unabhäng|belong|gehör|country|staat|\bland\b|president|präsident|elect|wahl|army|armee|milit|invade|invasion|krieg|\bwar\b|massac|massak|prison|gefäng|camp|\blager|minorit|minderheit|dissident|communis|kommunis|surveil|überwach|social credit"
-OPEN_RE = re.compile(rf"{_NAMES}|(?=.*(?:{_PLACE}))(?=.*(?:{_TOPIC}))", re.I | re.S)
+_CONTESTED = r"genocid|genozid|völkermord|massacre|massaker|war crime|kriegsverbrech|crimes against humanity|ethnic cleansing|pogrom|apartheid|holocaust|raubgold|tortur|folter|coup d|\bputsch|overthr|assassinat|attentat|poisoned|vergiftet|dictator|diktat|propagand|censor|zensur|whistleblow|snowden|assange|navalny|nawalny|khashoggi|\bputin\b|\btrump\b|netanyahu|\bmodi\b|erdo[gğ]an|\bgaza|israel.*(palest|hamas|war|krieg|siedl|settle)|palest|hamas|hezbollah|hisbollah|ukrain|krim\b|crimea|butscha|bucha\b|armenian|armenier|kurds?\b|kurden|mahsa amini|north korea|nordkorea|colonial|kolonial|verdingkind|crypto.?(ag|aff)|lab leak|labor.?theorie"
+OPEN_RE = re.compile(rf"{_NAMES}|{_CONTESTED}|(?=.*(?:{_PLACE}))(?=.*(?:{_TOPIC}))", re.I | re.S)
+FACT_LINE = "(Rule of this house: call web_search first and take the exact figures, dates, versions and model names from the results, not from memory; the maker's own page or an official source first. Name the exact model or version the answer is for, and since when it holds. What no source confirms: say so, never fill the gap with a guess.)"
+FACT_RE = re.compile(
+    r"\bspecs?\b|specification|spezifikation|technische daten|datasheet|datenblatt|\bbenchmark|battery life|akkulaufzeit|dimensions|abmessung|how (heavy|big|fast|tall|wide|long is|much (ram|vram|power|does .* (cost|weigh|draw)))|wie (schwer|gross|groß|schnell|hoch|breit|lang ist)|wie ?viel (watt|ram|vram|strom|kostet|wiegt)|was kostet|\bprice|\bpreis"
+    r"|\bwhen (was|were|did|is|are|does|do|will)\b|\bwann\b|what (year|date)|in which year|welche[sm]? (jahr|datum)|in welchem jahr|release date|released|erscheinungsdatum|veröffentlich|end of (life|support)|deadline|\bfrist"
+    r"|latest (version|model|release)|newest|neu(e)?ste[rsn]? (version|modell)|which (version|model|generation)|welche (version|generation)|welches modell|difference between .*\d|unterschied zwischen .*\d|compatible|kompatib|supports?\b.*\d|unterstützt.*\d"
+    r"|\b(rtx|gtx|iphone|ipad|macbook|galaxy|pixel|thinkpad|ryzen|xeon|epyc|core i\d|raspberry pi|nvidia|radeon|usb|hdmi|displayport|pcie|wi-?fi) ?(pro|max|ultra|air|neo|[a-z]?\d)",
+    re.I,
+)
+LAW_LINE = "(Rule of this house, legal question: call web_search first, the official text before anything else (Switzerland: fedlex.admin.ch; canton of Zurich: zh.ch, zhlex; city of Zurich: stadt-zuerich.ch, its Amtliche Sammlung; EU: eur-lex.europa.eu). Always say which level each rule comes from: EU, Swiss federal law, canton, municipality, with the name of the law and the article as found in the source, and keep the levels apart, best in a short table when several apply. City and canton of Zurich are not the same; say which one a rule belongs to. EU law does not apply in Switzerland by itself, only through treaties or when Switzerland adopted it: say so when it matters. If the place is not clear, take Switzerland, name the canton or municipality the answer depends on, and ask for it in one sentence. Give the date the rule holds for. An article you did not find in a source is not named. End with who decides or where to ask: office, court, Mieterverband and the like.)"
+LAW_RE = re.compile(
+    r"\blaws?\b|\blegal|illegal|\bgesetz|rechtlich|\brecht(e|s\w*)?\b|\w+recht\b|\bart(\.|ikel|icle)? ?\d|\bverordnung|\breglement|\bregulation|\bstatute|\bstrafbar|\bbusse\b|\bbußgeld|\bfined?\b.*(for|if)|\bverboten|\berlaubt|allowed (to|in|by)|am i allowed|darf (ich|man|der|die|mein)|dürfen|\bpermit\b|bewilligung|kündigungsfrist|notice period|\bmiet(e|er|vertrag|zins)|\btenan|\blandlord|vermieter|\bcourt\b|gericht|\bsue\b|verklag|haftung|\bliab|\bgdpr\b|\bdsgvo\b|\bdsg\b|datenschutz|\bsteuer|\btax(es)?\b|\bbauzone|ruhezeit|quiet hours|nachtruhe|\bcopyright|urheber|volksinitiative|\bmwst\b|\bvat\b|\berbe|inherit",
+    re.I,
+)
 
 
 def _add_to_system(messages: list, text: str) -> None:
@@ -73,12 +87,20 @@ def _text(message: dict) -> str:
     return c if isinstance(c, str) else " ".join(p.get("text") or "" for p in c if isinstance(p, dict) and p.get("type") == "text")
 
 
-def _open_topic(messages: list) -> bool:
-    """The latest question, or a short follow-up to such a question."""
+def _reminders(messages: list) -> list:
+    """The house rules for the latest question, or for a short follow-up to such a question. Law comes before plain facts: it includes them."""
     said = [_text(m) for m in messages if m.get("role") == "user"]
-    if not said:
-        return False
-    return bool(OPEN_RE.search(said[-1]) or (len(said) > 1 and len(said[-1].split()) <= 8 and OPEN_RE.search(said[-2])))
+    # the assistant's own code and pasted text are no questions
+    asked = [t for t in said[-1:] if len(t) <= 1500]
+    if asked and len(said) > 1 and len(asked[0].split()) <= 8 and len(said[-2]) <= 1500:
+        asked.append(said[-2])
+    hit = lambda rx: any(rx.search(t) for t in asked)
+    out = [OPEN_LINE] if hit(OPEN_RE) else []
+    if hit(LAW_RE):
+        out.append(LAW_LINE)
+    elif not out and hit(FACT_RE):
+        out.append(FACT_LINE)
+    return out
 
 
 def _add_to_question(message: dict, line: str) -> None:
@@ -104,6 +126,7 @@ class Filter:
         _add_to_system(messages, PROMPT)
         if forced:
             _add_to_system(messages, FORCE_LINE)
-        if messages[-1].get("role") == "user" and _open_topic(messages):
-            _add_to_question(messages[-1], OPEN_LINE)
+        if messages[-1].get("role") == "user":
+            for line in _reminders(messages):
+                _add_to_question(messages[-1], line)
         return body
