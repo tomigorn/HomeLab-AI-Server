@@ -63,5 +63,17 @@ Does Qwen4 call the image tool reliably (20 prompts EN/DE: make, edit, and no im
 3. Image tool, after the trial.
 4. Wiki pages for friends.
 
-## Open questions
-See the owner's chat of 2026-12-23: mock-up first, images for friends, what bothers most.
+## What bothers the owner most (2026-12-23), so it comes first
+1. The whole thing feels clunky.
+2. Too much output around and inside the answers.
+3. Images: the buttons inside the chat are awkward.
+4. Images: the reworked prompts shown in the chat are awkward.
+
+So the mock-up shows an image chat first: "draw …" → picture, "make the sky darker" → new picture, nothing else on screen; the prompt only behind an ⓘ on the picture.
+
+## Decisions
+- 2026-12-23: mock-up before any change; images stay with the owner until they run well (the recommended options, not objected to).
+- 2026-12-23: Uncensored for all `ai-users`; one default model for everyone, "Set as default" hidden.
+
+## One model or several?
+The chat uses one model per message, no hand-over. Only the coding tools split: in 🎯 precise mode the stronger Flash-Next plans, Qwen4 builds (58.0 % vs 45.0 % on the Aider subset, not the same number of tasks, about 3× slower). A small model that analyses first and hands over to a bigger one is not planned: one card holds one big model at a time, every hand-over costs a load (~7 s between the two Qwen4, 106–117 s for the first load of Flash-Next, ~8 s once cached), and a weak plan spoils the work of the better model.
