@@ -176,8 +176,11 @@ def latest_image(messages: list) -> str | None:
                     if url:
                         return url
         for f in reversed(m.get("files") or []):
+            # phones and the file picker store a photo as a "file" with an image type
             if isinstance(f, dict) and f.get("type") == "image" and f.get("url"):
                 return f["url"]
+            if isinstance(f, dict) and str(f.get("content_type") or "").startswith("image/") and re.fullmatch(r"[A-Za-z0-9_-]{8,}", str(f.get("id") or "")):
+                return f"/api/v1/files/{f['id']}/content"
     return None
 
 

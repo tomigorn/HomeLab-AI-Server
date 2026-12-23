@@ -53,6 +53,9 @@ class Context(unittest.TestCase):
         self.assertEqual(g.latest_image(self.MSGS), "data:image/png;base64,AAA")
         self.assertEqual(g.latest_image(self.MSGS[:2]), "/api/v1/files/f1/content")
         self.assertIsNone(g.latest_image([{"role": "user", "content": "hi"}]))
+        phone = {"type": "file", "id": "dddddddd-4", "url": "dddddddd-4", "content_type": "image/jpeg"}
+        self.assertEqual(g.latest_image([{"role": "user", "content": "hi", "files": [phone]}]), "/api/v1/files/dddddddd-4/content")
+        self.assertIsNone(g.latest_image([{"role": "user", "content": "hi", "files": [{**phone, "content_type": "application/pdf"}]}]))
 
 
 class Message(unittest.TestCase):
