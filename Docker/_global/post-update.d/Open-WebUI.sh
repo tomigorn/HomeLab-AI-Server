@@ -96,6 +96,18 @@ async def main():
 asyncio.run(main())
 PY
 )"
+  check open-webui.assistant '^default, for everyone$' "$(docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - 2>/dev/null <<'PY'
+import asyncio
+from open_webui.models.config import Config
+from open_webui.models.models import Models
+async def main():
+    m = await Models.get_model_by_id("assistant")
+    ok = m and m.is_active and "picture" in (m.meta.model_dump().get("toolIds") or [])
+    everyone = m and any(g.principal_id == "*" for g in m.access_grants)
+    print("default" if ok and await Config.get("ui.default_models") == "assistant" else "not the default", "for everyone" if everyone else "restricted", sep=", ")
+asyncio.run(main())
+PY
+)"
   check open-webui.loopback-only '^8080/tcp -> 127\.0\.0\.1:[0-9]+$' "$(docker port open-webui | xargs)"
   check open-webui.data-encrypted '^/dev/mapper/open-webui$' "$(findmnt -n -o SOURCE /srv/webui)"
   check open-webui.image-pin '^same ' "$(pinned_image open-webui)"

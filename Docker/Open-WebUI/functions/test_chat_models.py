@@ -48,7 +48,24 @@ class Presets(unittest.TestCase):
         self.assertIn("test", code["params"]["system"].lower())
 
 
+class Assistant(unittest.TestCase):
+    def test_everyone_gets_it_with_every_tool_and_the_thinking_choice(self):
+        import assistant
+
+        f = assistant.form({"capabilities": {"vision": True}, "hidden": True, "description": "x"})
+        self.assertEqual((f["id"], f["access_grants"][0]["principal_id"], f["is_active"]), ("assistant", "*", True))
+        self.assertEqual(f["meta"]["toolIds"], [*TOOLS, "picture"])
+        self.assertNotIn("hidden", f["meta"])
+        options = f["params"]["model_controls"]["thinking"]["options"]
+        self.assertEqual([o["params"]["reasoning_budget_tokens"] for o in options.values()], [CHAT_BUDGET, DEEP_BUDGET])
+
+
 class Picker(unittest.TestCase):
+    def test_the_old_entries_are_hidden_not_gone(self):
+        for pid in PRESETS:
+            f = preset_form(pid, {})
+            self.assertEqual((f["meta"]["hidden"], f["is_active"]), (True, True))
+
     def test_every_entry_has_an_info_text(self):
         self.assertTrue(MAIN_DESCRIPTION)
         for pid in PRESETS:

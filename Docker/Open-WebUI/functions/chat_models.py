@@ -49,6 +49,9 @@ NOT_IN_CHAT = {
 # the default model is set on the server for everyone (DEFAULT_MODELS); admins see the button regardless, custom.css hides it for them
 HIDDEN_CONTROLS = {"models.set_default": False}
 
+# In existing chats they keep working, new chats start with the assistant (assistant.py)
+HIDDEN = (MAIN, "qwen4-deep", "qwen4-code")
+
 
 def chat_meta(meta: dict | None) -> dict:
     meta = dict(meta or {})
@@ -70,6 +73,7 @@ def preset_form(pid: str, base_meta: dict) -> dict:
     p = PRESETS[pid]
     meta = chat_meta({k: v for k, v in (base_meta or {}).items() if k in ("builtinTools", "capabilities", "profile_image_url")})
     meta["description"] = p["description"]
+    meta["hidden"] = pid in HIDDEN
     params = chat_params({}, p["budget"])
     if p["system"]:
         params["system"] = p["system"]
@@ -129,6 +133,7 @@ async def main(skills_dir):
         m["meta"], m["params"] = chat_meta(m["meta"]), chat_params(m.get("params"), CHAT_BUDGET)
         if mid == MAIN:
             m["meta"]["description"] = MAIN_DESCRIPTION
+            m["meta"]["hidden"] = MAIN in HIDDEN
         call(token, "POST", "/models/model/update", m)
         m = model(token, mid)
         print(mid, "tools", m["meta"]["toolIds"], "skills", m["meta"]["skillIds"], "params", m["params"])
@@ -158,7 +163,7 @@ async def main(skills_dir):
     cfg = call(token, "GET", "/configs/models")
     cfg["DEFAULT_MODEL_METADATA"] = chat_meta(cfg.get("DEFAULT_MODEL_METADATA"))
     cfg["DEFAULT_MODEL_PARAMS"] = {**(cfg.get("DEFAULT_MODEL_PARAMS") or {}), "function_calling": "native"}
-    cfg["MODEL_ORDER_LIST"] = ["assistant-preview", MAIN, "qwen4-deep", "qwen4-code", UNCENSORED]
+    cfg["MODEL_ORDER_LIST"] = ["assistant", UNCENSORED]
     cfg = call(token, "POST", "/configs/models", cfg)
     d = cfg["DEFAULT_MODEL_METADATA"]
     print("defaults tools", d.get("toolIds"), "skills", d.get("skillIds"), "builtin on", [k for k, v in (d.get("builtinTools") or {}).items() if v], "order", cfg.get("MODEL_ORDER_LIST"))

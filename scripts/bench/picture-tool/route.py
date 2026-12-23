@@ -9,7 +9,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, "/tmp/pv")
-from assistant_preview import SYSTEM  # noqa: E402
+from assistant import SYSTEM  # noqa: E402
 
 URL = "http://172.30.10.10:8080/v1/chat/completions"
 # as the server stores it: the call, its result, the sentence

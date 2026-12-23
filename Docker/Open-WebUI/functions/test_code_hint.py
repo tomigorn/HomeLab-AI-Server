@@ -67,7 +67,7 @@ class Outlet(unittest.TestCase):
 
     def test_hint_text(self):
         self.assertIn("💻", HINT)
-        self.assertIn("Qwen4 Code", HINT)
+        self.assertNotIn("Qwen4 Code", HINT)
         self.assertIn("https://wiki.holy-grail.ch/ai/coding/", HINT)
         self.assertIn("🎯", HINT)
 

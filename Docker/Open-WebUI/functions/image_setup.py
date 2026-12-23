@@ -54,7 +54,7 @@ PRESETS = {
     ),
 }
 
-# Out of the picker: the assistant makes and changes pictures by asking, without buttons (assistant_preview.py)
+# Out of the picker: the assistant makes and changes pictures by asking, without buttons (assistant.py)
 RETIRED = {"image"}
 
 

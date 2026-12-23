@@ -1,6 +1,6 @@
 """
 title: Code hint
-description: Bigger coding tasks (an app, a project, several files, repo work, long pasted code) get a 💻 hint at the end of the answer that points to AI Code (the Qwen4 Code entry, VS Code / OpenCode, 🎯 precise mode). Detected by fixed rules on the user's message, never by the model; small code questions get no hint, nothing switches automatically. The inlet strips the hint from the history again.
+description: Bigger coding tasks (an app, a project, several files, repo work, long pasted code) get a 💻 hint at the end of the answer that points to AI Code (VS Code / OpenCode, 🎯 precise mode). Detected by fixed rules on the user's message, never by the model; small code questions get no hint, nothing switches automatically. The inlet strips the hint from the history again.
 version: 1.0.0
 """
 
@@ -14,8 +14,8 @@ except ImportError:  # unit tests outside Open WebUI
 CODE_MODEL = "qwen4-code"
 MANUAL = "https://wiki.holy-grail.ch/ai/coding/"
 HINT = (
-    "\n\n> [!TIP]\n> 💻 **This is a bigger coding task.** It goes better in AI Code: the **Qwen4 Code** entry in the model list, "
-    f"or VS Code / OpenCode on your computer ([how to]({MANUAL})); 🎯 precise mode for hard tasks."
+    "\n\n> [!TIP]\n> 💻 **This is a bigger coding task.** It goes better in AI Code: "
+    f"VS Code / OpenCode on your computer ([how to]({MANUAL})); 🎯 precise mode for hard tasks."
 )
 HINT_RE = re.compile(r"\n\n> \[!TIP\]\n> 💻 \*\*This is a bigger coding task\.\*\*[^\n]*")
 

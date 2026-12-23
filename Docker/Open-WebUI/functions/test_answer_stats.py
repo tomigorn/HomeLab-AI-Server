@@ -85,7 +85,7 @@ class Outlet(unittest.TestCase):
         self.assertEqual(self.run_outlet(body)["messages"][-1]["content"], "x" + FOOTER_START + LINE + FOOTER_END)
 
     def test_the_plain_chat_has_a_short_line(self):
-        body = {"model": "assistant-preview", "messages": [{"role": "assistant", "content": "x", "usage": TIMINGS}]}
+        body = {"model": "assistant", "messages": [{"role": "assistant", "content": "x", "usage": TIMINGS}]}
         self.assertEqual(self.run_outlet(body)["messages"][-1]["content"], "x" + FOOTER_START + "⚡ 34 tok/s" + FOOTER_END)
 
     def test_short_line_with_a_picture(self):
