@@ -93,7 +93,7 @@ Work in this order:
 5. "swap": only when exactly one person or thing of the main picture goes and one from another picture takes its place, else null.
    - "old": who or what goes, as seen in the main picture: hair or glasses, clothes, place from the left.
    - "new": who or what comes, with hair, clothes and "from Picture <other>", what they do there (standing, sitting on the bench), and clothes the user asked for.
-   - "height": only when the user gives a height or wants them taller or shorter, else "". One sentence saying which point of a neighbour the top of their head reaches: "the top of her head is only at the height of the mouth of the woman in the grey blazer". Count men as 178 cm and women as 165 cm unless told; below the top of a head the eyes are 11 cm, the mouth 18 cm, the chin 22 cm, the shoulders 30 cm.
+   - "height": only when the user gives a height or wants them taller or shorter, else "". First "shorter: " or "taller: " compared with the person who goes, then which point of a direct neighbour the top of their head reaches: "shorter: the top of her head is only at the height of the mouth of the woman in the grey blazer". Count men as 178 cm and women as 165 cm unless told; below the top of a head the eyes are 11 cm, the mouth 18 cm, the chin 22 cm, the shoulders 30 cm.
 When a person is added with a height, put that sentence into the instruction.
 Answer with JSON only: {{"shows": [], "main": <number>, "left_to_right": [], "instruction": "<the instruction>", "swap": null or {{"old": "", "new": "", "height": ""}}}}"""
 
@@ -141,7 +141,7 @@ SIDES = [(672, 1568), (688, 1504), (720, 1456), (752, 1392), (800, 1328), (832, 
 LOCATE = """Locate: {what}. Give the bounding box of the whole visible person or thing.
 Answer with JSON only: {{"bbox_2d": [x1, y1, x2, y2]}} with coordinates from 0 to 1000 relative to the image."""
 GAP = "Picture 1 has one flat grey shape: somebody or something is missing there. Put {new} exactly there, clearly visible and complete, as a natural part of the scene. Natural build and proportions as in its own picture, not stretched to fill the grey shape; only what is left of the grey around it becomes background. Same light as the others. Everybody and everything else stays as it is."
-HEIGHT = "Change only the height of {who}: {height}, the whole body larger or smaller in proportion. Fill in the background behind. Everybody else stays exactly as they are."
+HEIGHT = "Make {who} {way}: {height}, the whole body {size} in proportion. Fill in the background behind. Everybody else stays exactly as they are."
 
 
 def read_box(text: str) -> list | None:
@@ -531,7 +531,9 @@ class Tools:
         short_of = False
         if files and came_out and gap and swap.get("height"):
             who = re.sub(r",?\s*\(?(from|in) Picture \d\)?", "", swap["new"]).strip().rstrip(".")
-            wish = HEIGHT.format(who=who, height=swap["height"].strip().rstrip("."))
+            way, _, height = swap["height"].strip().rstrip(".").rpartition(": ")
+            way = "taller" if way.strip().lower() == "taller" else "shorter"
+            wish = HEIGHT.format(who=who, way=way, height=height, size="larger" if way == "taller" else "smaller")
             try:
                 before = await self._load(g, files[-1]["url"], user["id"])
                 resized = await g.run_comfy(request, owner, "edit", plain, {**job, "prompt": wish}, [before], {"chat_id": chat_id, "message_id": message_id})

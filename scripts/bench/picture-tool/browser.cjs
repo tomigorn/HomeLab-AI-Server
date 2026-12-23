@@ -75,7 +75,7 @@ fs.mkdirSync(OUT, { recursive: true });
         }
         await page.waitForTimeout(2500);
         await page.screenshot({ path: `${OUT}/${tag}-chat.png` });
-        console.log(JSON.stringify({ case: tag, seconds: Math.round((Date.now() - t) / 1000), pictures: pictures.length, error: last.error || null, model: last.model, status, said: (last.content || "").replace(/<details[\s\S]*?<\/details>/g, "").trim().slice(0, 260), sources: (last.sources || []).map((s) => s.source?.url).slice(0, 2) }));
+        console.log(JSON.stringify({ case: tag, seconds: Math.round((Date.now() - t) / 1000), pictures: pictures.length, error: last.error || null, model: last.model, status, said: (last.content || "").replace(/<details[\s\S]*?<\/details>/g, "").trim().slice(0, 1500), sources: (last.sources || []).map((s) => s.source?.url || s.source?.name).slice(0, 5) }));
       } catch (e) {
         await page.screenshot({ path: `${OUT}/${tag}-error.png` }).catch(() => {});
         console.log(JSON.stringify({ case: tag, FAILED: String(e).slice(0, 200) }));

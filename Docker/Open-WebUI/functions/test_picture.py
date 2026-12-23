@@ -308,7 +308,7 @@ class Run(unittest.TestCase):
         _, calls, _ = self.run_tool("change_picture", "swap", onto="previous", plan=right, found=((1216, 832), [1, 2, 300, 400]), branch=before)
         self.assertEqual((calls["comfy"][0]["source"], "gap" in calls["comfy"][0]["entry"]), ([F3, F1], True))
 
-    TALL = staticmethod(lambda *a: (1, "x", {"old": "man", "new": "the woman from Picture 2", "height": "the top of her head reaches his chin"}))
+    TALL = staticmethod(lambda *a: (1, "x", {"old": "man", "new": "the woman from Picture 2", "height": "shorter: the top of her head reaches his chin"}))
 
     def test_a_wanted_height_is_set_in_a_second_pass_on_the_swapped_picture(self):
         kw = {"plan": self.TALL, "found": ((1216, 832), [1, 2, 300, 400]), "branch": [user("swap him, she is 155 cm", F1, F2), made()]}
@@ -316,7 +316,7 @@ class Run(unittest.TestCase):
         first, second = calls["comfy"]
         self.assertTrue(out["ok"])
         self.assertEqual((first["source"], second["source"], "gap" in second["entry"]), ([F1, F2], [F3], False))
-        self.assertIn("the top of her head reaches his chin", second["job"]["prompt"])
+        self.assertIn("Make the woman shorter: the top of her head reaches his chin, the whole body smaller", second["job"]["prompt"])
         self.assertNotIn("Picture 2", second["job"]["prompt"])
         self.assertEqual([e["type"] for e in events].count("chat:message:files"), 1)
 
