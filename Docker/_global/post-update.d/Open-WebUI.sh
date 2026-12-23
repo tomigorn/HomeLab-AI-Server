@@ -1,19 +1,13 @@
-# Open WebUI customizations (Docker/CUSTOMIZATIONS.md "Open-WebUI"). Read-only: built frontend files, served static files, config rows (ui.banners, image connection, permissions); never chat data.
+# Open WebUI customizations (Docker/CUSTOMIZATIONS.md "Open-WebUI"). Read-only: built frontend files, served static files, config rows (image connection, permissions); never chat data.
 if want open-webui; then
   OW=$(dirname "${BASH_SOURCE[0]}")/../../Open-WebUI
   B=/app/build/_app/immutable
-  x=$(docker exec open-webui grep -rhoE '<button class="[^"]*">&times;</button>' $B/chunks 2>/dev/null | grep -F 'text-base-400' | head -1)
-  check banner.x-markup '^found$' "$([[ -n $x ]] && echo found || echo 'no built X button (Banner component changed)')"
-  for need in '-translate-y-[1px]' ms-1.5 text-base-400; do
-    check "banner.x-class $need" '^has$' "$([[ $x == *"$need"* ]] && echo has || echo "X button markup is now: ${x:-none}")"
-  done
   check activity.heading-id '^[1-9][0-9]*$' "$(docker exec open-webui grep -rlF 'activity-heading' $B 2>/dev/null | grep -vc '\.map$')"
   served() { docker exec open-webui python -c "import urllib.request;print(urllib.request.urlopen('http://127.0.0.1:8080/static/$1').read().decode(),end='')" 2>/dev/null; }
   check css.served '^same$' "$([[ $(served custom.css) == "$(cat "$OW/custom.css")" ]] && echo same || echo '/static/custom.css differs from the repo file')"
   check pill.loader-tag '^[1-9][0-9]*$' "$(docker exec open-webui grep -c 'src="/static/loader.js"' /app/build/index.html 2>/dev/null)"
   check pill.loader-served '^same$' "$([[ $(served loader.js) == "$(cat "$OW/loader.js")" ]] && echo same || echo '/static/loader.js differs from the repo file')"
   check pill.status-service '"state":' "$(docker exec open-webui python -c "import urllib.request;print(urllib.request.urlopen('http://172.30.10.13:8090/ai-status',timeout=5).read().decode()[:60],end='')" 2>/dev/null)"
-  check banner.config '^warning undismissible$' "$(b=$(docker exec open-webui python -c "import sqlite3;print(sqlite3.connect('file:/app/backend/data/webui.db?mode=ro',uri=True).execute(\"select value from config where key='ui.banners'\").fetchone()[0])" 2>/dev/null); [[ $b == *'"type":"warning"'*'"dismissible":false'* ]] && echo warning undismissible || echo 'ui.banners is not type warning + dismissible false')"
   while read -r st id; do check "$id" '^ok$' "$st"; done < <(docker exec -i open-webui python - 2>/dev/null <<'PY' || echo "FAIL keepbtn.scan"
 import glob, re
 ok = {"keepbtn.alert-colors": False, "keepbtn.content-container": False, "keepbtn.action-aria": False, "keepbtn.message-id": False}

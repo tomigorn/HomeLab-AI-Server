@@ -84,6 +84,16 @@
     }
   }
 
+  // Only worth showing when a message would wait now (3 answers run side by side)
+  function worthShowing(d) {
+    if (!d) return false;
+    return (d.mine?.position || 0) > 0 || d.waiting > 0 || d.running >= 3 || ['image', 'switching', 'benchmark', 'offline'].includes(d.state);
+  }
+
+  function show() {
+    pill.hidden = !onChatPage() || (panel.hidden && !worthShowing(failed ? null : last));
+  }
+
   function row(k, v) {
     const r = el('div', 'r');
     r.append(el('span', 'k', k), el('span', 'v', v));
@@ -123,6 +133,7 @@
     panel.hidden = true;
     pill.setAttribute('aria-expanded', 'false');
     backdrop.dataset.open = 'false';
+    show();
   }
 
   function renderPanel(d) {
@@ -172,6 +183,7 @@
     backdrop.dataset.open = String(!panel.hidden);
     pill.dataset.state = d ? d.state : 'unavailable';
     if (!panel.hidden) renderPanel(d);
+    show();
   }
 
   async function refresh() {
@@ -206,8 +218,8 @@
   function schedule() {
     place();
     const want = document.visibilityState === 'visible' && onChatPage();
-    pill.hidden = !onChatPage();
-    if (pill.hidden) closePanel();
+    if (!onChatPage()) closePanel();
+    show();
     if (want && timer === null) {
       refresh();
       timer = setInterval(refresh, EVERY_MS);

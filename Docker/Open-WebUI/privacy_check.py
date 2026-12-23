@@ -78,7 +78,6 @@ async def main():
     feats = (cfg or {}).get("features", {})
     for k in ("enable_message_rating", "enable_user_status", "enable_channels", "enable_notes", "enable_community_sharing", "enable_admin_chat_access", "enable_admin_export"):
         checks[f"config {k} off"] = feats.get(k) is False
-    checks["uncensored banner"] = any(x.get("id") == "uncensored-7d-pin" for x in (cfg or {}).get("banners") or call(tb, "GET", "/api/v1/configs/banners")[1] or [])
 
     call(ta, "DELETE", f"/api/v1/files/{fid}")
     for u in (a, b):

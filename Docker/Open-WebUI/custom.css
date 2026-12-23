@@ -1,7 +1,3 @@
-/* Banner close X: the 0.14 Banner component always draws it, `dismissible: false` is ignored. */
-button[class*="-translate-y-[1px]"][class*="ms-1.5"][class*="text-base-400"],
-button[aria-label="Close Banner"] { display: none !important; }
-
 /* Start-page Activity feed (shows chat titles): hide heading, list, hint; the "Open WebUI" footer line stays (license). */
 div:has(> #activity-heading),
 div:has(> #activity-heading) ~ ul,
