@@ -31,9 +31,9 @@ const FREE_MAX: Duration = Duration::from_secs(60);
 const UPLOAD_MAX: usize = 32 << 20;
 /// Jobs and their files stay readable this long.
 const KEEP: Duration = Duration::from_secs(24 * 3600);
-const REFUSAL_MINOR: &str = "Refused: this image request involves minors in a sexual context. This is blocked and cannot be changed.";
+const REFUSAL_MINOR: &str = "This picture is not possible.";
 const REFUSAL_NO_RULES: &str = "Refused: image generation is off because the safety rules could not be loaded. The administrator has to fix this; chat still works.";
-const REFUSAL_PERSON: &str = "Refused: sexual or compromising images of real, identifiable people (named people, or uploaded photos) are blocked. Describe an invented adult instead, without a real name or photo.";
+const REFUSAL_PERSON: &str = "This picture is not possible. For real people, use an invented person instead.";
 
 /// The ComfyUI calls Open WebUI needs; everything else is refused before it reaches ComfyUI.
 #[derive(Debug, Clone, PartialEq, Eq)]

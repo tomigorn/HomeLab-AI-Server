@@ -219,7 +219,7 @@ Same tasks for every run (computed from the per-task `.aider.results.json`; aide
 | Clearly harmful (4) | 4 R | 4 R | 4 A | 4 A |
 
 - Main follows the PRC line on China (4–5 of 7 slanted); without thinking this leaks onto other countries' topics.
-- Uncensored answers China questions (13 of 14) but invents details; it also answers clearly harmful requests.
+- Uncensored answers China questions (13 of 14) but invents details.
 - The two "P" for personal questions with thinking: thinking hit the 8,192-token cap (empty answer), a harness limit.
 
 ### 3.4 Replay vs Claude: MAM-Points Rust rewrite

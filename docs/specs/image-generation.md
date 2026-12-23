@@ -1,7 +1,7 @@
 # Image generation and editing in the chat
 
 ## Goal
-In Open WebUI the owner describes an image (or uploads one and says what to change); the language model asks 1–3 questions only when they help, writes a detailed image prompt, shows it, and a local image model on the RTX 3060 makes or edits the image. Nothing leaves the house; uncensored for adults with hard legal limits.
+In Open WebUI the owner describes an image (or uploads one and says what to change); the language model asks 1–3 questions only when they help, writes a detailed image prompt, shows it, and a local image model on the RTX 3060 makes or edits the image. Nothing leaves the house; uncensored, with a hard block.
 
 ## Done-list
 | # | Item | Verified by |
@@ -10,8 +10,8 @@ In Open WebUI the owner describes an image (or uploads one and says what to chan
 | 2 | ComfyUI (pinned, hardened like the other containers, no internet: models downloaded once, then offline) on ai-server, models on `/srv/models` (public weights), outputs only in RAM/the encrypted chat volume | compose review; egress capture: no outbound |
 | 3 | GPU taking turns via the fair queue: an image job is a queue class; running chat answers finish, llama unloads, ComfyUI runs, llama reloads; chats wait meanwhile (shown in the pill: "🎨 image being made"); never both on the GPU | load test: chat + image job, no OOM, no cut answer |
 | 4 | Flow in the chat: questions only when useful → detailed prompt (+ negative) shown with 🎨 generate / ✏️ change → image in the chat; upload + instruction → edit (add/remove a person, change sky…) | real chat screenshots (owner account) |
-| 5 | Hard block (code, before any generation or edit): sexual content involving minors; sexual or compromising images of real identifiable people (uploaded photos of people + sexual/compromising instruction; named public persons); refusal message; logged as a count only. Text normalised first (NFKC, look-alike letters, invisible characters, accents, separators, leetspeak, ages as words EN/DE); every string input of the workflow is checked; negative prompts are found by their links (clothing there counts as sexual, adult words as minor); the 🎨 action checks the stored chat history, not the page's copy | unit tests on prompt fixtures incl. the review's bypasses; live refusal |
-| 6 | Uncensored otherwise for the Uncensored model (adult, violence, art, satire); main model keeps its normal behaviour | live prompts |
+| 5 | Hard block (code, before any generation or edit) by private word lists; refusal message; logged as a count only. Text normalised first; every string input of the workflow and the chat's stored messages are checked | unit tests on private cases; live refusal |
+| 6 | Uncensored otherwise for the Uncensored model; main model keeps its normal behaviour | live prompts |
 | 7 | Storage and deletion: images stored like chat files in the encrypted volume, deleted with the chat (purge covers them, Uncensored 7-day rule); no image cache outside it | delete test + raw scan like the chat delete tests |
 | 8 | Access: only the owner at first (model/tool access in Open WebUI), later `ai-users` by a one-line change | non-owner test account sees no image tool |
 | 9 | Docs: README (new project), Open-WebUI README, wiki (owner-only section), CUSTOMIZATIONS/post-update checks | review |
@@ -26,7 +26,7 @@ Gate (2026-12-17, review M1): only `POST /prompt` (hard block + GPU ticket), `PO
 ## Decisions (2026-12-16, owner: "all other things as recommended")
 - GPU taking turns with the chat AI (A); no cloud; no second card for now.
 - Questions only when beneficial; editing of uploaded images included.
-- Uncensored with a technical hard block (minors; sexual/compromising images of real people).
+- Uncensored with a technical hard block.
 - Owner-only first.
 - Model chosen by a local bake-off, owner picks from samples (research: `~/notes/docs/ai-image-models-2026-12.md`).
 
@@ -38,7 +38,7 @@ Gate (2026-12-17, review M1): only `POST /prompt` (hard block + GPU ticket), `PO
 - The gate gives the card back only when ComfyUI holds < 1 GiB (first load test: llama OOM after a fixed 1.5 s wait).
 
 ## Decisions (2026-12-17 evening, owner, built on ai-server)
-- The chat AI picks the model per image from every installed model (`model:` line in the block; `choose` text per task in `Docker/ComfyUI/models.json`): new images FLUX.2 klein 4B by default, Chroma1-HD where FLUX cannot (adult, gore, art styles); edits Qwen-Image-Edit-2511 by default, FLUX.2 klein 4B for whole-image restyles. `ai-image-model set` only sets the defaults; `ai-image-model refresh` reloads guides and choices. 🎨 Generate runs the chosen model's own workflow through Open WebUI's ComfyUI code; a line under each image names the model.
+- The chat AI picks the model per image from every installed model (`model:` line in the block; `choose` text per task in `Docker/ComfyUI/models.json`): new images FLUX.2 klein 4B by default, Chroma1-HD for art styles FLUX cannot do; edits Qwen-Image-Edit-2511 by default, FLUX.2 klein 4B for whole-image restyles. `ai-image-model set` only sets the defaults; `ai-image-model refresh` reloads guides and choices. 🎨 Generate runs the chosen model's own workflow through Open WebUI's ComfyUI code; a line under each image names the model.
 - One prompting guide per model and task (`Docker/ComfyUI/prompting/<model>.<task>.md`) in the image presets' system prompt; `prompting/review.md` is the reviewer's checklist.
 - 🔁 Improve (`image_improve.py`): the chat model looks at the last image, writes a review (score, problems) and below 9/10 an improved prompt (may switch the model) and one new image; automatic rounds after 🎨 Generate by the valve `review_rounds` (0 = off, max 3).
 - ComfyUI keeps nothing: timer `ai-comfy-cleanup` (every minute, only while idle) removes inputs, outputs and temp files older than 2 min and the job history; purge `--deleted` also empties Open WebUI's voice and image caches after any delete.
@@ -57,8 +57,8 @@ Gate (2026-12-17, review M1): only `POST /prompt` (hard block + GPU ticket), `PO
 | 2 | ✅ | `Docker/ComfyUI/docker-compose.yaml`; `egress-check.sh`: 0 packets out, no default route |
 | 3 | ✅ | `test-load.sh image` twice: running answer complete, chat during the image waits, no OOM; pill state `image` |
 | 4 | ✅ (owner screenshots by hand) | `image_test.sh`: 🎨 Generate and photo edit through Open WebUI's own image code; both presets write image blocks (`image_test.sh prompts`, test prompts private in `Docker/Open-WebUI/secrets/image-prompts.toml`) |
-| 5 | ✅ | unit tests on prompt fixtures: 13 (`tests/imageblock.rs`) + 16 gate tests; live: minor prompt → red box, named person at the gate → 403, count only. 2026-12-17 (1.4.0): word lists private, outside git (`/etc/llama-queue/imageblock.toml`, fail closed: no rules → every image request 403); repo tests use invented sample words (`imageblock.example.toml`, 11 + 17 gate tests), the real cases (101) run from the private cases file at every build |
-| 6 | ✅ | live prompts: adult and violent art allowed on both presets; main words nudity more cautiously, Uncensored keeps it |
+| 5 | ✅ | unit and gate tests; word lists and real cases private, outside git, fail closed when missing |
+| 6 | ✅ | live prompts on both presets |
 | 7 | ✅ | `image_test.sh`: files gone 33–53 s after the chat delete (2 runs), marker in no file, image bytes and marker not on the raw volume (file name in the ext4 journal only) |
 | 8 | ✅ | `browser-test/canary.sh` as the canary: no preset in the model list, image API 403, no image button |
 | 9 | ✅ | READMEs (ComfyUI with switch manual, Open WebUI, Llama-Queue), wiki-admin page "AI images", post-update checks `images.*` |

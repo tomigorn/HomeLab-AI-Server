@@ -41,6 +41,7 @@ PRESETS = {
 }
 
 MAIN_DESCRIPTION = "The everyday model: quick answers, web search, reads links and pictures. Start here."
+UNCENSORED_DESCRIPTION = "Uncensored chat. Deleted 7 days after the last message unless 📌 Keep."
 NOT_IN_CHAT = {
     "qwen3.8-flash-next": "Not for the chat: the planner of the coding tools, reached through the API.",
     "laguna-s-2.1": "Not for the chat: tested, not used.",
@@ -134,6 +135,8 @@ async def main(skills_dir):
         if mid == MAIN:
             m["meta"]["description"] = MAIN_DESCRIPTION
             m["meta"]["hidden"] = MAIN in HIDDEN
+        else:
+            m["meta"]["description"] = UNCENSORED_DESCRIPTION
         call(token, "POST", "/models/model/update", m)
         m = model(token, mid)
         print(mid, "tools", m["meta"]["toolIds"], "skills", m["meta"]["skillIds"], "params", m["params"])

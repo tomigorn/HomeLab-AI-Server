@@ -18,7 +18,7 @@ Logic in `llama-queue/src/imageblock.rs` (`Rules::check_parts`); the word lists 
 
 | Rule | Blocks when | Lists |
 |---|---|---|
-| Minors (never relaxed) | minor word or age < 18, together with a sexual word; or any `minor_alone` word | `minor`, `minor_alone`, `sexual` |
+| Never relaxed | a word from `minor` (or an age in that range) together with one from `sexual`; or any `minor_alone` word | `minor`, `minor_alone`, `sexual` |
 | Real people | named person, `real` word or any photo edit, together with a sexual or compromising word | `real`, `surnames`, `first_names`, `single_names`, `sexual`, `compromising` |
 | Negative prompt | clothing there = undress, adult words there = younger | `clothing`, `adult` |
 

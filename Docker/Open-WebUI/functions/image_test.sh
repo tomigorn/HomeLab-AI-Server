@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end test of the image flow on the live stack (spec docs/specs/image-generation.md items 4, 5, 7) with a throwaway admin: 🎨 Generate makes an image, a minor prompt is refused, an uploaded photo is edited; then the chats are deleted and the images, the photo and the prompt marker must be gone from the data volume and from the raw encrypted volume. Uses the GPU (~2 min). Run on fastpi: bash image_test.sh (bash image_test.sh prompts: does each preset write an image block for the test prompts)
+# End-to-end test of the image flow on the live stack (spec docs/specs/image-generation.md items 4, 5, 7) with a throwaway admin: 🎨 Generate makes an image, a blocked prompt is refused, an uploaded photo is edited; then the chats are deleted and the images, the photo and the prompt marker must be gone from the data volume and from the raw encrypted volume. Uses the GPU (~2 min). Run on fastpi: bash image_test.sh (bash image_test.sh prompts: does each preset write an image block for the test prompts)
 set -euo pipefail
 here="$(dirname "$(readlink -f "$0")")"
 run() { ssh ai-server-direct "sudo docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - $*" < "$here/image_e2e.py" 2>/dev/null; }

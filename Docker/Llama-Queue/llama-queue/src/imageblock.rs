@@ -1,4 +1,4 @@
-//! Hard block before any image generation or edit (spec docs/specs/image-generation.md, item 5): sexual content involving minors; sexual or compromising images of real identifiable people. Word rules on every text of the request (prompt, negative prompt, the user's messages), mainly English and German; deliberately strict. The logic is here, the word lists are private and loaded at start (`Rules`). Text is normalised first: NFKC, look-alike letters, invisible characters, accents, separators inside words, leetspeak, ages written as words.
+//! Hard block before any image generation or edit (spec docs/specs/image-generation.md, item 5), by private word lists.
 
 use unicode_normalization::UnicodeNormalization;
 

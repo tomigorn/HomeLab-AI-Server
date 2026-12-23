@@ -18,7 +18,7 @@ Image generation and editing for the chat (spec `docs/specs/image-generation.md`
 |---|---|---|---|---|---|
 | `flux2-klein-4b` | generate, edit | Apache 2.0 | 25 s / 32 s | 1.2 / 1.3 | default for generate (owner's pick); the AI picks it for edits that restyle the whole image |
 | `z-image-turbo` | generate | Apache 2.0 | ~45 s (2026-12-23) | – | the assistant's painter (`functions/picture.py`) |
-| `chroma1-hd` | generate | Apache 2.0, no safety alignment | 163 s | 11.3 | picked by the AI when FLUX cannot (adult, gore, art styles) |
+| `chroma1-hd` | generate | Apache 2.0, no safety alignment | 163 s | 11.3 | picked by the AI for art styles FLUX cannot do |
 | `qwen-image-edit-2511` | edit (fp8 + Lightning 4 steps) | Apache 2.0 | 61 s | 4.3 | default for edit (owner's pick) |
 
 ## Switch the image model
