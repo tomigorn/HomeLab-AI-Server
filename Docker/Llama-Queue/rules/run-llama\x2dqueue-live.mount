@@ -7,7 +7,8 @@ ConditionPathIsDirectory=/srv/webui/ai-rules/rules
 What=/srv/webui/ai-rules
 Where=/run/llama-queue/live
 Type=none
-Options=bind,ro
+# _netdev: like /srv/webui itself after the network; without it systemd wants it before local-fs.target, finds a loop at boot and drops it
+Options=bind,ro,_netdev
 
 [Install]
 WantedBy=srv-webui.mount
