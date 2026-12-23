@@ -6,7 +6,7 @@ Image generation and editing for the chat (spec `docs/specs/image-generation.md`
 | Part | What |
 |---|---|
 | `comfyui` (`comfyui:v0.49.2`, `image/Dockerfile`: python 3.12 slim, torch 2.14.1 cu130, gcc for Triton's run-time kernels) | only on the internal network `comfy` (`172.30.12.0/24`: ComfyUI `.10`, queue `.2`): no route out, no published port, not on `ai`. uid 10001, `cap_drop: ALL`, `no-new-privileges`, read-only root, `--offline --disable-all-custom-nodes --disable-metadata --disable-assets`, DB in memory, previews off, `--disable-dynamic-vram` (classic loading: 25 instead of 45 s per image) |
-| Weights | `/srv/models/comfyui` (public weights, read-only), 57 GB, downloaded once on the host by `models.sh` (`models.lst`: pinned revisions + sha256) |
+| Weights | `/srv/models/comfyui` (public weights, read-only), 69 GB disk space (SSD), downloaded once on the host by `models.sh` (`models.lst`: pinned revisions + sha256) |
 | RAM only | tmpfs `/work` (inputs, outputs, temp, 4 GB), `/tmp`, `/triton` (Triton's kernel cache: the only writable place that may execute). Open WebUI copies each result into its encrypted volume and links it to the chat; timer `ai-comfy-cleanup` (`cleanup/`, every minute, only while ComfyUI is idle) then removes inputs, outputs and temp files older than 2 min and the job history with the prompts |
 | Image gate (`Docker/Llama-Queue/src/gate.rs`, in the queue container) | Open WebUI's ComfyUI connection (`comfyui-local`, bearer = the llama key). `POST /prompt`: hard block → queued as model `image` (a model switch: running answers finish) → llama unloaded → ComfyUI runs → `/free`, then waits until torch holds < 1 GiB → next chat reloads llama. Allow-list: `/prompt`, `/upload/image`, `/history/<own job>`, `/view` (own outputs), `/ws`, `/object_info`, `/image/check` |
 | Open WebUI | presets **🎨 Image** / **🎨 Image ⚠️ UNCENSORED** (owner only) with the actions 🎨 Generate, 🔁 Improve (review round) and ✏️ Change; the chat AI picks the model per image; README "Open WebUI", row Images |
@@ -17,6 +17,7 @@ Image generation and editing for the chat (spec `docs/specs/image-generation.md`
 | Name | Task | License | Per image in the chat | Wh per image | In use |
 |---|---|---|---|---|---|
 | `flux2-klein-4b` | generate, edit | Apache 2.0 | 25 s / 32 s | 1.2 / 1.3 | default for generate (owner's pick); the AI picks it for edits that restyle the whole image |
+| `z-image-turbo` | generate | Apache 2.0 | ~45 s (2026-12-23) | – | the assistant's painter (`functions/picture.py`) |
 | `chroma1-hd` | generate | Apache 2.0, no safety alignment | 163 s | 11.3 | picked by the AI when FLUX cannot (adult, gore, art styles) |
 | `qwen-image-edit-2511` | edit (fp8 + Lightning 4 steps) | Apache 2.0 | 61 s | 4.3 | default for edit (owner's pick) |
 

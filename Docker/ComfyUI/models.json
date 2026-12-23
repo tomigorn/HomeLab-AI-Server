@@ -152,7 +152,9 @@
         {
           "type": "image",
           "node_ids": [
-            "image"
+            "image",
+            "image2",
+            "image3"
           ],
           "key": "image"
         },
@@ -170,5 +172,50 @@
     "measured": {
       "edit": "61 s/edit, 4.3 Wh"
     }
+  },
+  "z-image-turbo": {
+    "label": "Z-Image-Turbo 6B (Alibaba Tongyi)",
+    "license": "Apache 2.0",
+    "files": [
+      "diffusion_models/z_image_turbo_bf16.safetensors",
+      "text_encoders/qwen_3_4b.safetensors",
+      "vae/ae.safetensors"
+    ],
+    "generate": {
+      "workflow": "workflows/z-image-turbo.generate.json",
+      "nodes": [
+        {
+          "type": "prompt",
+          "node_ids": [
+            "prompt"
+          ],
+          "key": "text"
+        },
+        {
+          "type": "width",
+          "node_ids": [
+            "latent"
+          ],
+          "key": "width"
+        },
+        {
+          "type": "height",
+          "node_ids": [
+            "latent"
+          ],
+          "key": "height"
+        },
+        {
+          "type": "seed",
+          "node_ids": [
+            "sample"
+          ],
+          "key": "seed"
+        }
+      ],
+      "guide": "prompting/z-image-turbo.generate.md",
+      "choose": "Best photos and people, natural light and materials, posters with short text. The first choice for realistic pictures."
+    },
+    "measured": {}
   }
 }
