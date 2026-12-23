@@ -55,9 +55,56 @@ class Order(unittest.TestCase):
 
 class Plan(unittest.TestCase):
     def test_a_usable_plan_or_the_order_as_it_is(self):
-        self.assertEqual(p.read_plan('{"main": 2, "instruction": "Add her from Picture 1"}', 2, "add her"), (2, "Add her from Picture 1"))
+        self.assertEqual(p.read_plan('{"main": 2, "instruction": "Add her from Picture 1"}', 2, "add her"), (2, "Add her from Picture 1", None))
         for text in ('{"main": 5, "instruction": "x"}', '{"main": "2"}', "no", "", None):
-            self.assertEqual(p.read_plan(text, 2, "add her"), (1, "add her"))
+            self.assertEqual(p.read_plan(text, 2, "add her"), (1, "add her", None))
+
+    def test_a_swap_names_who_goes_and_who_comes(self):
+        text = '{"main": 1, "instruction": "x", "swap": {"old": "man with glasses, 2nd from the left", "new": "the woman from Picture 2"}}'
+        self.assertEqual(p.read_plan(text, 2, "x")[2], {"old": "man with glasses, 2nd from the left", "new": "the woman from Picture 2"})
+        tall = '{"main": 1, "instruction": "x", "swap": {"old": "man", "new": "her from Picture 2", "height": "the top of her head reaches his chin"}}'
+        self.assertEqual(p.read_plan(tall, 2, "x")[2]["height"], "the top of her head reaches his chin")
+        self.assertNotIn("height", p.read_plan(tall.replace('"the top of her head reaches his chin"', "null"), 2, "x")[2])
+        for swap in ('null', '{}', '"x"', '{"old": "a man", "new": ""}', '{"old": "a man", "new": "a woman"}', '{"old": 3, "new": "Picture 2"}'):
+            self.assertIsNone(p.read_plan('{"main": 1, "instruction": "x", "swap": %s}' % swap, 2, "x")[2])
+
+
+class Gap(unittest.TestCase):
+    def test_a_box_is_read_or_there_is_none(self):
+        self.assertEqual(p.read_box('```json [{"bbox_2d": [58, 149, 453, 1000], "label": "man"}]```'), [58, 149, 453, 1000])
+        for text in ('{"bbox_2d": [453, 149, 58, 1000]}', '{"bbox_2d": [0, 0, 5, 5]}', '{"bbox_2d": [1, 2, 3]}', "none", "", None):
+            self.assertIsNone(p.read_box(text))
+
+    def test_the_box_follows_the_editors_own_scaling(self):
+        self.assertEqual(p.fitted((1216, 832), [0, 0, 1000, 1000]), ((1248, 832), (0, 0, 1248, 832)))
+        self.assertEqual(p.fitted((1024, 1024), [250, 500, 750, 1000]), ((1024, 1024), (256, 512, 512, 512)))
+        (w, h), (x, y, bw, bh) = p.fitted((3000, 1000), [0, 0, 1000, 1000])
+        self.assertTrue(x >= 0 and y >= 0 and x + bw <= w and y + bh <= h)
+
+    def test_the_old_person_is_cut_out_and_only_the_gap_is_painted(self):
+        entry = {"workflow": {
+            "scale": {"class_type": "FluxKontextImageScale", "inputs": {"image": ["image", 0]}}, "enc": {"class_type": "VAEEncode", "inputs": {"pixels": ["scale", 0]}},
+            "prompt": {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {"image1": ["scale", 0], "image2": ["image2", 0]}},
+            "sample": {"class_type": "KSampler", "inputs": {"latent_image": ["enc", 0]}}, "decode": {"class_type": "VAEDecode", "inputs": {}}, "save": {"class_type": "SaveImage", "inputs": {"images": ["decode", 0]}},
+        }}
+        wf = p.with_gap(entry, (1216, 832), [58, 149, 453, 1000])["workflow"]
+        self.assertEqual((wf["enc"]["inputs"]["pixels"], wf["prompt"]["inputs"]["image1"], wf["prompt"]["inputs"]["image2"]), (["gap", 0], ["gap", 0], ["image2", 0]))
+        self.assertEqual(wf["sample"]["inputs"]["latent_image"], ["room", 0])
+        self.assertEqual(wf[wf["save"]["inputs"]["images"][0]]["inputs"]["destination"], ["scale", 0])
+        self.assertNotIn("gap", entry["workflow"])
+        for node in wf.values():
+            for v in node["inputs"].values():
+                if isinstance(v, list):
+                    self.assertTrue(v[0] in wf or v[0].startswith("image"), v)
+
+    def test_one_person_changes_without_being_cut_out(self):
+        entry = {"workflow": {n: {"class_type": "KSampler" if n == "sample" else "TextEncodeQwenImageEditPlus" if n == "prompt" else n, "inputs": {"image1": ["scale", 0]} if n == "prompt" else {}} for n in ("scale", "enc", "sample", "decode", "save", "prompt")}}
+        wf = p.with_gap(entry, (1216, 832), [58, 149, 453, 1000], cut=False)["workflow"]
+        self.assertNotIn("gap", wf)
+        self.assertEqual((wf["prompt"]["inputs"]["image1"], wf["sample"]["inputs"]["latent_image"], wf["save"]["inputs"]["images"]), (["scale", 0], ["room", 0], ["paste", 0]))
+
+    def test_a_workflow_that_looks_different_is_left_alone(self):
+        self.assertIsNone(p.with_gap({"workflow": {"sample": {"class_type": "KSampler", "inputs": {}}}}, (100, 100), [0, 0, 500, 500]))
 
 
 class Check(unittest.TestCase):
@@ -80,6 +127,7 @@ class Words(unittest.TestCase):
         two = p.legend("Put the laptop on the desk", 2, "Acme Book green", False)
         self.assertIn("Picture 1 is the photo to change", two)
         self.assertIn("Picture 2 shows the real Acme Book green", two)
+        self.assertEqual(p.legend("Replace only the man", 2, None, False, planned=True), "Replace only the man. ".strip())
         new = p.legend("A desk with a laptop", 1, "Acme Book green", True)
         self.assertIn("Picture 1 shows the real Acme Book green", new)
         self.assertNotIn("photo to change", new)
@@ -123,8 +171,10 @@ class Uploads(unittest.TestCase):
 class Run(unittest.TestCase):
     """The tool against stand-ins for Open WebUI and the shared image code."""
 
-    def run_tool(self, method, *args, branch=None, block=False, fail=None, reference=None, readable=True, came_out=(True, ""), rule=lambda *a: True, plan=None, **kw):
+    def run_tool(self, method, *args, branch=None, block=False, fail=None, reference=None, readable=True, came_out=lambda n: (True, ""), rule=lambda *a: True, plan=None, found=None, **kw):
         p.COUNTS.clear()
+        p.TOLD.clear()
+        checks = []
         calls, events = {"check": [], "comfy": [], "look": []}, []
         branch = [user("draw a fox"), made()] if branch is None else branch
 
@@ -167,7 +217,7 @@ class Run(unittest.TestCase):
         async def emit(e):
             events.append(e)
 
-        with mock.patch.dict(sys.modules, mods), mock.patch.object(p, "base", base), mock.patch.object(p, "find_reference", find), mock.patch.object(p, "upright", lambda d, *a: d.decode()), mock.patch.object(p, "check_change", lambda *a: came_out), mock.patch.object(p, "ask_rule", rule), mock.patch.object(p, "plan_pictures", plan or (lambda photos, change, *a: (1, change))):
+        with mock.patch.dict(sys.modules, mods), mock.patch.object(p, "base", base), mock.patch.object(p, "find_reference", find), mock.patch.object(p, "upright", lambda d, *a: d.decode()), mock.patch.object(p, "check_change", lambda *a: checks.append(1) or came_out(len(checks))), mock.patch.object(p, "ask_rule", rule), mock.patch.object(p, "plan_pictures", plan or (lambda photos, change, *a: (1, change, None))), mock.patch.object(p, "locate", lambda photo, what, *a: calls["look"].append(what) or found), mock.patch.object(p, "with_gap", lambda entry, size, box, cut=True: {**entry, "gap" if cut else "inside": box}):
             out = asyncio.run(getattr(p.Tools(), method)(*args, **kw, __user__={"id": "u"}, __request__=None, __event_emitter__=emit, __metadata__={"chat_id": "c", "message_id": "m"}))
         return json.loads(out), calls, events
 
@@ -209,15 +259,86 @@ class Run(unittest.TestCase):
         self.assertIn("Picture 2 shows the real Acme Book green", calls["comfy"][0]["job"]["prompt"])
 
     def test_a_change_that_did_not_come_out_is_said(self):
-        out, _, events = self.run_tool("change_picture", "add her", branch=[user("add her", F1), made()], came_out=(False, "the woman is missing"))
+        out, _, events = self.run_tool("change_picture", "add her", branch=[user("add her", F1), made()], came_out=lambda n: (False, "the woman is missing"))
         self.assertFalse(out["ok"])
         self.assertIn("the woman is missing", out["note"])
         self.assertIn("chat:message:files", [e["type"] for e in events])
 
+    def test_a_failed_change_is_painted_again_with_what_went_wrong(self):
+        out, calls, events = self.run_tool("change_picture", "add her", branch=[user("add her", F1), made()], came_out=lambda n: (n > 1, "the woman is missing"))
+        self.assertTrue(out["ok"])
+        self.assertEqual(len(calls["comfy"]), 2)
+        self.assertIn("the woman is missing", calls["comfy"][1]["job"]["prompt"])
+        self.assertEqual([e["type"] for e in events].count("chat:message:files"), 1)
+
+    def test_a_new_picture_is_painted_once(self):
+        _, calls, _ = self.run_tool("make_picture", "a fox", came_out=lambda n: (False, "x"))
+        self.assertEqual(len(calls["comfy"]), 1)
+
+    def test_asked_again_the_tool_repeats_what_it_said(self):
+        first, _, _ = self.run_tool("change_picture", "add her", branch=[user("add her", F1), made()], came_out=lambda n: (False, "missing"))
+        told = p.TOLD["m"]
+        self.assertFalse(first["ok"])
+        self.assertEqual(json.loads(told), first)
+
     def test_uploads_in_the_wrong_order(self):
-        _, calls, _ = self.run_tool("change_picture", "Add the woman to the group", plan=lambda *a: (2, "Add the woman from Picture 1 to the group in Picture 2"), branch=[user("add her", F1, F2), made()])
+        _, calls, _ = self.run_tool("change_picture", "Add the woman to the group", plan=lambda *a: (2, "Add the woman from Picture 1 to the group in Picture 2", None), branch=[user("add her", F1, F2), made()])
         self.assertEqual(calls["comfy"][0]["source"], [F2, F1])
         self.assertIn("from Picture 2 to the group in Picture 1", calls["comfy"][0]["job"]["prompt"])
+
+    SWAP = staticmethod(lambda *a: (2, "Replace the man in Picture 2 with the woman from Picture 1", {"old": "man with glasses", "new": "the woman from Picture 1"}))
+
+    def test_a_swap_paints_only_where_the_old_person_stood(self):
+        _, calls, _ = self.run_tool("change_picture", "swap", plan=self.SWAP, found=((1216, 832), [1, 2, 300, 400]), branch=[user("swap him", F1, F2), made()])
+        job = calls["comfy"][0]
+        self.assertEqual((calls["look"], job["source"], job["entry"]["gap"]), (["man with glasses"], [F2, F1], [1, 2, 300, 400]))
+        self.assertIn("Put the woman from Picture 2 exactly there", job["job"]["prompt"])
+        self.assertNotIn("Replace", job["job"]["prompt"])
+
+    def test_a_swap_is_planned_whatever_the_model_says_about_an_earlier_picture(self):
+        kw = {"onto": "previous", "plan": self.SWAP, "found": ((1216, 832), [1, 2, 300, 400])}
+        _, calls, _ = self.run_tool("change_picture", "swap", branch=[user("swap him", F1, F2), made()], **kw)
+        self.assertEqual((calls["comfy"][0]["source"], "gap" in calls["comfy"][0]["entry"]), ([F2, F1], True))
+
+    def test_the_picture_before_stays_the_one_that_is_changed(self):
+        before = [user("draw a group"), made(F3), user("swap him for her", F1), made()]
+        _, calls, _ = self.run_tool("change_picture", "swap", onto="previous", plan=self.SWAP, found=((1216, 832), [1, 2, 300, 400]), branch=before)
+        self.assertEqual((calls["comfy"][0]["source"], "gap" in calls["comfy"][0]["entry"]), ([F3, F1], False))
+        right = lambda *a: (1, "Replace the man in Picture 1 with her from Picture 2", {"old": "man", "new": "her from Picture 2"})
+        _, calls, _ = self.run_tool("change_picture", "swap", onto="previous", plan=right, found=((1216, 832), [1, 2, 300, 400]), branch=before)
+        self.assertEqual((calls["comfy"][0]["source"], "gap" in calls["comfy"][0]["entry"]), ([F3, F1], True))
+
+    TALL = staticmethod(lambda *a: (1, "x", {"old": "man", "new": "the woman from Picture 2", "height": "the top of her head reaches his chin"}))
+
+    def test_a_wanted_height_is_set_in_a_second_pass_on_the_swapped_picture(self):
+        kw = {"plan": self.TALL, "found": ((1216, 832), [1, 2, 300, 400]), "branch": [user("swap him, she is 155 cm", F1, F2), made()]}
+        out, calls, events = self.run_tool("change_picture", "swap", **kw)
+        first, second = calls["comfy"]
+        self.assertTrue(out["ok"])
+        self.assertEqual((first["source"], second["source"], "gap" in second["entry"]), ([F1, F2], [F3], False))
+        self.assertIn("the top of her head reaches his chin", second["job"]["prompt"])
+        self.assertNotIn("Picture 2", second["job"]["prompt"])
+        self.assertEqual([e["type"] for e in events].count("chat:message:files"), 1)
+
+    def test_a_height_that_did_not_come_out_keeps_the_swap_and_is_said(self):
+        kw = {"plan": self.TALL, "found": ((1216, 832), [1, 2, 300, 400]), "branch": [user("swap him, she is 155 cm", F1, F2), made()]}
+        out, _, events = self.run_tool("change_picture", "swap", came_out=lambda n: (n == 1, "same height"), **kw)
+        self.assertTrue(out["ok"])
+        self.assertIn("height", out["note"])
+        self.assertIn("chat:message:files", [e["type"] for e in events])
+
+    def test_a_swap_without_a_place_goes_the_normal_way(self):
+        _, calls, _ = self.run_tool("change_picture", "swap", plan=self.SWAP, branch=[user("swap him", F1, F2), made()])
+        self.assertNotIn("gap", calls["comfy"][0]["entry"])
+        self.assertIn("Replace the man in Picture 1", calls["comfy"][0]["job"]["prompt"])
+
+    def test_new_clothes_for_one_stay_inside_their_outline(self):
+        kw = {"branch": [user("a jacket for her", F1), made()], "found": ((1216, 832), [1, 2, 300, 400])}
+        _, calls, _ = self.run_tool("change_picture", "black jacket for the woman with red hair", only="the woman with red hair", **kw)
+        self.assertEqual((calls["look"], calls["comfy"][0]["entry"].get("inside")), (["the woman with red hair"], [1, 2, 300, 400]))
+        self.assertIn("black jacket", calls["comfy"][0]["job"]["prompt"])
+        _, calls, _ = self.run_tool("change_picture", "remove the car", **kw)
+        self.assertNotIn("inside", calls["comfy"][0]["entry"])
 
     def test_the_time_is_kept_for_the_line_under_the_answer(self):
         p.MADE.clear()

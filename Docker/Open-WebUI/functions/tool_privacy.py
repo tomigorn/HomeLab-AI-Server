@@ -1,6 +1,6 @@
 """
 title: Privacy for tools
-description: Before a tool call leaves the box, every text in its arguments goes through web-fetch's query rules (/scrub: mail, phone, IBAN, keys, IP and street addresses, measured health values, dates of birth, ages). Covers every tool, also future ones, except the local date and calculator. Fails closed: without the rules the call is not made.
+description: Before a tool call leaves the box, every text in its arguments goes through web-fetch's query rules (/scrub: mail, phone, IBAN, keys, IP and street addresses, measured health values, dates of birth, ages). Covers every tool, also future ones, except the local date and calculator; of the picture tools only the web look-up. Fails closed: without the rules the call is not made.
 version: 1.0.0
 """
 
@@ -19,6 +19,8 @@ WEB_FETCH = "http://172.30.10.20:8088/scrub"
 TIMEOUT = 10
 # tools that never send anything out
 LOCAL_TOOLS = {"calculate", "current_datetime"}
+# tools of which only these arguments go out; the rest (a height in a picture wish) stays here and stays whole
+OUTGOING = {"make_picture": {"look_up"}, "change_picture": {"look_up"}}
 REFUSED = "The privacy check is not available, so the tool call was not made. Tell the user; do not guess."
 
 
@@ -70,7 +72,8 @@ async def _updated(fn):
 
 def _guard(name: str, fn, emit):
     async def guarded(**kwargs):
-        texts = []
+        texts, here = [], {k: v for k, v in kwargs.items() if name in OUTGOING and k not in OUTGOING[name]}
+        kwargs = {k: v for k, v in kwargs.items() if k not in here}
         _strings(kwargs, texts)
         removed = 0
         if texts:
@@ -85,7 +88,7 @@ def _guard(name: str, fn, emit):
         if removed and emit:
             noun = "detail" if removed == 1 else "details"
             await emit({"type": "status", "data": {"description": f"🔒 {removed} private {noun} removed before {name} left", "done": True}})
-        return await (await _updated(fn))(**kwargs)
+        return await (await _updated(fn))(**kwargs, **here)
 
     guarded.__privacy_guarded__ = True
     return guarded

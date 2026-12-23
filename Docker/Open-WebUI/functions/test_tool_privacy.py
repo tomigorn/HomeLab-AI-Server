@@ -101,6 +101,16 @@ class Privacy(unittest.TestCase):
         self.call("some_new_tool", text="mail max@example.com", items=["max@example.com x"], n=3)
         self.assertEqual(self.calls.seen, [("some_new_tool", {"text": "mail", "items": ["x"], "n": 3})])
 
+    def test_of_a_picture_wish_only_the_web_look_up_goes_through_the_rules(self):
+        self.assertEqual(tool_privacy.OUTGOING, {"make_picture": {"look_up"}, "change_picture": {"look_up"}})
+        FakeScrub.seen.clear()
+        calls = Calls()
+        tools = {"change_picture": calls.tool("change_picture")}
+        asyncio.run(Filter().request({}, __metadata__={"tools": tools}))
+        asyncio.run(tools["change_picture"]["callable"](change="she is 155 cm, card for max@example.com", look_up="lamp max@example.com"))
+        self.assertEqual(calls.seen, [("change_picture", {"change": "she is 155 cm, card for max@example.com", "look_up": "lamp"})])
+        self.assertEqual([b["texts"] for _, _, b in FakeScrub.seen], [["lamp max@example.com"]])
+
     def test_wrapped_once(self):
         self.run_filter()
         self.run_filter()
