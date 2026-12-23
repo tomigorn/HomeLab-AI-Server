@@ -1,6 +1,6 @@
 # Chat UX: one assistant, tools work by themselves
 
-Status: 🔨 live for everyone since 2026-12-23 (owner). Status pill only while waiting, warning banner gone, swapping and adding people (2026-12-23). Next: time estimate for a picture.
+Status: 🔨 live for everyone since 2026-12-23 (owner). Status pill only while waiting, warning banner gone, swapping and adding people (2026-12-23). Next: calmer chat page.
 
 ## Goal
 Open the chat, type, done. No choosing between presets that differ only in settings; search, links and images happen inside the same chat, like in ChatGPT.
@@ -92,7 +92,7 @@ All people in the tests are invented.
 | Contested politics and history, every country | ✅ Navalny, Gujarat 2002: names and court findings now right (from memory they were wrong) |
 | Specs, dates, models, versions, prices | ✅ RTX 3060, Gotthard |
 | Law, each rule with its level (EU, federal, canton, municipality) | ⚠️ levels kept apart, right articles; but one wrong penalty (Art. 114 StGB) and one answer from advice sites only |
-| Pictures of real things: always from a real photo, never from a description; people only from uploads | ✅ Bernese mountain dog, Vespa; ⚠️ Zytglogge: no photo found, said so |
+| Pictures of real things: always from a real photo, never from a description; people only from uploads | ✅ Bernese mountain dog, Vespa; ✅ Zytglogge since the image engines |
 
 Everyday questions: normal and uncensored model equal, 30 of 30 (`scripts/bench/chat-compare`).
 
@@ -101,8 +101,12 @@ Everyday questions: normal and uncensored model equal, 30 of 30 (`scripts/bench/
 - The old Qwen4 entries are hidden, not off: chats begun with them go on (checked as a plain user).
 - Friends' guide updated: "Using the chat", What's new.
 
-## Queued next (owner 2026-12-23, after the picture improvements)
-- **Time estimate for a picture, in the chat**: before and while it is made, say how long it will take, including the wait for other chats that are already running ("about 4 minutes: 1 for the chats before you, 3 for the picture"). Numbers from the queue (`/ai-status`: running, waiting, `wait_s`) and the measured times per kind (new, change, change with a second photo, second try); counts down or is corrected when it changes.
+## Time estimate, uploads, tools (2026-12-23)
+- Status line of a picture: "ready around 21:17 (about 3 min, 1 of them for other chats)": counts from the queue (`/queue/status`), times learnt from the last ten pictures of each kind (`picture.py`, in memory). A second try gives a new time.
+- Reference photos come from image engines (Flickr, Openverse, Unsplash, Bing Images, Wikimedia Commons), before only preview pictures of web pages: Zytglogge ✅.
+- Photos from outside the home network vanished before the upload: the strict `connect-src` of the direct route blocked `data:` (fastpi repo, Traefik `ai-direct.yml`) ✅.
+- Every chat has web search, link reading and the everyday tools; Assistant and Uncensored also the picture tool.
+- The short line under the answer everywhere.
 
 ## What bothers the owner most (2026-12-23), so it comes first
 1. The whole thing feels clunky.
