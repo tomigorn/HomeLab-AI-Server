@@ -1,0 +1,67 @@
+# Chat UX: one assistant, tools work by themselves
+
+Status: 📋 draft 2026-12-23, waits for the owner's answers. First step done: [model list](archive/chat-model-list.md).
+
+## Goal
+Open the chat, type, done. No choosing between presets that differ only in settings; search, links and images happen inside the same chat, like in ChatGPT.
+
+## What ChatGPT does (help pages read 2026-12-23)
+| Topic | There |
+|---|---|
+| Models | a short list; how long it thinks is a level set at the message box, not a separate model; it can raise the level itself or suggest it |
+| Web search | automatic when current facts help; can be forced with + → Web search; sources as citations and a "Sources" list |
+| Images | in the normal chat by asking, or from an Images page; changed by describing the change or by marking an area |
+
+## The others (looked up 2026-12-23; ? = no reliable source found)
+| | Choosing | Search | Worth copying |
+|---|---|---|---|
+| Claude | model name below the box, effort level behind it | no switch, searches when it helps | one + menu for everything else |
+| Gemini | named models plus a thinking level (Standard / Extended); free users reportedly only "Auto" | ? | thinking moved from a model to a setting |
+| Copilot | "Smart" decides fast or deep by itself; Think Deeper by hand | own mode | modes named by what they do; uploaded and generated images are edited by asking |
+| Perplexity | "Best" picks the model, Pro Search applied automatically | always the core | numbered sources in the text |
+| Mistral | Fast / Think switch | ? | two words, no model names |
+
+Common line: automatic by default, one simple level for "think more", model names out of the way, tools without extra steps. Guidance (NN/g): suggestions as buttons, specific to the task; follow-up suggestions; keep the start of a long answer in view.
+
+## Today
+- Picker: up to 8 entries, 4 of them the same weights with other settings.
+- Images: own chat entry, the model writes a visible prompt block, then the buttons 🎨 Generate, 🔁 Improve, ✏️ Change.
+- Extras in and around an answer: speed line, code hint box, red caution box, Keep/Release, status pill, banner.
+- Measured (default-chat spec): thinking budget 1,024 and 8,192 gave the same quality and time on the test set, so Deep and Code are hardly worth own entries.
+
+## Proposal
+| # | Part | Change |
+|---|---|---|
+| 1 | Picker | one entry "Assistant" (Qwen4) for everyone; "Uncensored" for all `ai-users` (owner 2026-12-23; other weights, so it stays an entry); Deep, Code, Image, Flash-Next, Laguna leave the picker |
+| 2 | Thinking | switch "Think longer" at the message box (a filter with a toggle), off by default: 1,024 → 8,192 |
+| 3 | Code | the code helper skill in the normal chat does it; bigger tasks keep the hint |
+| 4 | Images | the assistant calls an image tool itself: "draw …" makes one, "make the sky darker" or an uploaded photo plus a wish edits; the prompt is folded away; no blocks, no three buttons |
+| 5 | Search, links | stay automatic; one short status line while working; sources at the end; own switch to force a search |
+| 6 | Around the answer | speed numbers only behind the ⓘ; boxes only when they matter; the pill only when there is a wait |
+| 7 | Start page | 4 example prompts (question, search, image, text), name and logo in the Holy Grail look |
+
+| 8 | Wording | names by purpose, no "Qwen4 35B", tokens or budgets for friends |
+| 9 | Follow-ups | 2–3 buttons under an answer; Open WebUI has this built in, runs on the small CPU model (check its quality first) |
+| 10 | Questions back | the built-in `ask_user` tool instead of questions in the text; check how it looks |
+| 11 | Waiting | say what happens and how long: "waking the server, about 3 min", "painting, about 25 s" |
+
+## Must stay
+The hard block for images (gate, and the check of the chat's own messages, which today sits in the 🎨 button and has to move into the tool), search only through the Web-VPN, privacy filter for tools, deletion rules, GPU taking turns.
+
+## Checked in the source of 0.14.1
+- One built-in tool `generate_image` makes and edits images (`image_urls`). It needs: image generation or editing on, the model's image capability, the category on for the model, the image switch of the chat, the user's permission. Built-in tools are off here on purpose; categories can be switched per model.
+- The code knows "router" models (one entry, several models behind it): look at it before writing anything of our own.
+- A filter with `toggle` appears as a switch at the message box.
+- An inactive base model leaves the picker.
+
+## To try first (one evening, owner-only preset)
+Does Qwen4 call the image tool reliably (20 prompts EN/DE: make, edit, and no image when none is wanted)? Does llama → ComfyUI → llama work in the middle of an answer? If not: keep a "Create image" switch at the message box.
+
+## Order
+1. Clickable mock-up of the start page, picker and an image chat; the owner picks.
+2. Picker, thinking switch, less clutter (settings and filters only).
+3. Image tool, after the trial.
+4. Wiki pages for friends.
+
+## Open questions
+See the owner's chat of 2026-12-23: mock-up first, images for friends, what bothers most.
