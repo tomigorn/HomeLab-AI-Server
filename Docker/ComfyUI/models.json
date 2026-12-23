@@ -132,11 +132,13 @@
     }
   },
   "qwen-image-edit-2511": {
-    "label": "Qwen-Image-Edit-2511 (Alibaba Qwen, fp8 + Lightning 4 steps)",
+    "label": "Qwen-Image-Edit-2511 (Alibaba Qwen, fp8 + Lightning 8 steps)",
     "license": "Apache 2.0",
     "files": [
-      "diffusion_models/qwen_image_edit_2511_fp8_e4m3fn_scaled_lightning_comfyui_4steps_v1.0.safetensors",
+      "diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors",
+      "loras/Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors",
       "text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+      "checkpoints/sam3.1_multiplex_fp16.safetensors",
       "vae/qwen_image_vae.safetensors"
     ],
     "edit": {
@@ -167,10 +169,10 @@
         }
       ],
       "guide": "prompting/qwen-image-edit-2511.edit.md",
-      "choose": "About 1 min. Precise local changes that keep everything else and the person's identity: replace or add an object, change clothing, background swap, edit or translate text in the image."
+      "choose": "About 1.5 to 2 min. Precise local changes that keep everything else and the person's identity: replace or add an object, change clothing, background swap, edit or translate text in the image."
     },
     "measured": {
-      "edit": "61 s/edit, 4.3 Wh"
+      "edit": "92 s, 135 s with a second photo"
     }
   },
   "z-image-turbo": {
@@ -216,6 +218,8 @@
       "guide": "prompting/z-image-turbo.generate.md",
       "choose": "Best photos and people, natural light and materials, posters with short text. The first choice for realistic pictures."
     },
-    "measured": {}
+    "measured": {
+      "generate": "45 s"
+    }
   }
 }

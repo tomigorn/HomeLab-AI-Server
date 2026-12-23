@@ -1,0 +1,17 @@
+[Unit]
+Description=Read the picture models into RAM after boot, so the first picture does not wait for the SSD
+RequiresMountsFor=/srv/models
+After=docker.service open-webui-start.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ai-picture-warm
+Nice=19
+IOSchedulingClass=idle
+ProtectSystem=strict
+ProtectHome=true
+PrivateNetwork=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

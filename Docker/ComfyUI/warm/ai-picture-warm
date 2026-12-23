@@ -1,0 +1,8 @@
+#!/bin/sh
+# Reads the files of the models the assistant uses (page cache only, given back when programs need memory). Waits first: the chat model loads before.
+sleep "${WARM_WAIT:-150}"
+cd /srv/models/comfyui || exit 1
+for f in text_encoders/qwen_3_4b.safetensors diffusion_models/z_image_turbo_bf16.safetensors vae/ae.safetensors text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors loras/Qwen-Image-Edit-2511-Lightning-8steps-V1.0-bf16.safetensors vae/qwen_image_vae.safetensors checkpoints/sam3.1_multiplex_fp16.safetensors; do
+  [ -f "$f" ] && cat "$f" > /dev/null
+done
+exit 0
