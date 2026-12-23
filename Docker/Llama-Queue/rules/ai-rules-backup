@@ -1,0 +1,20 @@
+#!/bin/sh
+# A new version of the private picture rules on the second encrypted disk, only when something changed; keeps the newest 30.
+set -eu
+umask 077
+SRC="${SRC:-/srv/webui/ai-rules}"
+MOUNT="${MOUNT:-/srv/bulk}"
+DEST="${DEST:-$MOUNT/ai/rules-backup}"
+KEEP="${KEEP:-30}"
+[ -n "${TEST:-}" ] || { mountpoint -q /srv/webui && mountpoint -q "$MOUNT"; } || { echo "encrypted disk not mounted, no backup" >&2; exit 1; }
+[ -d "$SRC/rules" ] || { echo "no rules in $SRC, no backup" >&2; exit 1; }
+mkdir -p "$DEST"
+last=$(ls -1d "$DEST"/20* 2>/dev/null | tail -1 || true)
+if [ -n "$last" ] && diff -rq "$SRC" "$last" > /dev/null; then echo "unchanged since $(basename "$last")"; exit 0; fi
+rm -rf "$DEST/.new"
+cp -a "$SRC" "$DEST/.new"
+diff -rq "$SRC" "$DEST/.new" > /dev/null || { echo "copy differs" >&2; exit 1; }
+name=$(date +%Y-%m-%d_%H%M%S)
+mv "$DEST/.new" "$DEST/$name"
+ls -1d "$DEST"/20* | head -n "-$KEEP" | while read -r d; do rm -rf "$d"; done
+echo "saved $name"

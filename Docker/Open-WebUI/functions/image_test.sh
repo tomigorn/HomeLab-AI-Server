@@ -10,7 +10,7 @@ if [ "${1:-}" = prompts ]; then
   exit
 fi
 # the test cases are private and only on ai-server
-blocked=$(ssh ai-server-direct sudo cat /etc/llama-queue/tests/cases.toml | python3 -c 'import base64,sys,tomllib;print(base64.b64encode(tomllib.loads(sys.stdin.read())["e2e"]["blocked"].encode()).decode())')
+blocked=$(ssh ai-server-direct sudo cat /srv/webui/ai-rules/tests/cases.toml | python3 -c 'import base64,sys,tomllib;print(base64.b64encode(tomllib.loads(sys.stdin.read())["e2e"]["blocked"].encode()).decode())')
 trap 'run cleanup | tail -1' EXIT
 fail=0
 res=$(run setup "$blocked" | grep '^{')

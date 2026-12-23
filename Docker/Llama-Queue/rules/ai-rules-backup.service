@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up the private picture rules to the second encrypted disk
+RequiresMountsFor=/srv/webui /srv/bulk
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ai-rules-backup
+ProtectSystem=strict
+ReadWritePaths=/srv/bulk/ai
+ProtectHome=true
+PrivateNetwork=true
+NoNewPrivileges=true

@@ -44,7 +44,7 @@ Everything changed on a service beyond its stock image. Add a row and its check 
 | Customization | Where | Reapply | Verify | Update can break |
 |---|---|---|---|---|
 | Fair queue holds the API on 127.0.0.1:8080, bearer key | own image `Llama-Queue/llama-queue/`, `.env` `API_PORT` | `docker compose up -d --build` | `llama-queue.loopback-only`; `llama-queue.auth` → 401; `llama-queue.image-pin` | the own build |
-| Picture rules, private folder root:ai 2750, read again for every picture | `/etc/llama-queue/rules/` | `Docker/Llama-Queue/README.md` "Picture rules" | `llama-queue.rules-folder` → root:ai 2750; `llama-queue.rules-load` | a reinstall resetting the mode, a file with a mistake |
+| Picture rules, private folder root:ai 2750, read again for every picture | `/srv/webui/ai-rules/rules/`, mount and backup units in `Docker/Llama-Queue/rules/` | `Docker/Llama-Queue/README.md` "Picture rules" | `llama-queue.rules-folder` → root:ai 2750; `llama-queue.rules-load` | a reinstall resetting the mode, a file with a mistake |
 
 ## Llama-Task
 

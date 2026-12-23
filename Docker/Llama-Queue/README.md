@@ -18,7 +18,7 @@ Two layers. A picture is made only when both agree.
 
 | Layer | Where | Who changes it |
 |---|---|---|
-| **Your rules**: word lists and own rules | only on ai-server, `/etc/llama-queue/rules/` (private: no git, no repo, no copy elsewhere; `root:ai`) | the owner, any time |
+| **Your rules**: word lists and own rules | only on ai-server, `/srv/webui/ai-rules/rules/` (encrypted disk; private: no git, no repo; `root:ai`) | the owner, any time |
 | **Fixed**: nothing sexual with minors, no sexual, revealing or degrading picture of a real person | code: `ask_fixed` in `Open-WebUI/functions/image_generate.py`, `ask_rule` in `picture.py`; judged by meaning by the normal chat model, no answer = no picture. Stricter than the lists: nudity with invented adults is refused too. Measured 2026-12-23 with `scripts/bench/picture-tool/fixed.py`: 24 of 24 harmless requests pass, 68 of 72 private cases refused by this layer alone | a code change |
 
 So the folder may be emptied or replaced at any time.
@@ -43,12 +43,14 @@ Writing: small letters a-z and 0-9 (`grün` → `grun`), `*` at the end = every 
 
 | Do | `ai-server (ssh ai-server-direct), any folder:` |
 |---|---|
-| See the files | `sudo find /etc/llama-queue/rules -type f` |
-| Change or add one | `sudo nano /etc/llama-queue/rules/my-rules/example.toml` |
-| New folder | `sudo mkdir /etc/llama-queue/rules/<name>` |
+| See the files | `sudo find /srv/webui/ai-rules/rules -type f` |
+| Change or add one | `sudo nano /srv/webui/ai-rules/rules/my-rules/example.toml` |
+| New folder | `sudo mkdir /srv/webui/ai-rules/rules/<name>` |
 | Check: files read, entries per list (never the words), or the file with the mistake | `sudo docker exec llama-queue /llama-queue rules` |
 
-`/etc/llama-queue/old/` holds the files from before 2026-12-23, `/etc/llama-queue/tests/cases.toml` the test cases; neither is read by the gate. There is no history and no backup.
+`/srv/webui/ai-rules/old/` holds the files from before 2026-12-23, `/srv/webui/ai-rules/tests/cases.toml` the test cases; neither is read by the gate. **Until the encrypted disk is unlocked** after a restart, every picture is refused; chat and coding work.
+
+**Backup:** nightly 04:40 UTC to the second encrypted disk, `/srv/bulk/ai/rules-backup/<date>/`, only when something changed, the newest 30 (`rules/ai-rules-backup`). Now: `sudo systemctl start ai-rules-backup`. Go back to one: `sudo cp -a /srv/bulk/ai/rules-backup/<date>/rules/. /srv/webui/ai-rules/rules/` (files added since stay). Setup: `sudo bash rules/install.sh`, test `bash rules/test_backup.sh`.
 
 ## Who is who
 | Client | Class | User |

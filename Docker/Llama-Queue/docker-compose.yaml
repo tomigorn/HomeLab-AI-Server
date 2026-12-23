@@ -27,11 +27,12 @@ services:
       COMFY_URL: http://172.30.12.10:8188
       IMAGE_LISTEN: 0.0.0.0:8188
       # folder with the owner's private rule files, outside the repo, read again for every picture; missing or bad = every image request refused
-      IMAGEBLOCK_RULES: /config/rules
+      IMAGEBLOCK_RULES: /config/private/live/rules
     volumes:
       - ${LLAMA_KEY_FILE}:/run/secrets/api-keys:ro # leak-check: ok
       - ${MODELS_INI}:/config/models.ini:ro
-      - ${IMAGEBLOCK_RULES_DIR}:/config/rules:ro
+      # rslave: the encrypted disk is unlocked after the container starts, its mount then appears inside; until then every picture is refused
+      - ${IMAGEBLOCK_RULES_DIR}:/config/private:ro,rslave
     ports:
       - ${API_PORT}:8080
     read_only: true

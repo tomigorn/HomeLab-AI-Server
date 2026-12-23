@@ -1,0 +1,13 @@
+[Unit]
+Description=Private picture rules from the encrypted disk, for llama-queue
+RequiresMountsFor=/srv/webui
+ConditionPathIsDirectory=/srv/webui/ai-rules/rules
+
+[Mount]
+What=/srv/webui/ai-rules
+Where=/run/llama-queue/live
+Type=none
+Options=bind,ro
+
+[Install]
+WantedBy=srv-webui.mount
