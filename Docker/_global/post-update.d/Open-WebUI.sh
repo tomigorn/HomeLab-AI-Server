@@ -83,6 +83,7 @@ async def main():
 asyncio.run(main())
 PY
 )
+  check picker.set-default-class '^[1-9][0-9]*$' "$(docker exec open-webui grep -rlE 'text-\[0\.65rem\][^"]*underline-offset-2' $B 2>/dev/null | grep -vc '\.map$')"
   # every entry of the chat's model picker has its info text; the planner and the unused model stay out of the chat (chat_models.py)
   check open-webui.model-picker '^described, off: 2$' "$(docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - 2>/dev/null <<'PY'
 import asyncio

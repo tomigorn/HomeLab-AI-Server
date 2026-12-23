@@ -46,6 +46,9 @@ NOT_IN_CHAT = {
     "laguna-s-2.1": "Not for the chat: tested, not used.",
 }
 
+# the default model is set on the server for everyone (DEFAULT_MODELS); admins see the button regardless, custom.css hides it for them
+HIDDEN_CONTROLS = {"models.set_default": False}
+
 
 def chat_meta(meta: dict | None) -> dict:
     meta = dict(meta or {})
@@ -147,6 +150,10 @@ async def main(skills_dir):
 
     bare = [x["id"] for x in call(token, "GET", "/models/all") if x.get("is_active") and not (x.get("meta") or {}).get("description")]
     print("active models without a description:", bare or "none")
+
+    seen = (call(token, "GET", "/configs/namespace/ui") or {})
+    visibility = {**(seen.get("ui.visibility") or seen.get("visibility") or {}), **HIDDEN_CONTROLS}
+    print("hidden controls:", [k for k, v in call(token, "POST", "/configs/interface/visibility", {"visibility": visibility})["visibility"].items() if not v])
 
     cfg = call(token, "GET", "/configs/models")
     cfg["DEFAULT_MODEL_METADATA"] = chat_meta(cfg.get("DEFAULT_MODEL_METADATA"))

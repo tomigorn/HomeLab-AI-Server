@@ -139,9 +139,9 @@ async def update_presets(token, owner, valves):
 
     lines = ["users may use the image button: " + str(lock_users(token))]
     access = grants(token, owner.id)
-    base_meta = call(token, "GET", "/models/model?id=" + urllib.parse.quote(MAIN))["meta"]
+    metas = {base: call(token, "GET", "/models/model?id=" + urllib.parse.quote(base))["meta"] for base in (MAIN, UNCENSORED)}
     for pid in PRESETS:
-        form = preset_form(pid, base_meta, access, system_for(valves))
+        form = preset_form(pid, metas[MAIN], access, system_for(valves), icon=metas[PRESETS[pid]["base"]].get("profile_image_url"))
         if call(token, "GET", "/models/model?id=" + urllib.parse.quote(pid)) is None:
             call(token, "POST", "/models/create", form)
         else:
@@ -155,11 +155,13 @@ async def update_presets(token, owner, valves):
     return lines
 
 
-def preset_form(pid, base_meta, access, system=SYSTEM):
+def preset_form(pid, base_meta, access, system=SYSTEM, icon=None):
     p = PRESETS[pid]
     meta = {k: v for k, v in (base_meta or {}).items() if k in ("builtinTools", "capabilities", "profile_image_url")}
     meta["builtinTools"] = {k: False for k in (meta.get("builtinTools") or {})}
     meta["capabilities"] = {**(meta.get("capabilities") or {}), "builtin_tools": False, "vision": True, "image_generation": False}
+    if icon:
+        meta["profile_image_url"] = icon
     meta.update(description=p["description"], actionIds=list(p["actions"]), filterIds=[HINT_FN], toolIds=[], skillIds=[])
     params = {"system": system, "custom_params": {"reasoning_budget_tokens": 1024}}  # leak-check: ok
     return {"id": pid, "base_model_id": p["base"], "name": p["name"], "meta": meta, "params": params, "access_grants": access, "is_active": True}

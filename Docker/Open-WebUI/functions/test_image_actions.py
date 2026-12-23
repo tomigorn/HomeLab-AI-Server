@@ -348,5 +348,13 @@ class Stored(unittest.TestCase):
         self.assertTrue(seen.get("saved"))
 
 
+class PresetIcon(unittest.TestCase):
+    def test_a_preset_carries_the_icon_of_its_own_model(self):
+        import image_setup as s
+
+        self.assertEqual(s.preset_form("image-uncensored", {}, [], icon="data:image/png;base64,eA==")["meta"]["profile_image_url"], "data:image/png;base64,eA==")
+        self.assertNotIn("profile_image_url", s.preset_form("image", {}, [])["meta"])
+
+
 if __name__ == "__main__":
     unittest.main()
