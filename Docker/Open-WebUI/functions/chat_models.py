@@ -1,6 +1,6 @@
 # Runs inside the open-webui container: the default chat setup through Open WebUI's own API, idempotent (spec docs/specs/default-chat.md).
 # Skills from skills/*.md (read by everyone); main and uncensored: short thinking, the tools, the skills, native function calling, every built-in tool off;
-# the presets Qwen4 Deep and Qwen4 Code on the same weights; the defaults for future models (tools and skills; the filters are global).
+# the presets Qwen4 Deep and Qwen4 Code on the same weights; the router models nobody picks in the chat switched off (the API keeps them); the defaults for future models (tools and skills; the filters are global).
 # Usage: python chat_models.py <skills dir>
 import asyncio
 import json
@@ -40,6 +40,12 @@ PRESETS = {
     ),
 }
 
+MAIN_DESCRIPTION = "The everyday model: quick answers, web search, reads links and pictures. Start here."
+NOT_IN_CHAT = {
+    "qwen3.8-flash-next": "Not for the chat: the planner of the coding tools, reached through the API.",
+    "laguna-s-2.1": "Not for the chat: tested, not used.",
+}
+
 
 def chat_meta(meta: dict | None) -> dict:
     meta = dict(meta or {})
@@ -65,6 +71,10 @@ def preset_form(pid: str, base_meta: dict) -> dict:
     if p["system"]:
         params["system"] = p["system"]
     return {"id": pid, "base_model_id": MAIN, "name": p["name"], "meta": meta, "params": params, "access_grants": EVERYONE_READS, "is_active": True}
+
+
+def off_form(mid: str) -> dict:
+    return {"id": mid, "base_model_id": None, "name": mid, "meta": {"description": NOT_IN_CHAT[mid]}, "params": {}, "access_grants": [], "is_active": False}
 
 
 def read_skill(path: str) -> tuple[str, str, str]:
@@ -114,6 +124,8 @@ async def main(skills_dir):
     for mid in (MAIN, UNCENSORED):
         m = model(token, mid)
         m["meta"], m["params"] = chat_meta(m["meta"]), chat_params(m.get("params"), CHAT_BUDGET)
+        if mid == MAIN:
+            m["meta"]["description"] = MAIN_DESCRIPTION
         call(token, "POST", "/models/model/update", m)
         m = model(token, mid)
         print(mid, "tools", m["meta"]["toolIds"], "skills", m["meta"]["skillIds"], "params", m["params"])
@@ -128,6 +140,13 @@ async def main(skills_dir):
         call(token, "POST", "/models/model/access/update", {"id": pid, "access_grants": EVERYONE_READS})
         m = model(token, pid)
         print(pid, m["name"], "base", m["base_model_id"], "active", m["is_active"], "budget", m["params"]["custom_params"]["reasoning_budget_tokens"], "tools", m["meta"]["toolIds"])
+
+    for mid in NOT_IN_CHAT:
+        call(token, "POST", "/models/create" if model(token, mid) is None else "/models/model/update", off_form(mid))
+        print(mid, "active", model(token, mid)["is_active"])
+
+    bare = [x["id"] for x in call(token, "GET", "/models/all") if x.get("is_active") and not (x.get("meta") or {}).get("description")]
+    print("active models without a description:", bare or "none")
 
     cfg = call(token, "GET", "/configs/models")
     cfg["DEFAULT_MODEL_METADATA"] = chat_meta(cfg.get("DEFAULT_MODEL_METADATA"))

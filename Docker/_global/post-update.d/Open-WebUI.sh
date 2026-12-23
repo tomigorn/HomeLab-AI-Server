@@ -83,6 +83,18 @@ async def main():
 asyncio.run(main())
 PY
 )
+  # every entry of the chat's model picker has its info text; the planner and the unused model stay out of the chat (chat_models.py)
+  check open-webui.model-picker '^described, off: 2$' "$(docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - 2>/dev/null <<'PY'
+import asyncio
+from open_webui.models.models import Models
+async def main():
+    rows = await Models.get_all_models()
+    bare = [m.id for m in rows if m.is_active and not m.meta.model_dump().get("description")]
+    off = [m.id for m in rows if m.id in ("qwen3.8-flash-next", "laguna-s-2.1") and not m.is_active]
+    print(f"no info text: {bare}" if bare else "described", f"off: {len(off)}", sep=", ")
+asyncio.run(main())
+PY
+)"
   check open-webui.loopback-only '^8080/tcp -> 127\.0\.0\.1:[0-9]+$' "$(docker port open-webui | xargs)"
   check open-webui.data-encrypted '^/dev/mapper/open-webui$' "$(findmnt -n -o SOURCE /srv/webui)"
   check open-webui.image-pin '^same ' "$(pinned_image open-webui)"

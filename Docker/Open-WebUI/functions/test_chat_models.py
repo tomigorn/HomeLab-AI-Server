@@ -1,7 +1,7 @@
 import os
 import unittest
 
-from chat_models import CHAT_BUDGET, DEEP_BUDGET, PRESETS, SKILLS, TOOLS, chat_meta, chat_params, preset_form, read_skill
+from chat_models import CHAT_BUDGET, DEEP_BUDGET, MAIN_DESCRIPTION, NOT_IN_CHAT, PRESETS, SKILLS, TOOLS, chat_meta, chat_params, off_form, preset_form, read_skill
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUILTIN = {"knowledge": True, "skills": True, "time": True, "web_search": True}
@@ -46,6 +46,20 @@ class Presets(unittest.TestCase):
         self.assertGreater(code["params"]["custom_params"]["reasoning_budget_tokens"], CHAT_BUDGET)
         self.assertNotIn("system", deep["params"])
         self.assertIn("test", code["params"]["system"].lower())
+
+
+class Picker(unittest.TestCase):
+    def test_every_entry_has_an_info_text(self):
+        self.assertTrue(MAIN_DESCRIPTION)
+        for pid in PRESETS:
+            self.assertTrue(preset_form(pid, {})["meta"]["description"], pid)
+
+    def test_planner_and_unused_model_are_off_for_everyone(self):
+        self.assertEqual(set(NOT_IN_CHAT), {"qwen3.8-flash-next", "laguna-s-2.1"})
+        for mid in NOT_IN_CHAT:
+            f = off_form(mid)
+            self.assertEqual((f["id"], f["base_model_id"], f["is_active"], f["access_grants"]), (mid, None, False, []))
+            self.assertTrue(f["meta"]["description"])
 
 
 class Skills(unittest.TestCase):
