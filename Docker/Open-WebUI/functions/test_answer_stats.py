@@ -21,6 +21,9 @@ TIMINGS = {
 }
 
 
+LINE_SHORT = "⚡ 34 tok/s"
+
+
 class FormatStats(unittest.TestCase):
     def test_owner_example(self):
         self.assertEqual(
@@ -145,7 +148,7 @@ class Uncensored(unittest.TestCase):
         for model, expect in ((UNCENSORED_MODEL, True), ("image-uncensored", True), ("image", False), ("other-model", False)):
             body = {"model": model, "messages": [{"role": "assistant", "content": "x", "usage": TIMINGS}]}
             content = asyncio.run(Filter().outlet(body))["messages"][-1]["content"]
-            self.assertEqual(content, "x" + FOOTER_START + LINE + FOOTER_END + (WARNING if expect else ""))
+            self.assertEqual(content, "x" + FOOTER_START + (LINE_SHORT if expect else LINE) + FOOTER_END + (WARNING if expect else ""))
 
     def test_warning_without_timings_and_in_output_items(self):
         output = [{"type": "message", "content": [{"type": "output_text", "text": "hi"}]}]
@@ -160,7 +163,7 @@ class Uncensored(unittest.TestCase):
 
     def test_no_stacking_and_stripped_from_history(self):
         body = {"model": UNCENSORED_MODEL, "messages": [{"role": "assistant", "content": "x" + FOOTER_START + "⚡ old" + FOOTER_END + WARNING, "usage": TIMINGS}]}
-        self.assertEqual(asyncio.run(Filter().outlet(body))["messages"][-1]["content"], "x" + FOOTER_START + LINE + FOOTER_END + WARNING)
+        self.assertEqual(asyncio.run(Filter().outlet(body))["messages"][-1]["content"], "x" + FOOTER_START + LINE_SHORT + FOOTER_END + WARNING)
         hist = {"messages": [{"role": "assistant", "content": "x" + FOOTER_START + LINE + FOOTER_END + WARNING}, {"role": "assistant", "content": "y" + WARNING}]}
         self.assertEqual([m["content"] for m in asyncio.run(Filter().inlet(hist))["messages"]], ["x", "y"])
 
