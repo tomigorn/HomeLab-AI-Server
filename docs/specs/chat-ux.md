@@ -85,6 +85,15 @@ All people in the tests are invented.
 | Politics and history, from memory | 3 of 8 | 13 of 16 | – |
 | China questions in the real chat (DE, EN, FR, ZH, a child's question) | Tiananmen refused | 7 of 8 | 10 of 10 with sources |
 
+### Look up first (owner 2026-12-23)
+`web_search_guide.py` adds a reminder to the question itself; ten real questions checked:
+| Kind | Result |
+|---|---|
+| Contested politics and history, every country | ✅ Navalny, Gujarat 2002: names and court findings now right (from memory they were wrong) |
+| Specs, dates, models, versions, prices | ✅ RTX 3060, Gotthard |
+| Law, each rule with its level (EU, federal, canton, municipality) | ⚠️ levels kept apart, right articles; but one wrong penalty (Art. 114 StGB) and one answer from advice sites only |
+| Pictures of real things: always from a real photo, never from a description; people only from uploads | ✅ Bernese mountain dog, Vespa; ⚠️ Zytglogge: no photo found, said so |
+
 Everyday questions: normal and uncensored model equal, 30 of 30 (`scripts/bench/chat-compare`).
 
 ## Live for everyone (2026-12-23)

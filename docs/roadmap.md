@@ -29,6 +29,8 @@
 - 🔨 Chat UX: one assistant for everyone, pictures by asking, uploads, real photos from the web, no buttons → [spec](specs/chat-ux.md) (live 2026-12-23, with pill only while waiting, no banner, swapping and adding people)
 - 📋 Another chat model: open on politics by itself, still careful with children, as good as Qwen4 on `scripts/bench/chat-compare` → [spec](specs/chat-ux.md) (owner 2026-12-23)
 - 📋 Pictures: swap and height in one message → [spec](specs/chat-ux.md) (3 tries failed; works in two messages)
+- 📋 Law answers from the official text: read fedlex, zhlex and the city's collection directly (the web reader cannot open fedlex; levels are kept apart, but an article or penalty can still be wrong) → [spec](specs/chat-ux.md) (owner 2026-12-23)
+- 📋 Pictures: photos of well-known buildings are sometimes not found (Zytglogge) → [spec](specs/chat-ux.md)
 - 📋 Chat: time estimate for a picture, including the wait for running chats → [spec](specs/chat-ux.md) (queued 2026-12-23, after the picture improvements)
 - ✅ Chat model list: every entry with its ⓘ, planner and unused model out of the chat → [spec](specs/archive/chat-model-list.md) (2026-12-23)
 
