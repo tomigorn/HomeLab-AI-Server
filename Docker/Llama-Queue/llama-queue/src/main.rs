@@ -1,4 +1,5 @@
 use llama_queue::class::Rules;
+use llama_queue::coding::Config as Coding;
 use llama_queue::imageblock::{Rules as ImageRules, Source, files};
 use llama_queue::ini::Models;
 use llama_queue::proxy::{self, App, Settings};
@@ -65,7 +66,15 @@ fn settings() -> Result<Settings, String> {
         current: None,
         comfy: std::env::var("COMFY_URL").ok().map(|u| u.trim_end_matches('/').to_string()).filter(|u| !u.is_empty()),
         image_rules: Source::Path(rules_path()),
+        coding: coding()?,
     })
+}
+
+/// `coding-auto`: builder and planner; off when CODING_PLANNER is empty.
+fn coding() -> Result<Option<Coding>, String> {
+    let d = Coding::default();
+    let (builder, planner) = (env("CODING_BUILDER", &d.builder), env("CODING_PLANNER", &d.planner));
+    Ok((!planner.is_empty()).then_some(Coding { builder, planner, quiet_s: num("CODING_QUIET_S", d.quiet_s)?, ..d }))
 }
 
 fn rules_path() -> String {

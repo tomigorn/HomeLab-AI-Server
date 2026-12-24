@@ -40,10 +40,14 @@ pub struct Settings {
     pub comfy: Option<String>,
     /// Word lists of the image hard block; None (file missing or bad) = every image request is refused.
     pub image_rules: crate::imageblock::Source,
+    /// The model name `coding-auto` (`coding.rs`); None = unknown like any other name.
+    pub coding: Option<crate::coding::Config>,
 }
 
 struct Inner {
     sched: Sched,
+    /// Last interactive request per user, for `quiet`.
+    seen: HashMap<u64, f64>,
     waiters: HashMap<Id, oneshot::Sender<()>>,
 }
 
@@ -57,6 +61,7 @@ pub struct App {
     pub(crate) refused: AtomicU64,
     /// Image jobs this gate started and their output files: only these may be read back.
     pub(crate) jobs: Mutex<crate::gate::Jobs>,
+    pub(crate) tasks: Mutex<crate::coding::Tasks>,
 }
 
 impl App {
@@ -65,10 +70,10 @@ impl App {
         let mut conn = HttpConnector::new();
         conn.set_nodelay(true);
         let client = Client::builder(TokioExecutor::new()).pool_idle_timeout(Duration::from_secs(30)).build(conn);
-        Arc::new(App { s, inner: Mutex::new(Inner { sched, waiters: HashMap::new() }), client, hasher: RandomState::new(), t0: Instant::now(), refused: AtomicU64::new(0), jobs: Mutex::default() })
+        Arc::new(App { s, inner: Mutex::new(Inner { sched, seen: HashMap::new(), waiters: HashMap::new() }), client, hasher: RandomState::new(), t0: Instant::now(), refused: AtomicU64::new(0), jobs: Mutex::default(), tasks: Mutex::default() })
     }
 
-    fn now(&self) -> f64 {
+    pub(crate) fn now(&self) -> f64 {
         self.t0.elapsed().as_secs_f64()
     }
 
@@ -91,10 +96,20 @@ impl App {
         }
     }
 
-    fn done(&self, id: Id) {
+    /// Nobody but this user has asked anything for `s` seconds, and nobody else's answer is running.
+    pub(crate) fn quiet(&self, user: u64, s: f64) -> bool {
+        let now = self.now();
+        let g = self.lock();
+        !g.sched.others(user) && !g.seen.iter().any(|(u, t)| *u != user && now - t < s)
+    }
+
+    fn done(&self, id: Id, seen: Option<u64>) {
         let now = self.now();
         {
             let mut g = self.lock();
+            if let Some(user) = seen {
+                g.seen.insert(user, now);
+            }
             if g.waiters.remove(&id).is_some() {
                 g.sched.cancel(id);
             } else {
@@ -109,11 +124,13 @@ impl App {
 pub(crate) struct Ticket {
     app: Arc<App>,
     id: Id,
+    /// The user, when a person waits for this answer.
+    seen: Option<u64>,
 }
 
 impl Drop for Ticket {
     fn drop(&mut self) {
-        self.app.done(self.id);
+        self.app.done(self.id, self.seen);
     }
 }
 
@@ -248,6 +265,8 @@ pub async fn handle(app: Arc<App>, peer: IpAddr, req: Request<Incoming>) -> Resp
         no_autoload(&mut parts);
         let body = body.map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>).boxed();
         return match upstream_request(&app, &parts, body) {
+            // not for the chat: it has its own entries
+            Some(r) if app.s.coding.is_some() && parts.uri.path() == "/v1/models" && (peer == app.s.rules.api_proxy || app.s.rules.trusted.contains(&peer)) => crate::coding::listed(forward(&app, r, None).await).await,
             Some(r) => forward(&app, r, None).await,
             None => error(StatusCode::BAD_REQUEST, "llama-queue: bad request"),
         };
@@ -257,7 +276,11 @@ pub async fn handle(app: Arc<App>, peer: IpAddr, req: Request<Incoming>) -> Resp
         Ok(b) => b,
         Err(r) => return r,
     };
-    let model = serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| v.get("model").and_then(Value::as_str).map(str::to_string));
+    let json = serde_json::from_slice::<Value>(&bytes).ok();
+    let model = json.as_ref().and_then(|v| v.get("model").and_then(Value::as_str).map(str::to_string));
+    if let (Some(cfg), Some(crate::coding::MODEL), true) = (&app.s.coding, model.as_deref(), parts.uri.path().ends_with("/chat/completions")) {
+        return crate::coding::answer(&app, cfg, peer, parts, json.unwrap_or_default()).await;
+    }
     let instance = model.as_deref().and_then(|m| app.s.models.instance(m)).map(str::to_string);
     let fwd_body = || Full::new(bytes.clone()).map_err(|e| match e {}).boxed();
     let Some(instance) = instance else {
@@ -301,10 +324,14 @@ pub(crate) async fn admit(app: &Arc<App>, model: &str, user: u64, class: crate::
         let now = app.now();
         let mut g = app.lock();
         let id = g.sched.enqueue(model, user, class, now);
+        g.seen.retain(|_, t| now - *t < 24.0 * 3600.0);
+        if class == crate::sched::Class::Interactive {
+            g.seen.insert(user, now);
+        }
         g.waiters.insert(id, tx);
         id
     };
-    let ticket = Ticket { app: app.clone(), id };
+    let ticket = Ticket { app: app.clone(), id, seen: (class == crate::sched::Class::Interactive).then_some(user) };
     app.pump();
     rx.await.ok().map(|_| ticket)
 }

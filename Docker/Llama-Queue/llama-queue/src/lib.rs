@@ -1,4 +1,5 @@
 pub mod class;
+pub mod coding;
 pub mod gate;
 pub mod imageblock;
 pub mod ini;

@@ -222,6 +222,7 @@ async fn start_with(job_ms: u64, image_rules: Option<llama_queue::imageblock::Ru
         current: Some("main".into()),
         comfy: Some(format!("http://{comfy}")),
         image_rules: llama_queue::imageblock::Source::Fixed(image_rules.map(Box::new)),
+        coding: None,
     };
     let app = App::new(s);
     let chat_l = TcpListener::bind("127.0.0.1:0").await.unwrap();

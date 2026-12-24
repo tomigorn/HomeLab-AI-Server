@@ -1,0 +1,5 @@
+# coding-auto: no thinking settings, the queue sets them per task; long timeout because a plan takes minutes
+- name: aider/extra_params
+  extra_params:
+    timeout: 1800
+    max_tokens: 16384

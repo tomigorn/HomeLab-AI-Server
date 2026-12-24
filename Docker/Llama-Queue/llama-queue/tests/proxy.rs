@@ -122,6 +122,7 @@ async fn start(status_peers: Vec<&str>, cfg: Config) -> (SocketAddr, Arc<Mutex<F
         current: Some("main".into()),
         comfy: None,
         image_rules: llama_queue::imageblock::Source::Fixed(None),
+        coding: None,
     };
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();

@@ -100,6 +100,11 @@ impl Sched {
         Counts { running: self.running.len() as u32, waiting: self.waiting.len() as u32 }
     }
 
+    /// Does anybody but this user wait or run?
+    pub fn others(&self, user: u64) -> bool {
+        self.waiting.iter().chain(&self.running).any(|r| r.user != user)
+    }
+
     fn slots_of(&self, model: &str) -> u32 {
         self.slots.get(model).copied().unwrap_or(1).max(1)
     }

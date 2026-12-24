@@ -2,7 +2,7 @@
 
 Fair queue in front of the llama.cpp router (spec `docs/specs/fair-queue.md`). Rust, on network `ai` at llama's old address and on a loopback port on the host; llama itself is only on the internal network `llama` (`172.30.11.10`), so nothing reaches it past the queue.
 
-Version 1.5.0 (2026-12-23; the picture rules are a private folder, read again for every picture) also holds the image gate for ComfyUI (`src/gate.rs`, `src/imageblock.rs`; [Docker/ComfyUI](../ComfyUI/README.md), spec `docs/specs/image-generation.md`): an image job is the model `image` (a switch like any other: running answers finish), llama is unloaded before it, and after ComfyUI's `/free` the card goes back only once ComfyUI holds < 1 GiB (`/system_stats`, at most 60 s; 1.3.0, the fixed 1.5 s wait gave an OOM on llama's reload). Reads that name a model (`/metrics?model=`, …) never load it (`autoload=false` added). The fair-queue rules below are unchanged.
+Version 1.6.0 (2026-12-24; new: `coding-auto`, below; the picture rules are a private folder, read again for every picture) also holds the image gate for ComfyUI (`src/gate.rs`, `src/imageblock.rs`; [Docker/ComfyUI](../ComfyUI/README.md), spec `docs/specs/image-generation.md`): an image job is the model `image` (a switch like any other: running answers finish), llama is unloaded before it, and after ComfyUI's `/free` the card goes back only once ComfyUI holds < 1 GiB (`/system_stats`, at most 60 s; 1.3.0, the fixed 1.5 s wait gave an OOM on llama's reload). Reads that name a model (`/metrics?model=`, …) never load it (`autoload=false` added). The fair-queue rules below are unchanged.
 
 ## Rules
 | What | Rule |
@@ -12,6 +12,18 @@ Version 1.5.0 (2026-12-23; the picture rules are a private folder, read again fo
 | Per user | while others wait, one user holds at most `USER_CAP` (2) of 3 slots; free slots go round robin (least recently served first) |
 | Priority | interactive first; background only while no chat waits, never in the last free slot (`BACKGROUND_RESERVE` 1) |
 | Queued | POSTs whose JSON has a `model` from models.ini; everything else (GET `/models`, `/slots`, `/metrics`, `/health`) passes straight through |
+
+## `coding-auto`
+One model name for coding clients (`src/coding.rs`, spec `docs/specs/coding-auto.md`), only through the API, not in the chat.
+| Task | What happens |
+|---|---|
+| Normal | Qwen4 alone |
+| Hard, client with tools (Cline) | Qwen4 reads the code; its first attempt to change a file is held back, Flash-Next writes the plan from what was read, Qwen4 builds along it. Two model switches per task |
+| Hard, no tools (Aider) | plan first, then Qwen4 |
+| Hard, somebody else used the AI in the last 10 min (`CODING_QUIET_S`) or the planner fails | Qwen4 alone, thinks longer |
+| `#hard` or `#normal` in the message | overrules the sorting |
+
+The first answer says which way was taken. Tasks and plans only in RAM, 12 h; the log (`docker logs llama-queue | grep coding`) holds the way and seconds, no text. While Flash-Next plans, everybody else waits.
 
 ## Picture rules: change them
 **All rules are files in one folder** on ai-server's encrypted disk, `/srv/webui/ai-rules/rules/` (`root:ai`; private: no git, no repo). None is in the code; the code only reads the folder, asks and refuses.
