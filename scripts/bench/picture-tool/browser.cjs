@@ -58,7 +58,7 @@ fs.mkdirSync(OUT, { recursive: true });
           last = h?.messages?.[h.currentId];
           const count = Object.keys(h?.messages || {}).length;
           if (last?.role === "assistant" && last.done && count >= before + (i + 1) * 2) break;
-          if (Date.now() - t > 600000) throw new Error("no answer after 10 min");
+          if (Date.now() - t > 1200000) throw new Error("no answer after 20 min");
         }
         const pictures = (last.files || []).filter((f) => f.type === "image" || (f.content_type || "").startsWith("image/"));
         const status = (last.statusHistory || []).map((s) => s.description).filter(Boolean);
