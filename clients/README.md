@@ -11,7 +11,10 @@ Setup for OpenCode and VS Code (Cline, Continue) against the local model. Built 
 | compaction | at 80 % of 64k, last 8k kept, no background summaries; tool output ≤ 400 lines / 20 kB | 13 overflows in v1, re-reads after each compaction |
 | `finish` skill | Format, Lint, Test, done-list, commit | fmt/clippy passed only where run explicitly |
 
-## Two modes
+## `coding-auto`
+One model name for every client: the queue sorts the task and takes ⚡ or 🎯 by itself, spec [coding-auto](../docs/specs/coding-auto.md). `#hard` / `#normal` in the message overrules it. Tested with Cline 3.0.77 (`scripts/bench/coding-auto/cline.sh`).
+
+## Two modes by hand
 | Mode | How | Models |
 |---|---|---|
 | ⚡ everyday (default) | agent `build`, or clarify → plan → build | Qwen4, thinking capped at 1k tokens (build) / 8k (clarify, plan) |
@@ -38,7 +41,7 @@ cp clients/AGENTS.template.md <project>/AGENTS.md   # fill in the Project block
 Check config: `opencode debug config`, `opencode debug agents`. Unattended: `opencode run --agent build "<task>"`.
 
 ## VS Code: Cline
-- Provider "OpenAI Compatible", Base URL `https://ai-api.holy-grail.ch/v1`, key, Model ID `qwen4-35b-a3b`, Context Window 65536.
+- Provider "OpenAI Compatible", Base URL `https://ai-api.holy-grail.ch/v1`, key, Model ID `coding-auto` (or `qwen4-35b-a3b`), Context Window 65536.
 - `AGENTS.md` into the project root (Cline reads it); `clients/cline/skills/*` → `<project>/.cline/skills/` (`clarify`, `plan`, `build-next`, `finish`).
 - No check hook: Cline's hook docs are stubs and contradict each other, so AGENTS.md rule 3 (run Build after every file) stands in. No `scout`: Cline's subagents only run in its CLI.
 - 🎯: switch the model to `qwen3.8-flash-next` for the plan step only, then back.

@@ -1,6 +1,6 @@
 # Coding in VS Code: one entry, the model is chosen automatically
 
-Status: 📋 waits for the owner's OK (2026-12-24)
+Status: 🔨 live since 2026-12-25 (owner's OK 2026-12-24: 1a, 2a); item 7 is being measured
 
 ## Goal
 In VS Code there is one model, `coding-auto`. It looks at the task, decides whether it is normal or hard, and uses the models the way they measured best. Nobody switches anything by hand.
@@ -16,11 +16,12 @@ In VS Code there is one model, `coding-auto`. It looks at the task, decides whet
 So there are two useful ways: Qwen4 alone, and Flash-Next as planner. Not measured: Flash-Next building by itself, and how well a model can tell hard tasks from normal ones.
 
 ## How it works
-1. VS Code sends the task to `https://ai-api.holy-grail.ch/v1`, model `coding-auto`. The queue (`llama-queue`, Rust) in front of the models handles that name.
-2. New task: Qwen4, which is loaded anyway, sorts it: **normal** (question, small edit, one file, clear error) or **hard** (new feature over several files, design, tricky algorithm, a second failed attempt).
+1. VS Code sends the task to `https://ai-api.holy-grail.ch/v1`, model `coding-auto`. The queue (`llama-queue`, `src/coding.rs`) in front of the models handles that name.
+2. New task: Qwen4, which is loaded anyway, sorts it in about 1 s: **normal** or **hard**.
 3. Normal: Qwen4 does it.
-4. Hard: Flash-Next writes the plan once, then Qwen4 is loaded again and builds along that plan. The plan is added to every later request of the same task, so the model switches once there and once back, not at every step.
-5. The first answer starts with one line: which way was taken and why. `#normal` or `#hard` in the message overrules the choice.
+4. Hard: Qwen4 first only reads the code. Its first attempt to change a file is held back; Flash-Next writes the plan from the task and everything read, then Qwen4 is loaded again and builds along it. The plan is added to every later request of the task: one switch there, one back. Clients without tools (Aider) get the plan at once.
+5. The first answer starts with one line: which way was taken. `#normal` or `#hard` in the message overrules the choice.
+6. Others active, or the planner fails: Qwen4 alone, with more thinking (measured better than Qwen4 planning for itself: 42 % against 38 %).
 
 ## The catch
 Only one of the two models fits on the card. While Flash-Next plans (about 5 min with the switch, measured once), nobody gets an answer in the chat. See question 1.
@@ -40,11 +41,19 @@ Only one of the two models fits on the card. While Flash-Next plans (about 5 min
 ## Untouched
 The chat ("Assistant"), the picture tools, the models `qwen4-35b-a3b` and `qwen3.8-flash-next` under their own names, the ⚡/🎯 commands for OpenCode.
 
-## Open questions
-1. What happens to a hard task while somebody else is chatting?
-   - **a** ⭐ Flash-Next only when nobody else has used the AI in the last 10 minutes, else Qwen4 plans itself. Nobody waits; hard tasks then get the weaker way.
-   - **b** Always Flash-Next. Best result for coding; everybody else waits about 5 minutes each time.
-   - **c** Ask in VS Code each time. Full control; one more step per hard task.
-2. Which VS Code extension is set up and tested first?
-   - **a** ⭐ Cline: works through a task by itself (reads, edits, runs commands), where a plan helps most.
-   - **b** Continue: more for questions and single edits, lighter.
+## Results (2026-12-25)
+| # | State | Evidence |
+|---|---|---|
+| 1 | ✅ | `tests/coding.rs` against a fake model server; listed and answered through `ai-api.holy-grail.ch` |
+| 2 | ✅ | `scripts/bench/coding-auto/sort.py`: 29 of 30, and 15 of 16 fresh tasks; about 1.2 s. No normal task was taken for hard |
+| 3 | ✅ | real Cline run: "job scheduler" with priorities, retries, timeouts, cancelling: one plan (249 s with loading), 16 of 16 of its own tests, 22 min. Qwen4 alone on the same task: 9 min, also 16 of 16 |
+| 4 | ✅ | test with two users |
+| 5 | ✅ | test; seen for real when a plan ran into the time limit |
+| 6 | ✅ | only counts and seconds in the log |
+| 7 | 🔨 | NIGHT |
+| 8 | ✅ | `clients/README.md`, wiki "Coding tools" |
+
+Found with the real client: Cline puts a reminder behind the task (only the reminder was sorted), and sets no limit for an answer (one ran in a loop for 38,000 tokens; now 16,384 at most). The first plans were 2,300 words with whole functions, 7 to 15 min; now at most 500 words, 4 min.
+
+## Decisions
+- 2026-12-24, owner: Flash-Next only when nobody else used the AI in the last 10 minutes; Cline first.
