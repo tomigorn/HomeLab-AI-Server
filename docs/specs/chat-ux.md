@@ -79,6 +79,22 @@ All people in the tests are invented.
 | Other clothes for one of several people | ✅ stays inside the outline; a miss is painted again |
 | Shelves, mug removed, laptop from the web into a photo from before | ✅ |
 
+### Several wishes at once, somebody new in the picture (2026-12-24)
+Reported by the owner: other clothes and a hugging cartoon character in one message, only the character came.
+
+| Part | How (`picture.py`) |
+|---|---|
+| Several wishes | the chat model splits them into at most 3 steps, painted one after the other, each checked; only the finished picture is shown. A step that failed is named in the answer |
+| Room for somebody new | a plain wall or sky simply goes on (`plain_room`), else a pass of its own first paints only the place about a third wider on that side, then the figure goes into the finished picture; only when there is no room. Both in one pass left a visible line, a blur or a second floor (owner's finds) |
+| The added part is measured | straight line where it begins (20 pictures: 0.36 and more with, 0.15 and less without), left grey, blurred beside a sharp picture → painted again; twice not clean → the camera moves back instead |
+| Belongs into the scene | place, neighbour, height and surroundings are described by the chat model from the picture; "cartoon" becomes "animated-film", else the editor draws a flat sticker; a known character keeps its shapes from the web photo, rounded instead of flat |
+| Closer check after adding | who is gone, a paw at a person's sleeve, a pasted look, a background from another place. A second floor it does not see (tried, 0 of 3) |
+| Swap | one step, never "remove" and "add"; the place of the person is asked up to three times; clothes the user never named are planned again from the user's own words |
+
+Last round in the real chat, looked at one by one by someone other than the builder: 8 of 8 as asked (bear hugging, twice; person from a second photo plus red tie, twice; rabbit beside a group, twice; mug removed; swap). 140 to 610 s.
+
+Small blemishes that stay possible: the arm of a neighbour can vanish behind the new one, a mild hug instead of a real one, the size of a "big" figure. Plain walls and skies are continued by the program without painting.
+
 ### Open answers (2026-12-23)
 | Test | Before | With instructions only | With the reminder at the question (`web_search_guide.py`) |
 |---|---|---|---|
