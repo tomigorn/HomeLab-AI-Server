@@ -32,7 +32,8 @@
 - ✅ Law answers from the official text, read live: federal, all cantons, city of Zurich → [spec](specs/law-texts.md) (2026-12-24)
 - ✅ Pictures: the uncensored picture chat starts by itself (no prompt block, no buttons); go on from the newest picture, the original, an earlier version or a described one → [spec](specs/chat-ux.md) (2026-12-24)
 - ✅ Pictures: several wishes in one message, somebody new stands in the scene instead of being pasted on → [spec](specs/chat-ux.md) (2026-12-24)
-- 📋 Coding in VS Code with automatic choice of model: one entry "auto" that looks at the task and uses Qwen4 alone or Flash-Next as planner → [spec](specs/coding-auto.md) (owner 2026-12-24; two questions open there)
+- 🔨 Coding in VS Code with automatic choice of model: `coding-auto`, live, tried with Cline; being measured against Qwen4 alone → [spec](specs/coding-auto.md) (2026-12-25)
+- 📋 Chat and picture page: how far to rebuild (A tidy up, B own picture page, C own app), waits for the owner's pick on the mockup page `chat-ux-2` → [spec](specs/chat-ux.md) (2026-12-25)
 - ✅ Chat: time estimate for a picture, including the wait for running chats → [spec](specs/chat-ux.md) (2026-12-23)
 - ✅ Chat model list: every entry with its ⓘ, planner and unused model out of the chat → [spec](specs/archive/chat-model-list.md) (2026-12-23)
 
