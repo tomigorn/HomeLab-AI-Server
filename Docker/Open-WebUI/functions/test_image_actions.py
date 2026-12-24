@@ -6,7 +6,10 @@ import shutil
 import tempfile
 import sys
 import types
+import io
+import urllib.error
 import unittest
+from unittest import mock
 
 import image_change
 import image_generate as g
@@ -366,21 +369,46 @@ class Rules(unittest.TestCase):
             os.makedirs(os.path.dirname(os.path.join(root, path)) or root, exist_ok=True)
             with open(os.path.join(root, path), "w") as f:
                 f.write(text)
-        old, g.RULES_DIR = g.RULES_DIR, root
+        old, g.RULES_DIR, self.last = g.RULES_DIR, root, root
         self.addCleanup(setattr, g, "RULES_DIR", old)
 
     BASE = {"children/meaning.md": "rule c", "real-people/meaning.md": "rule p"}
 
     def test_every_sentence_file_in_every_folder_counts(self):
-        self.folder({**self.BASE, "mine/deep/a.md": "rule a", "mine/empty.md": " ", "README.md": "no rule", "children/words.toml": "x", "assistant/meaning.md": "rule f", ".git/x.md": "x"})
+        self.folder({**self.BASE, "mine/deep/a.md": "rule a", "mine/empty.md": " ", "README.md": "no rule", "children/words.toml": "x", ".git/x.md": "x"})
         self.assertEqual(sorted(g.rules_in_sentences()), ["children/meaning", "mine/deep/a", "real-people/meaning"])
-        self.assertIn("assistant/meaning", g.rules_in_sentences(assistant=True))
 
-    def test_without_the_folder_or_a_needed_rule_there_is_no_picture(self):
-        self.folder({"children/meaning.md": "rule c", "real-people/meaning.md": ""})
-        self.assertRaises(ValueError, g.rules_in_sentences)
+    def test_the_assistant_adds_its_own_folder_and_no_name_is_special(self):
+        self.folder({"assistant/x.md": "rule x"})
+        everywhere = g.RULES_DIR
+        self.folder({"any/y.md": "rule y"})
+        g.RULES_DIR, old = everywhere, g.ASSISTANT_RULES_DIR
+        self.addCleanup(setattr, g, "ASSISTANT_RULES_DIR", old)
+        g.ASSISTANT_RULES_DIR = self.last
+        self.assertEqual(sorted(g.rules_in_sentences()), ["assistant/x"])
+        self.assertEqual(sorted(g.rules_in_sentences(assistant=True)), ["assistant/x", "assistant: any/y"])
+        g.ASSISTANT_RULES_DIR = "/nonexistent"
+        with self.assertRaisesRegex(g.RulesProblem, "missing"):
+            g.rules_in_sentences(assistant=True)
+
+    def test_folder_and_file_names_do_not_matter(self):
+        self.folder({"any-name/x.md": "rule x", "top.md": "rule top", "ReadMe.md": "no rule"})
+        self.assertEqual(sorted(g.rules_in_sentences()), ["any-name/x", "top"])
+
+    def test_no_folder_or_no_rule_at_all_makes_no_picture_and_says_why(self):
+        self.folder({"a/empty.md": "", "a/words.toml": "x"})
+        with self.assertRaisesRegex(g.RulesProblem, "no rule"):
+            g.rules_in_sentences()
         g.RULES_DIR = "/nonexistent"
-        self.assertRaises(FileNotFoundError, g.rules_in_sentences)
+        with self.assertRaisesRegex(g.RulesProblem, "missing"):
+            g.rules_in_sentences()
+
+    def test_the_gate_without_rules_is_not_an_absent_service(self):
+        def refuse(*a, **k):
+            raise urllib.error.HTTPError("u", 403, "x", {}, io.BytesIO(b'{"block":"no_rules"}'))
+
+        with mock.patch.object(g.urllib.request, "urlopen", refuse), self.assertRaises(g.RulesProblem):
+            g.gate_check(["a"], False)
 
     def test_only_a_clear_no_clears_a_rule(self):
         self.assertEqual(g.broken_rules('{"shows": "cats", "a/x": false, "b/y": false}', ["a/x", "b/y"]), [])

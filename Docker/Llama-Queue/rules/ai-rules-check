@@ -2,29 +2,40 @@
 # Which picture rules count right now, and what is wrong with them. Shows file names and counts, never the content. ai-server: sudo ai-rules-check
 set -u
 bad=0
-echo "Word lists (*.toml):"
+echo "Word lists (rules/**/*.toml):"
 docker exec llama-queue /llama-queue rules || bad=1
 echo
-echo "Rules in sentences (*.md):"
 docker exec -i open-webui python - <<'PY' || bad=1
 import os, sys
-root = "/ai-rules/rules"
-if not os.path.isdir(root):
-    sys.exit("  folder missing: every picture is refused")
-seen = []
-for folder, dirs, names in os.walk(root):
-    dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-    inside = os.path.relpath(folder, root)
-    for n in sorted(names):
-        if n.endswith(".md") and not n.startswith(".") and inside != ".":
-            words = len(open(os.path.join(folder, n), encoding="utf-8").read().split())
-            print(f"  {inside}/{n}  {words} words" + ("  (empty: no rule)" if not words else "") + ("  (only for the Assistant)" if inside.split(os.sep)[0] == "assistant" else ""))
-            if words:
-                seen.append(inside.split(os.sep)[0])
-missing = [d for d in ("children", "real-people") if d not in seen]
-if missing:
-    sys.exit("  no rule in sentences in: " + ", ".join(missing) + ". Every picture is refused.")
+wrong = []
+def show(top, title, needed):
+    print(title)
+    root, seen = "/ai-rules/" + top, 0
+    if not os.path.isdir(root):
+        print("  folder missing")
+        wrong.append(f"the folder {top} is missing")
+        return
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        inside = os.path.relpath(folder, root)
+        for n in sorted(names):
+            path = os.path.normpath(os.path.join(inside, n))
+            if n.endswith(".md") and not n.startswith(".") and not (inside == "." and n.lower() == "readme.md"):
+                words = len(open(os.path.join(folder, n), encoding="utf-8").read().split())
+                print(f"  {path}  {words} words" + ("" if words else "  (empty: no rule)"))
+                seen += bool(words)
+            elif n.endswith(".toml") and top != "rules":
+                print(f"  {path}  IGNORED: word lists count only in rules/")
+    if not seen:
+        print("  no rule")
+        if needed:
+            wrong.append("no rule in sentences in any folder of rules/")
+show("rules", "Rules in sentences, everywhere (rules/**/*.md):", True)
+print()
+show("rules-assistant", "On top, only in the Assistant (rules-assistant/**/*.md):", False)
+if wrong:
+    sys.exit("\nNo pictures: " + "; ".join(wrong))
 PY
 echo
-[ "$bad" = 0 ] && echo "✓ all rules count" || echo "✗ fix the line above, then run this again"
+[ "$bad" = 0 ] && echo "✓ all rules count" || echo "✗ fix the lines above, then run this again"
 exit "$bad"

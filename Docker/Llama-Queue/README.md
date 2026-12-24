@@ -21,13 +21,12 @@ Version 1.5.0 (2026-12-23; the picture rules are a private folder, read again fo
 | `<folder>/<name>.toml` | word lists; may be empty | words: the image gate (`llama-queue/src/imageblock.rs`) |
 | `<folder>/<name>.md` | a rule in plain sentences | meaning: the normal chat model (`ask_rules` in `Open-WebUI/functions/image_generate.py`) |
 
-| Folder | For |
+| Folder in `/srv/webui/ai-rules/` | Counts |
 |---|---|
-| `children/`, `real-people/` | each needs at least one `.md` with text, else every picture is refused |
-| `assistant/` | its `.md` files count only for the Assistant everybody uses, on top |
-| all others, own ones too | count everywhere |
+| `rules/` | everywhere |
+| `rules-assistant/` | on top, only for the picture tool of the Assistant and the uncensored chat; `.md` only, may be empty but has to exist |
 
-Folder and file names are free, subfolders count, hidden files do not, nor `.md` files directly in `rules/`. Read again for every picture: no restart. A `.toml` with a mistake or no folder: every picture is refused (chat goes on). A refusal by a sentence is looked at twice, and the 🎨 chat names the rule that refused.
+Folder and file names are free, subfolders count, hidden files and a `README.md` at the top do not. Every folder and file inside is treated alike, no name is special. At least one `.md` with text has to exist somewhere in `rules/`, else every picture is refused. Read again for every picture: no restart. A `.toml` with a mistake or no folder: every picture is refused (chat goes on). A refusal by a sentence is looked at twice, and the 🎨 chat names the rule that refused.
 
 **What a `.toml` may hold** (all optional):
 | Key | Meaning |
