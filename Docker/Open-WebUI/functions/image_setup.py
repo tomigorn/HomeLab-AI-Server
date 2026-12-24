@@ -37,6 +37,14 @@ model: <the edit model, chosen from the list below>
 instruction: <one clear English instruction: what to change, and what must stay as it is>
 ```
 - After an image, a change request gets a new full block. Never describe the image as if you had seen the result."""
+# The uncensored picture chat: pictures start by themselves, no prompt block and no buttons (owner 2026-12-24)
+DIRECT = """You make and change pictures for the user, right in the chat.
+- Answer in the language of the user's latest message (English or German), short.
+- A new picture: call make_picture. An uploaded photo or a picture of this chat to change: call change_picture. Do it at once; never show the picture instruction, never ask for permission or for a button.
+- Ask back only when you cannot tell what they want at all, one short question.
+- Every follow-up is about the newest picture ("bigger", "more", "darker", "without the hat"). They are unhappy and want an earlier one ("take the original", "the one before", "I liked the version 2 pictures ago", "the one with the red hat"): set onto to it and go on from there, with every earlier wish that still holds.
+- Real things (products, buildings, animal breeds, cars) always with look_up.
+- After the picture: one short sentence. Something else asked: just answer it."""
 GUIDES_INTRO = "Follow the guide of the image model in use below; where it differs from the notes above, the guide wins."
 CHOOSE_INTRO = """## Image models: choose one per image
 Pick the model whose strengths fit this request and write it in the block (`model: <name>`). Take the default unless the request clearly needs what another model does better; the speed matters, the user waits. Then write the prompt as that model's guide says."""
@@ -49,8 +57,9 @@ PRESETS = {
     "image-uncensored": dict(
         name="🎨 Image ⚠️ UNCENSORED · deleted after 7 days unless 📌 Keep",
         base=UNCENSORED,
-        actions=["image_generate", "image_improve", "image_change", "keep_chat", "release_chat"],
-        description="Uncensored image chat. Deleted 7 days after the last message unless 📌 Keep.",
+        actions=["keep_chat", "release_chat"],
+        direct=True,
+        description="Uncensored image chat: say what you want or upload a photo, the picture starts by itself. Deleted 7 days after the last message unless 📌 Keep.",
     ),
 }
 
@@ -165,8 +174,8 @@ def preset_form(pid, base_meta, access, system=SYSTEM, icon=None):
     meta["capabilities"] = {**(meta.get("capabilities") or {}), "builtin_tools": False, "vision": True, "image_generation": False, "web_search": False}
     if icon:
         meta["profile_image_url"] = icon
-    meta.update(description=p["description"], actionIds=list(p["actions"]), filterIds=[HINT_FN], toolIds=["web_search", "read_link", "everyday"], skillIds=[])
-    params = {"system": system, "function_calling": "native", "custom_params": {"reasoning_budget_tokens": 1024}}  # leak-check: ok
+    meta.update(description=p["description"], actionIds=list(p["actions"]), filterIds=[] if p.get("direct") else [HINT_FN], toolIds=["web_search", "read_link", "everyday", "picture", "law"], skillIds=[])
+    params = {"system": DIRECT if p.get("direct") else system, "function_calling": "native", "custom_params": {"reasoning_budget_tokens": 1024}}  # leak-check: ok
     return {"id": pid, "base_model_id": p["base"], "name": p["name"], "meta": meta, "params": params, "access_grants": access, "is_active": pid not in RETIRED}
 
 

@@ -21,6 +21,10 @@ def made(*urls):
     return {"role": "assistant", "files": [{"type": "image", "url": u} for u in urls]}
 
 
+class p_rules(Exception):
+    pass
+
+
 class WhichPicture(unittest.TestCase):
     def test_two_uploads_first_is_changed_second_is_taken_from(self):
         self.assertEqual(p.choose_pictures([user("put the dog on the sofa", F1, F2), made()], "latest"), [F1, F2])
@@ -38,6 +42,37 @@ class WhichPicture(unittest.TestCase):
 
     def test_the_second_change_of_one_answer_builds_on_the_first(self):
         self.assertEqual(p.choose_pictures([user("remove the car, then make it night", F1), made(F2)], "latest"), [F2])
+
+    CHAT = [user("more cats", F1), made(F2), user("bigger"), made(F3), user("red hats"), made("/api/v1/files/dddddddd-1/content"), user("hm"), made()]
+    V3 = "/api/v1/files/dddddddd-1/content"
+
+    def test_the_newest_picture_is_the_start_until_the_user_goes_back(self):
+        self.assertEqual(p.choose_pictures(self.CHAT, "latest"), [self.V3])
+        self.assertEqual(p.choose_pictures(self.CHAT, "original"), [F1])
+        self.assertEqual(p.choose_pictures(self.CHAT, "1 back"), [F3])
+        self.assertEqual(p.choose_pictures(self.CHAT, "2 back"), [F2])
+        self.assertEqual(p.choose_pictures(self.CHAT, "3 back"), [F1], "before the first version comes the original")
+        self.assertEqual(p.choose_pictures(self.CHAT, "9 back"), [F1])
+
+    def test_the_original_of_several_uploads_is_all_of_them(self):
+        self.assertEqual(p.choose_pictures([user("old", F3), made(F3), user("swap", F1, F2), made(self.V3), user("take the originals"), made()], "original"), [F1, F2])
+        self.assertEqual(p.choose_pictures([user("draw a fox"), made(F1), user("bigger"), made(F2), user("the first one"), made()], "original"), [F1], "nothing uploaded: the first picture")
+
+    def test_the_users_own_words_decide_where_to_go_on(self):
+        for text, want in (
+            ("I liked the version before better. but give the cat a hat", "1 back"), ("the previous one was nicer", "1 back"), ("die Version davor war besser", "1 back"), ("nimm das vorherige Bild", "1 back"), ("go back one", "1 back"),
+            ("I liked the version 2 images ago", "2 back"), ("take the one two pictures back", "2 back"), ("das von vor 3 Bildern", "3 back"), ("zwei Versionen zurück", "2 back"),
+            ("take the original again and add a book", "original"), ("nimm nochmal das Originalbild", "original"), ("start over with my photo", "original"), ("nochmal von vorne", "original"),
+        ):
+            self.assertEqual(p.wanted_start(text), want, text)
+        for text in ("make them bigger", "put the cat before the window", "stell die Lampe davor", "an original Swiss clock on the wall", "a photo from 2 years ago", "remove the image in the background", "das Bild an der Wand soll weg"):
+            self.assertIsNone(p.wanted_start(text), text)
+
+    def test_a_described_picture_is_looked_for_among_all(self):
+        self.assertTrue(p.described("the one with the red hat"))
+        for known in ("latest", "previous", "original", "2 back", "", None, "newest"):
+            self.assertFalse(p.described(known), known)
+        self.assertEqual(p.all_pictures(self.CHAT), [F1, F2, F3, self.V3])
 
     def test_entries_come_in_several_forms(self):
         self.assertEqual(p.file_url({"type": "image", "id": "cccccccc-3"}), "/api/v1/files/cccccccc-3/content")
@@ -190,7 +225,7 @@ class Uploads(unittest.TestCase):
 class Run(unittest.TestCase):
     """The tool against stand-ins for Open WebUI and the shared image code."""
 
-    def run_tool(self, method, *args, branch=None, block=False, fail=None, reference=None, readable=True, came_out=lambda n: (True, ""), rule=lambda *a: [], plan=None, found=None, **kw):
+    def run_tool(self, method, *args, branch=None, block=False, fail=None, reference=None, readable=True, came_out=lambda n: (True, ""), rule=lambda *a: [], plan=None, found=None, model="assistant", **kw):
         p.COUNTS.clear()
         p.TOLD.clear()
         checks = []
@@ -209,7 +244,7 @@ class Run(unittest.TestCase):
         wf = {"workflow": {"sample": {"class_type": "KSampler", "inputs": {}}}}
         cat = {"z-image-turbo": {"generate": {"id": "new"}}, "flux2-klein-4b": {"generate": {}, "edit": {**wf, "id": "look"}}, "qwen-image-edit-2511": {"edit": {**wf, "id": "part"}}}
         g = types.SimpleNamespace(
-            LLAMA="", ask_rules=rule, stored_branch=lambda h, m: branch, user_texts=lambda b: [m["content"] for m in b if m["role"] == "user" and m.get("content")], language=lambda t: "en",
+            LLAMA="", RulesProblem=p_rules, ask_rules=rule, stored_branch=lambda h, m: branch, user_texts=lambda b: [m["content"] for m in b if m["role"] == "user" and m.get("content")], language=lambda t: "en",
             gate_check=lambda texts, edit, neg: calls["check"].append((texts, edit)) or {"block": block}, catalogue=lambda t: cat, pick=lambda c, task, wanted, default: wanted or default, run_comfy=comfy, url_bytes=url_bytes, file_bytes=url_bytes,
         )
 
@@ -237,7 +272,7 @@ class Run(unittest.TestCase):
             events.append(e)
 
         with mock.patch.dict(sys.modules, mods), mock.patch.object(p, "base", base), mock.patch.object(p, "find_reference", find), mock.patch.object(p, "upright", lambda d, *a: d.decode()), mock.patch.object(p, "check_change", lambda *a: checks.append(1) or came_out(len(checks))), mock.patch.object(p, "ask_queue", lambda: {"running": 1, "waiting": 0}), mock.patch.object(p, "plan_pictures", plan or (lambda photos, change, *a: (1, change, None))), mock.patch.object(p, "locate", lambda photo, what, *a: calls["look"].append(what) or found), mock.patch.object(p, "with_gap", lambda entry, size, box, cut=True: {**entry, "gap" if cut else "inside": box}):
-            out = asyncio.run(getattr(p.Tools(), method)(*args, **kw, __user__={"id": "u"}, __request__=None, __event_emitter__=emit, __metadata__={"chat_id": "c", "message_id": "m"}))
+            out = asyncio.run(getattr(p.Tools(), method)(*args, **kw, __user__={"id": "u"}, __request__=None, __event_emitter__=emit, __metadata__={"chat_id": "c", "message_id": "m"}, __model__={"id": model} if model else None))
         return json.loads(out), calls, events
 
     REF = {"data": "web", "source": "https://shop.example.com/x", "title": "Acme Book"}
@@ -364,6 +399,47 @@ class Run(unittest.TestCase):
         self.assertIn("black jacket", calls["comfy"][0]["job"]["prompt"])
         _, calls, _ = self.run_tool("change_picture", "remove the car", **kw)
         self.assertNotIn("inside", calls["comfy"][0]["entry"])
+
+    def test_back_to_a_described_picture(self):
+        seen = []
+        with mock.patch.object(p, "find_described", lambda photos, what, *a: seen.append((photos, what)) or 2):
+            _, calls, _ = self.run_tool("change_picture", "blue sky", onto="the one with the hat", branch=[user("x", F1), made(F2), user("y"), made(F3), user("the one with the hat, blue sky"), made()])
+        self.assertEqual((calls["comfy"][0]["source"], seen), ([F2], [([F1, F2, F3], "the one with the hat")]))
+
+    def test_going_back_works_even_when_the_model_forgets(self):
+        chat = [user("x", F1), made(F2), user("y"), made(F3)]
+        _, calls, _ = self.run_tool("change_picture", "red hat", branch=[*chat, user("the version before was better, red hat"), made()])
+        self.assertEqual(calls["comfy"][0]["source"], [F2])
+        _, calls, _ = self.run_tool("change_picture", "red hat", branch=[*chat, user("the version before was better", "/api/v1/files/eeeeeeee-1/content"), made()])
+        self.assertEqual(calls["comfy"][0]["source"], ["/api/v1/files/eeeeeeee-1/content"], "a fresh upload is what is meant")
+
+    def test_the_answer_knows_which_picture_was_the_start(self):
+        chat = [user("x", F1), made(F2), user("y"), made(F3)]
+        out, _, _ = self.run_tool("change_picture", "hat", onto="1 back", branch=[*chat, user("z"), made()])
+        self.assertIn("made from version 1 of 2", out["note"])
+        out, _, _ = self.run_tool("change_picture", "hat", onto="original", branch=[*chat, user("z"), made()])
+        self.assertIn("made from the user's original upload", out["note"])
+        out, _, _ = self.run_tool("change_picture", "hat", branch=[*chat, user("z"), made()])
+        self.assertNotIn("made from", out["note"])
+
+    def test_sizes_and_groups_are_never_kept_inside_one_outline(self):
+        for change, only in (("Make the three cats bigger", "the cats"), ("make her taller", "the woman"), ("a red hat for each cat", "the three cats"), ("Katze grösser", "die Katze")):
+            _, calls, _ = self.run_tool("change_picture", change, only=only, branch=[user("x", F1), made()], found=((1216, 832), [1, 2, 300, 400]))
+            self.assertNotIn("inside", calls["comfy"][0]["entry"], change)
+
+    def test_which_rules_count_depends_on_the_chat(self):
+        for model, family in (("assistant", True), ("qwen4-35b-a3b-uncensored", True), ("", True), ("image-uncensored", False)):
+            seen = []
+            self.run_tool("make_picture", "a fox", model=model, rule=lambda *a: seen.append(a[-1]) or [])
+            self.assertEqual(seen, [family], model)
+
+    def test_missing_rules_are_named(self):
+        def broken(*a):
+            raise p_rules("the folder rules is missing")
+
+        out, calls, _ = self.run_tool("make_picture", "a fox", rule=broken)
+        self.assertIn("the folder rules is missing", out["note"])
+        self.assertEqual(calls["comfy"], [])
 
     def test_the_time_is_kept_for_the_line_under_the_answer(self):
         p.MADE.clear()

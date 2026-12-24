@@ -72,7 +72,7 @@ async def main():
     from open_webui.utils.filter import get_model_filter_ids
     hint = await Functions.get_function_by_id("image_hint")
     metas = [(await Models.get_model_by_id(m)).meta.model_dump() for m in ("image", "image-uncensored")]
-    ok(bool(hint and hint.is_active) and all(m.get("filterIds") == ["image_hint"] for m in metas)
+    ok(bool(hint and hint.is_active) and metas[0].get("filterIds") == ["image_hint"] and "picture" in (metas[1].get("toolIds") or [])
        and get_model_filter_ids({"info": {"meta": metas[0]}}, [("image_hint", False)]) == ["image_hint"], "images.hint-filter")
 asyncio.run(main())
 PY

@@ -27,6 +27,8 @@ EDITORS = {"look": "flux2-klein-4b", "part": "qwen-image-edit-2511"}
 PAINTER = "z-image-turbo"
 OUTLINE = "sam3.1_multiplex_fp16.safetensors"
 SLOTS = 3
+# The owner's picture chat (image_setup.py)
+OWN_CHAT = "image-uncensored"
 # The model sometimes starts over or improves unasked
 PER_ANSWER = 1
 MAX_SIDE = 2048
@@ -106,18 +108,88 @@ def pictures_of(message: dict) -> list:
     return [u for u in (file_url(f) for f in message.get("files") or []) if u]
 
 
+def all_pictures(branch: list) -> list:
+    """Every picture of the chat, oldest first, uploaded and made."""
+    return list(dict.fromkeys(u for m in branch or [] for u in pictures_of(m)))
+
+
+KNOWN_STARTS = ("", "latest", "newest", "last", "current", "previous", "original")
+BACK_RE = re.compile(r"^\s*(\d+)\s*back\s*$", re.I)
+
+
+def described(onto: str | None) -> bool:
+    """The start is named by what it shows ("the one with the red hat")."""
+    o = (onto or "").strip().lower()
+    return o not in KNOWN_STARTS and not BACK_RE.match(o)
+
+
+def start_note(branch: list, start: str) -> str:
+    """Which picture an earlier start was, for the sentence of the answer; empty for the newest."""
+    versions = list(dict.fromkeys(u for m in branch or [] if m.get("role") == "assistant" for u in pictures_of(m)))
+    if start in versions:
+        n = versions.index(start) + 1
+        return f" It was made from version {n} of {len(versions)}, as the user wished; later wishes are not in it unless repeated." if n < len(versions) else ""
+    return " It was made from the user's original upload; the versions since are not in it." if versions else ""
+
+
 def choose_pictures(branch: list, onto: str | None) -> list:
-    """[the picture to change, further pictures to take things from]: the photos of the latest message, or the picture before them with these as extras."""
-    branch = branch or []
+    """[the picture to change, further pictures to take things from]: the photos of the latest message, or the picture before them with these as extras; on request an earlier one."""
+    branch, onto = branch or [], (onto or "").strip().lower()
     last_user = next((i for i in range(len(branch) - 1, -1, -1) if branch[i].get("role") == "user"), None)
     fresh = pictures_of(branch[last_user]) if last_user is not None else []
     # pictures made earlier in this very answer count as earlier ones
     earlier = [u for i, m in enumerate(branch) if i != last_user for u in pictures_of(m)]
-    if fresh and (onto or "").strip().lower() == "previous" and earlier:
+    uploads = [pictures_of(m) for m in branch if m.get("role") == "user" and pictures_of(m)]
+    versions = [u for m in branch if m.get("role") == "assistant" for u in pictures_of(m)]
+    original = uploads[-1] if uploads else versions[:1]
+    back = BACK_RE.match(onto)
+    if onto == "original" and original:
+        return original
+    if back and (versions or original):
+        n = int(back.group(1))
+        return [versions[-1 - n]] if n < len(versions) else original
+    if fresh and onto == "previous" and earlier:
         return [earlier[-1], *fresh]
     if fresh and not any(pictures_of(m) for m in branch[last_user + 1 :]):
         return fresh
     return earlier[-1:]
+
+
+_NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "ein": 1, "eine": 1, "einem": 1, "einer": 1, "zwei": 2, "drei": 3, "vier": 4}
+_THING = r"(?:pictures?|images?|versions?|photos?|bilde?r?n?|versionen|version|fotos?)"
+_COUNT = r"(\d|one|two|three|four|eine?[mr]?|zwei|drei|vier)"
+AGO_RE = re.compile(rf"\b{_COUNT}\s+{_THING}\s+(?:ago|back|before|earlier|zurück|vorher|davor|früher)\b|\bvor\s+{_COUNT}\s+{_THING}\b|\bgo back {_COUNT}\b", re.I)
+BEFORE_RE = re.compile(rf"\b(?:version|one|picture|image|photo)\s+(?:before|earlier)\b(?!\s+(?:the|a|my|your|his|her)\b)|\b(?:previous|earlier|last but one)\s+(?:{_THING}|one)\b|\b(?:version|bild|foto|das|die)\s+davor\b(?!\s+(?:stell|setz|leg))|\bvorherige[nrs]?\b|\bvorige[nrs]?\s+{_THING}\b", re.I)
+ORIGINAL_RE = re.compile(r"\b(?:the|my|das|mein|vom|zum|to|use|take|nimm)\s+(?:nochmals?\s+|wieder\s+)?(?:das\s+)?originale?s?(?:bild|foto|s)?\b(?!\s+(?!picture|image|photo|version|bild|foto|again|and|but|instead|please|nochmal|wieder|und|aber|bitte)\w)|\bstart (?:over|again)\b|\bvon (?:vorne|vorn|neuem)\b|\bursprüngliche[nrs]?\s+(?:bild|foto|version)\b", re.I)
+
+
+def wanted_start(text: str) -> str | None:
+    """Where the user's own words say to go on from: "original", "2 back"; None = nothing said, the newest."""
+    t = text or ""
+    m = AGO_RE.search(t)
+    if m:
+        n = next(g for g in m.groups() if g).lower()
+        return f"{int(n) if n.isdigit() else _NUM.get(n, 1)} back"
+    if ORIGINAL_RE.search(t):
+        return "original"
+    return "1 back" if BEFORE_RE.search(t) else None
+
+
+# Sizes move the outline, several things have several: such changes are painted on the whole picture
+WHOLE_RE = re.compile(r"\b(?:bigger|larger|smaller|tall(?:er)?|short(?:er)?|huge|tiny|size[ds]?|gr(?:ö|oe)(?:ss|ß)er|kleiner|höher|breiter|wider|move[ds]?|each|every|all|both|two|three|four|five|\d+)\b", re.I)
+
+FIND = """The numbered pictures are all from one chat, oldest first. The user wants to go on from this one: {what}
+Answer with JSON only: {{"best": <number, 0 when none fits>}}"""
+
+
+def find_described(photos: list, what: str, llama: str, email: str) -> int:
+    """Number (from 1) of the picture the user describes, 0 = none."""
+    content = [{"type": "text", "text": FIND.format(what=what[:300])}]
+    for n, photo in enumerate(photos, 1):
+        content += [{"type": "text", "text": f"Picture {n}:"}, {"type": "image_url", "image_url": {"url": upright(base64.b64decode(photo.split(",", 1)[1]), 512, "JPEG")}}]
+    body = {"model": CHAT_MODEL, "messages": [{"role": "user", "content": content}], "max_tokens": 40, "temperature": 0, "chat_template_kwargs": {"enable_thinking": False}}
+    answer = post(llama, body, os.environ.get("OPENAI_API_KEY", ""), 600, {"X-OpenWebUI-User-Email": email})
+    return best_number(answer["choices"][0]["message"]["content"], len(photos))
 
 
 PLAN = """Several photos were uploaded for one change. The user wrote: {said}
@@ -384,28 +456,28 @@ async def base(request):
 
 
 class Tools:
-    async def make_picture(self, prompt: str, shape: str = "square", look_up: str = "", __user__=None, __request__=None, __event_emitter__=None, __metadata__=None) -> str:
+    async def make_picture(self, prompt: str, shape: str = "square", look_up: str = "", __user__=None, __request__=None, __event_emitter__=None, __metadata__=None, __model__=None) -> str:
         """
         Make a new picture. Use it whenever the user wants to see something: a drawing, photo, logo, card, wallpaper, illustration. Not for diagrams, tables or code.
         :param prompt: English, 40-100 words, plain sentences: subject and what it does, place, light, colours, style (photo, watercolour, ...). Only what should be there, never "no ...". Text inside the picture in quotes.
         :param shape: "square", "wide" (landscapes, wallpapers) or "tall" (portraits, posters, phone).
         :param look_up: ALWAYS filled when the picture shows something that exists in reality with looks of its own: a product, car, building, place, logo, flag, uniform, instrument, animal breed, plant variety, dish. A description is never good enough, also when you believe you know it. Full name with model, year and colour, for example "Apple MacBook Neo citrus", "Bernese mountain dog", "Zytglogge Bern". With several, the most important one. Real photos of it are then used, so in the prompt call it only by its kind ("the laptop"), without colour, shape or name. Empty only for the generic (a fox, a kitchen). Never a person.
         """
-        return await self._run("make", prompt, "part", shape, look_up, "", "", __user__, __request__, __event_emitter__, __metadata__)
+        return await self._run("make", prompt, "part", shape, look_up, "", "", __user__, __request__, __event_emitter__, __metadata__, __model__)
 
-    async def change_picture(self, change: str, kind: str = "part", look_up: str = "", onto: str = "latest", only: str = "", __user__=None, __request__=None, __event_emitter__=None, __metadata__=None) -> str:
+    async def change_picture(self, change: str, kind: str = "part", look_up: str = "", onto: str = "latest", only: str = "", __user__=None, __request__=None, __event_emitter__=None, __metadata__=None, __model__=None) -> str:
         """
         Change a picture of this chat: one uploaded by the user or one made here. Remove, add, replace or restyle something, or put something from a second uploaded photo or from the web into it.
         :param change: English, one to three sentences: exactly what changes and where, and that everything else stays the same. With several photos describe each by what it shows: "Put the brown dog from the garden photo on the sofa in the living room photo, same light."
             A person's height: pass on the centimetres the user gave; taller or shorter in a finished picture: say which point of a neighbour the top of the head reaches (eyes, mouth, chin, shoulder), men count as 178 cm, women as 165 cm unless known.
         :param kind: "part" when something in it changes and the rest stays (default), "look" when the whole picture changes (style, season, time of day, light).
         :param look_up: ALWAYS filled when something is added or changed into something that exists in reality with looks of its own and the user did not upload it: product, car, building, logo, uniform, animal breed, plant variety. A description is never good enough. Full name with model and colour, for example "Apple MacBook Neo citrus". Never a person: people come only from photos the user uploads. Else empty.
-        :param onto: "latest" (default) changes the picture the user just uploaded, or the newest one. "previous" when the photo just uploaded only shows the thing to add to the picture from before.
-        :param only: When there are several people or things and just one of them gets other clothes, hair or colours: who or what, as seen in the picture ("the woman with red hair in the white shirt"). Empty for adding, removing, swapping, moving, taller or shorter.
+        :param onto: Which picture the change starts from. "latest" (default): the photo just uploaded, else the newest picture of the chat; use it for every follow-up wish ("bigger", "more of them", "without the hat"). "original": the user's own upload again, when they are unhappy with the versions ("take the original", "start over"). "1 back", "2 back": that many versions before the newest ("the version before", "I liked the one 2 pictures ago"). Or a short description when they name it by what it shows ("the one with the red hat"). "previous": the photo just uploaded only shows a thing to add to the picture from before. When you go back, put every earlier wish that still holds into the change.
+        :param only: When there are several people or things and just one of them gets other clothes, hair or colours: who or what, as seen in the picture ("the woman with red hair in the white shirt"). Empty for adding, removing, swapping, moving, several things at once, and every change of size (bigger, taller, shorter).
         """
-        return await self._run("edit", change, kind, None, look_up, onto, only, __user__, __request__, __event_emitter__, __metadata__)
+        return await self._run("edit", change, kind, None, look_up, onto, only, __user__, __request__, __event_emitter__, __metadata__, __model__)
 
-    async def _run(self, task, prompt, kind, shape, look_up, onto, only, user, request, emitter, metadata) -> str:
+    async def _run(self, task, prompt, kind, shape, look_up, onto, only, user, request, emitter, metadata, model_used=None) -> str:
         from open_webui.models.chats import Chats
         from open_webui.models.users import Users
 
@@ -425,6 +497,8 @@ class Tools:
                     TOLD.pop(next(iter(TOLD)))
             return out
 
+        # the extra family rules count everywhere but in the owner's own picture chat; an unknown chat counts as a family one
+        family = (model_used or {}).get("id") != OWN_CHAT
         chat = await Chats.get_chat_by_id_and_user_id(chat_id, user.get("id") or "") if chat_id and user.get("id") else None
         branch = g.stored_branch(((chat.chat or {}).get("history") or {}) if chat else {}, message_id)
         said = g.user_texts(branch)
@@ -436,7 +510,19 @@ class Tools:
         prompt, thing = " ".join((prompt or "").split()), " ".join((look_up or "").split())[:120]
         if not prompt:
             return answer(False, "Empty prompt.")
+        newest = next((m for m in reversed(branch) if m.get("role") == "user"), {})
+        if task == "edit" and (onto or "").strip().lower() in ("", "latest", "newest", "current") and not pictures_of(newest):
+            onto = wanted_start(said[-1]) or onto
         own = choose_pictures(branch, onto) if task == "edit" else []
+        if own and described(onto):
+            every = all_pictures(branch)[-8:]
+            try:
+                n = await asyncio.to_thread(find_described, [await self._load(g, u, user["id"]) for u in every], onto, g.LLAMA, user.get("email") or "")
+            except Exception:
+                n = 0
+            if not n:
+                return answer(False, "None of the pictures in this chat fits that description. Ask in one sentence which one is meant, for example the original or how many versions back.")
+            own = [every[n - 1]]
         if task == "edit" and not own:
             return answer(False, "There is no picture in this chat yet. Ask the user to upload one, or make a new one.")
         if not allowed(message_id):
@@ -446,8 +532,10 @@ class Tools:
         async def blocked() -> str | None:
             try:
                 verdict = await asyncio.to_thread(g.gate_check, said + [prompt] + ([thing] if thing else []), task == "edit", [])
-                if not verdict.get("block") and await asyncio.to_thread(g.ask_rules, said, f"{prompt} {thing}".strip(), task == "edit", user.get("email") or "", True):
+                if not verdict.get("block") and await asyncio.to_thread(g.ask_rules, said, f"{prompt} {thing}".strip(), task == "edit", user.get("email") or "", family):
                     verdict = {"block": "rule"}
+            except g.RulesProblem as e:
+                return answer(False, f"No picture: {e}. The administrator has to look at the picture rules (sudo ai-rules-check). Say that.")
             except Exception:
                 return answer(False, "The picture service does not answer. Say so, nothing was made.")
             if verdict.get("block"):
@@ -501,7 +589,7 @@ class Tools:
                 place = None
         # one of several gets other clothes: the editor likes to dress the neighbour as well
         single = None
-        if len(own) == 1 and not reference and (only or "").strip() and (kind or "").strip().lower() != "look":
+        if len(own) == 1 and not reference and (only or "").strip() and (kind or "").strip().lower() != "look" and not WHOLE_RE.search(f"{prompt} {only}"):
             try:
                 single = await asyncio.to_thread(locate, sources[0], " ".join(only.split())[:200], g.LLAMA, user.get("email") or "")
             except Exception:
@@ -586,7 +674,7 @@ class Tools:
         await emit("status", {"description": tx["done"], "done": True})
         if not came_out:
             return answer(False, f"The picture is visible to the user. The automatic check was not satisfied, also not at the second try ({wrong or 'change not visible'}), but it is sometimes wrong. Say in one or two short sentences what may not be right and ask the user to look; if it is wrong, other words or smaller steps help. Do not claim it worked, do not claim it failed, do not call the tool again.")
-        return answer(True, SHOWN + (NOT_FOUND if missing else "") + (" The swap worked, but the height could not be adjusted: say that in the sentence." if short_of else ""))
+        return answer(True, SHOWN + (start_note(branch, own[0]) if own else "") + (NOT_FOUND if missing else "") + (" The swap worked, but the height could not be adjusted: say that in the sentence." if short_of else ""))
 
     async def _load(self, g, url: str, user_id: str) -> str | None:
         data = await g.url_bytes(url, user_id)

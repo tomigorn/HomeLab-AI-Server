@@ -429,6 +429,17 @@ class Retired(unittest.TestCase):
         self.assertEqual([s.preset_form(pid, {}, [])["is_active"] for pid in ("image", "image-uncensored")], [False, True])
 
 
+class DirectFlow(unittest.TestCase):
+    def test_the_uncensored_picture_chat_starts_by_itself(self):
+        import image_setup as s
+
+        f = s.preset_form("image-uncensored", {}, [], system="guides")
+        self.assertIn("picture", f["meta"]["toolIds"])
+        self.assertEqual((f["meta"]["actionIds"], f["meta"]["filterIds"]), (["keep_chat", "release_chat"], []))
+        self.assertIn("change_picture", f["params"]["system"])
+        self.assertNotIn("```", f["params"]["system"])
+
+
 class PresetIcon(unittest.TestCase):
     def test_a_preset_carries_the_icon_of_its_own_model(self):
         import image_setup as s

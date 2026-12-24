@@ -73,8 +73,7 @@ class Hint(unittest.TestCase):
         self.assertLess(prio(h.Filter()), min(prio(code_hint.Filter()), prio(answer_stats.Filter())))
 
     def test_presets_use_the_hint_filter(self):
-        for pid in s.PRESETS:
-            self.assertEqual(s.preset_form(pid, {}, [])["meta"]["filterIds"], ["image_hint"])
+        self.assertEqual([s.preset_form(pid, {}, [])["meta"]["filterIds"] for pid in ("image", "image-uncensored")], [["image_hint"], []])
 
 
 class Prompts(unittest.TestCase):
