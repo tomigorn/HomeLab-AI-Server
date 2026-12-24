@@ -34,7 +34,8 @@ show("rules", "Rules in sentences, everywhere (rules/**/*.md):", True)
 print()
 show("rules-assistant", "On top, only in the Assistant (rules-assistant/**/*.md):", False)
 if wrong:
-    sys.exit("\nNo pictures: " + "; ".join(wrong))
+    print("\nNo pictures: " + "; ".join(wrong))
+    sys.exit(1)
 PY
 echo
 [ "$bad" = 0 ] && echo "✓ all rules count" || echo "✗ fix the lines above, then run this again"
