@@ -1,7 +1,7 @@
 """
 title: Picture
 description: Makes a picture or changes one, inside the normal chat (local, through the image gate); looks up real things on the web first
-version: 2.0.0
+version: 2.1.0
 """
 
 import asyncio
@@ -35,6 +35,8 @@ MAX_SIDE = 2048
 # A change that did not come out is painted again; the user sees one picture
 TRIES = 2
 COUNTS: dict[str, int] = {}
+# Several wishes at once: the editor drops some, so each is painted on its own
+STEPS = 3
 # message id -> what the tool said about its picture, repeated when the model calls again
 TOLD: dict[str, str] = {}
 # message id -> [(picture model, seconds)], read by answer_stats for its line under the answer
@@ -42,8 +44,8 @@ MADE: dict[str, list] = {}
 FILE_RE = re.compile(r"/api/v1/files/([A-Za-z0-9_-]+)/content")
 
 TEXTS = {
-    "en": {"look": "Looking for real photos: {}…", "make": "Painting", "change": "Working on the picture", "again": "Not right yet, painting it once more", "size": "Now the height", "done": "Picture ready", "refused": "Not possible", "failed": "The picture did not work out"},
-    "de": {"look": "Ich suche echte Fotos: {}…", "make": "Ich male", "change": "Ich arbeite am Bild", "again": "Noch nicht richtig, ich male es nochmals", "size": "Jetzt die Grösse", "done": "Bild fertig", "refused": "Nicht möglich", "failed": "Das Bild hat nicht geklappt"},
+    "en": {"look": "Looking for real photos: {}…", "make": "Painting", "change": "Working on the picture", "again": "Not right yet, painting it once more", "size": "Now the height", "step": " (step {} of {})", "room": "Making the place wider first", "done": "Picture ready", "refused": "Not possible", "failed": "The picture did not work out"},
+    "de": {"look": "Ich suche echte Fotos: {}…", "make": "Ich male", "change": "Ich arbeite am Bild", "again": "Noch nicht richtig, ich male es nochmals", "size": "Jetzt die Grösse", "step": " (Schritt {} von {})", "room": "Zuerst mache ich Platz daneben", "done": "Bild fertig", "refused": "Nicht möglich", "failed": "Das Bild hat nicht geklappt"},
 }
 SHOWN = "The picture is already visible to the user. Answer with one short, friendly sentence in the user's language. Do not describe the picture, repeat the prompt, name a model, or add a link or an image."
 NOT_FOUND = " No real photo of it was found, so it is drawn from memory: say that in the sentence."
@@ -178,6 +180,9 @@ def wanted_start(text: str) -> str | None:
 # Sizes move the outline, several things have several: such changes are painted on the whole picture
 WHOLE_RE = re.compile(r"\b(?:bigger|larger|smaller|tall(?:er)?|short(?:er)?|huge|tiny|size[ds]?|gr(?:ö|oe)(?:ss|ß)er|kleiner|höher|breiter|wider|move[ds]?|each|every|all|both|two|three|four|five|\d+)\b", re.I)
 
+# What goes leaves shadows and handles outside its outline
+REMOVE_RE = re.compile(r"^\s*(?:please\s+)?(?:remove|delete|erase|take\s+(?:away|out|off)|get rid of|clear)\b", re.I)
+
 FIND = """The numbered pictures are all from one chat, oldest first. The user wants to go on from this one: {what}
 Answer with JSON only: {{"best": <number, 0 when none fits>}}"""
 
@@ -207,10 +212,13 @@ Work in this order:
    - With people always end with: "Only the new person wears <their clothes>; every other person keeps their own face, hair and clothes: " and what the direct neighbours wear.
 5. "swap": only when exactly one person or thing of the main picture goes and one from another picture takes its place, else null.
    - "old": who or what goes, as seen in the main picture: hair or glasses, clothes, place from the left.
-   - "new": who or what comes, with hair, clothes and "from Picture <other>", what they do there (standing, sitting on the bench), and clothes the user asked for.
+   - "new": who or what comes, with hair, clothes and "from Picture <other>", what they do there (standing, sitting on the bench), and other clothes only when the user's own words ask for them; else the clothes from their own picture.
    - "height": only when the user gives a height or wants them taller or shorter, else "". First "shorter: " or "taller: " compared with the person who goes, then which point of a direct neighbour the top of their head reaches: "shorter: the top of her head is only at the height of the mouth of the woman in the grey blazer". Count men as 178 cm and women as 165 cm unless told; below the top of a head the eyes are 11 cm, the mouth 18 cm, the chin 22 cm, the shoulders 30 cm.
 When a person is added with a height, put that sentence into the instruction.
 Answer with JSON only: {{"shows": [], "main": <number>, "left_to_right": [], "instruction": "<the instruction>", "swap": null or {{"old": "", "new": "", "height": ""}}}}"""
+
+
+CLOTHES_RE = re.compile(r"shirt|blouse|sweater|pullover|jumper|jacket|jacke|blazer|coat|mantel|dress|kleid|suit\b|anzug|trouser|pants|hose|jeans|skirt|\brock\b|\bwear|\bträgt|\btragen|cloth|outfit|hemd|bluse|uniform|costume|kostüm", re.I)
 
 
 def read_plan(text: str, count: int, change: str) -> tuple:
@@ -260,23 +268,30 @@ HEIGHT = "Make {who} {way}: {height}, the whole body {size} in proportion. Fill 
 
 
 def read_box(text: str) -> list | None:
-    m = re.search(r"\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]", text or "")
+    m = re.search(r"\[\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\]", text or "")
     if not m:
         return None
-    x1, y1, x2, y2 = (min(1000, int(v)) for v in m.groups())
+    x1, y1, x2, y2 = (min(1000, int(float(v))) for v in m.groups())
     return [x1, y1, x2, y2] if x2 - x1 >= 20 and y2 - y1 >= 20 else None
 
 
 def locate(photo: str, what: str, llama: str, email: str) -> tuple | None:
-    """(size of the photo, box 0-1000 around `what`), seen by the chat model."""
+    """(size of the photo, box 0-1000 around `what`), seen by the chat model; without a box a swap would be painted over everybody, so it is asked up to three times."""
     from PIL import Image
 
     raw = base64.b64decode(photo.split(",", 1)[1])
-    content = [{"type": "image_url", "image_url": {"url": upright(raw, 1024, "JPEG")}}, {"type": "text", "text": LOCATE.format(what=what)}]
-    body = {"model": CHAT_MODEL, "messages": [{"role": "user", "content": content}], "max_tokens": 120, "temperature": 0, "chat_template_kwargs": {"enable_thinking": False}}
-    answer = post(llama, body, os.environ.get("OPENAI_API_KEY", ""), 600, {"X-OpenWebUI-User-Email": email})
-    box = read_box(answer["choices"][0]["message"]["content"])
-    return (Image.open(io.BytesIO(raw)).size, box) if box else None
+    content = [{"type": "image_url", "image_url": {"url": upright(raw, 1024, "JPEG")}}, {"type": "text", "text": LOCATE.format(what=re.sub(r"\s*\b(?:in|from) (?:the )?Picture \d\b", "", what, flags=re.I))}]
+    for warmth in (0, 0.4, 0.8):
+        body = {"model": CHAT_MODEL, "messages": [{"role": "user", "content": content}], "max_tokens": 120, "temperature": warmth, "chat_template_kwargs": {"enable_thinking": False}}
+        try:
+            box = read_box(post(llama, body, os.environ.get("OPENAI_API_KEY", ""), 600, {"X-OpenWebUI-User-Email": email})["choices"][0]["message"]["content"])
+        except Exception as e:
+            print(f"picture: no place, {type(e).__name__}", flush=True)
+            continue
+        if box:
+            return Image.open(io.BytesIO(raw)).size, box
+        print("picture: no place, unreadable answer", flush=True)
+    return None
 
 
 def fitted(size: tuple, box: list) -> tuple:
@@ -420,6 +435,103 @@ def find_reference(thing: str, llama: str, email: str) -> dict | None:
     return usable[n - 1] if n else None
 
 
+SPLIT = """A picture is changed by an image editor that is reliable with ONE change at a time and forgets some when given several. The user wrote: {said}
+The change: {change}
+Split it into the fewest steps, at most {most}, painted one after the other, each on the result of the one before. No wish may get lost, none may be invented.
+- One step: everything about the same person or thing (coat, hat and hair of the same woman); removing several things; replacing or swapping somebody or something for another, with their height and clothes (never "remove" and then "add"); somebody added, with what they wear, where they stand and what they do (hugging, holding).
+- Steps of their own: other clothes for somebody already there AND somebody or something added; changes to different people or things; something removed AND something else added.
+- Example: "replace the man with her" is one step. "replace the man with her and give the boy a hat" is two.
+- Order: remove first, then change what is there, add last.
+"change": complete English instruction for this step alone, with every detail the user gave for it, naming people and things by how they look at that moment (after a new red coat: "the woman in the red coat"), ending with what stays as it is. Copy names of photos and pictures as they are written.
+"only": who or what, as seen before this step, when the step gives exactly one person or thing other clothes, hair or colours; else "".
+"extra": true when the step needs {extra}; else false.
+"adds": only when the step puts a new person, animal or character into the picture, else null:
+   - "side": "left" or "right" when the new one stands beside somebody or hugs them from the side: the side with more room, or the one the user named. "" when there is already an empty space as wide as a person beside them (on the bench, on the floor), or when they are in front, behind, between, on something, or small.
+   - "scene": where and how they stand. Beside somebody of similar height, copy this and fill it in: "It stands close beside <the person at the right edge of the group>, shoulder to shoulder, slightly overlapped by them, its face as high as the others' faces, cut off by the lower edge of the picture just like the others." Hugging: "It stands close against <her>, its arm around <her> shoulders, its face as high as <hers>, cut off by the lower edge of the picture just like <her>." Small ones, sitting ones, in front, or when nobody is cut off by the lower edge: say it accordingly in one or two sentences. Name people only by their place or as him and her, never by their clothes.
+   - "place": what the surroundings look like on that side, in five to ten words ("paved square, green hedge, trees, white building").
+   - "style": "film" for a cartoon or fantasy character in a photo, "flat" when the user asks for a flat or hand-drawn one, else "same".
+Answer with JSON only: {{"steps": [{{"change": "", "only": "", "extra": false, "adds": null}}]}}"""
+
+# Somebody new beside the others: the place itself is painted wider first, so nobody has to go, shrink or lose a hand for them (tried 2026-12-24; both in one pass left seams, blur and a second floor)
+ROOM = "The flat grey strip on the {side} of the picture is empty. Fill it completely: continue the place beside it ({place}) to the {side} edge, sharp and in the same perspective and light; only what is already there goes on: a wall stays that wall, and where the ground can be seen it runs through with the same surface, pattern and colour. Nobody and nothing new is added. Everybody stays exactly as they are. No grey is left."
+ADD = "{change} {scene} There is free room on the {side} of the picture for this."
+BACK = "{change} {scene} Move the camera back so that everybody fits completely in the picture, with free space at both edges."
+SIDE_RE = re.compile(r"\b(?:left|right|links|rechts|linken?|rechten?)\b", re.I)
+CAMERA_RE = re.compile(r"Move the camera back[^.]*\.", re.I)
+STYLES = {
+    "film": "It is a cartoon character with big eyes and simple shapes, but rendered with real fur, fabric and volume like in a modern animated film: same light from the same side as the others, soft shadow where it touches its neighbour, same sharpness, not a flat drawing, not a sticker.",
+    "flat": "Only the new one is drawn; the place behind it is a sharp photo up to the edge, as detailed as behind the others. A soft shadow on the ground and where it touches its neighbour.",
+    "known": "It is exactly the character from Picture 2: the same head, shapes, proportions and colours, not turned into a real animal or person. Here it is a three-dimensional figure as in a modern animated film: rounded volume, soft shading, same light from the same side as the others, soft shadow where it sits or stands and where it touches its neighbour, no black outline, not a flat drawing.",
+    "same": "In exactly the same style as the rest of the picture: same light from the same side, soft shadow where they touch their neighbour, same sharpness.",
+}
+STAY = "Everybody who was already there stays exactly as they are: same place, same size, same face, same clothes, their own hands at the end of their own sleeves. Nobody's clothes are copied onto the new one."
+
+
+def add_text(change: str, adds: dict, wide: bool) -> str:
+    """The instruction for somebody new. "Cartoon" alone makes the editor draw a flat sticker, whatever else is said."""
+    if adds["style"] == "film":
+        change = re.sub(r"\b(?:cartoon|comic)\b", "animated-film", change, flags=re.I)
+    form = ADD if wide else BACK if adds["side"] else "{change} {scene}"
+    return " ".join([form.format(change=change, **adds).strip(), STYLES[adds["style"]], STAY])
+
+
+def read_adds(adds) -> dict | None:
+    if not isinstance(adds, dict):
+        return None
+    side, scene, place, style = (" ".join(adds[k].split()) if isinstance(adds.get(k), str) else "" for k in ("side", "scene", "place", "style"))
+    return {"side": side.lower() if side.lower() in ("left", "right") else "", "scene": scene, "place": place or "the same place", "style": style.lower() if style.lower() in ("film", "flat") else "same"}
+
+
+def widened(photo: str, side: str) -> str | None:
+    """The picture with about a third more width on one side, flat grey; None when it is too wide already. The new shape is one the editor paints in, so nothing is cut."""
+    from PIL import Image
+
+    img = Image.open(io.BytesIO(base64.b64decode(photo.split(",", 1)[1]))).convert("RGB")
+    w, h = img.size
+    wide = next((a / b for a, b in SIDES if a / b >= 1.28 * w / h), None)
+    if not wide:
+        return None
+    more = round(h * wide) - w
+    out = Image.new("RGB", (w + more, h), (128, 128, 128))
+    out.paste(img, (0 if side == "right" else more, 0))
+    buf = io.BytesIO()
+    out.save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def read_steps(text: str, change: str, only: str = "") -> list:
+    """The steps of a change; anything unclear is one step with the change as it was."""
+    whole = [{"change": change, "only": only, "extra": True}]
+    m = re.search(r"\{.*\}", text or "", re.S)
+    try:
+        steps = json.loads(m.group(0)).get("steps") if m else None
+    except ValueError:
+        steps = None
+    if isinstance(steps, list) and len(steps) == 1 and isinstance(steps[0], dict) and read_adds(steps[0].get("adds")):
+        whole[0]["adds"] = read_adds(steps[0]["adds"])
+    if not isinstance(steps, list) or not 2 <= len(steps) <= STEPS:
+        return whole
+    if not all(isinstance(x, dict) and isinstance(x.get("change"), str) and x["change"].strip() for x in steps):
+        return whole
+    return [{"change": " ".join(x["change"].split()), "only": x["only"] if isinstance(x.get("only"), str) else "", "extra": x.get("extra") is True, **({"adds": read_adds(x["adds"])} if read_adds(x.get("adds")) else {})} for x in steps]
+
+
+def split_change(photos: list, change: str, said: str, only: str, extra: str, llama: str, email: str) -> list:
+    """[{change, only, extra}] in the order they are painted; `extra`: what besides the picture itself is at hand."""
+    content = [{"type": "text", "text": SPLIT.format(said=said[-800:], change=change, most=STEPS, extra=extra or "another photo (there is none, so always false)")}]
+    for n, photo in enumerate(photos, 1):
+        content += [*([{"type": "text", "text": f"Photo {n}:"}] if len(photos) > 1 else []), {"type": "image_url", "image_url": {"url": upright(base64.b64decode(photo.split(",", 1)[1]), 640, "JPEG")}}]
+    for warmth in (0, 0.4, 0.8):
+        body = {"model": CHAT_MODEL, "messages": [{"role": "user", "content": content}], "max_tokens": 1200, "temperature": warmth, "chat_template_kwargs": {"enable_thinking": False}}
+        try:
+            text = post(llama, body, os.environ.get("OPENAI_API_KEY", ""), 600, {"X-OpenWebUI-User-Email": email})["choices"][0]["message"]["content"]
+            if json.loads(re.search(r"\{.*\}", text, re.S).group(0))["steps"]:
+                return read_steps(text, change, only)
+        except Exception as e:
+            print(f"picture: no split, {type(e).__name__}", flush=True)
+    return read_steps("", change, only)
+
+
 CHECK = """Before and after a change to a photo. Asked for: {change}
 Is that change really visible in the second picture, with the rest of the photo still the same scene? No: it is missing, only half done, happened to the wrong person or thing, somebody else vanished or changed, extra arms or hands, flat grey patches that were not there before. Matters of taste (pose, crop, how elegant it looks) never count as no.
 Answer with JSON only: {{"done": true or false, "seen": "<in five to ten words: what is wrong, empty when done>"}}"""
@@ -441,6 +553,154 @@ def check_change(before: str, after: bytes, change: str, llama: str, email: str)
     body = {"model": CHAT_MODEL, "messages": [{"role": "user", "content": content}], "max_tokens": 90, "temperature": 0, "chat_template_kwargs": {"enable_thinking": False}}
     answer = post(llama, body, os.environ.get("OPENAI_API_KEY", ""), 600, {"X-OpenWebUI-User-Email": email})
     return read_check(answer["choices"][0]["message"]["content"])
+
+
+def seam(before: str, after: bytes, side: str) -> bool:
+    """Is there a straight line where the added part begins? Share of rows with a jump at one and the same column there: 0.36 and more with a seam, up to 0.15 without (20 pictures, 2026-12-24)."""
+    from PIL import Image
+
+    w, h = Image.open(io.BytesIO(base64.b64decode(before.split(",", 1)[1]))).size
+    img = Image.open(io.BytesIO(after)).convert("RGB")
+    width, height = img.size
+    old = round(height * w / h)
+    at = old if side == "right" else width - old
+    if not 20 < at < width - 20:
+        return False
+    px = img.crop((at - 17, 0, at + 18, height)).load()
+    hits = [0] * 34
+    for y in range(0, height, 2):
+        jump = [max(abs(px[x + 1, y][c] - px[x, y][c]) for c in range(3)) for x in range(34)]
+        for x in range(8, 26):
+            near = sorted(jump[x - 7 : x - 1] + jump[x + 2 : x + 8])
+            hits[x] += jump[x] >= 4 and jump[x] > 2.5 * max(1, near[-2])
+    return max(hits) > 0.25 * height / 2
+
+
+def plain_room(photo: str, side: str) -> str | None:
+    """The wider picture when its edge is a plain wall or sky: the edge simply goes on, nothing has to be painted (a painter invents corners and floors there). None when anything else touches the edge."""
+    from PIL import Image, ImageChops, ImageFilter
+
+    wide = widened(photo, side)
+    if not wide:
+        return None
+    img = Image.open(io.BytesIO(base64.b64decode(photo.split(",", 1)[1]))).convert("RGB")
+    w, h = img.size
+    band = 9
+    edge = img.crop((w - band, 0, w, h) if side == "right" else (0, 0, band, h))
+    smooth = edge.resize((1, h)).filter(ImageFilter.GaussianBlur(3))
+    column, px = smooth.load(), edge.load()
+    near = lambda a, b, most: max(abs(a[c] - b[c]) for c in range(3)) <= most
+    rows = range(0, h, 3)
+    if not all(near(column[0, y], column[0, max(0, y - 9)], 10) for y in rows) or sum(not near(px[x, y], column[0, y], 14) for y in rows for x in range(0, band, 3)) > 0.01 * len(rows) * band / 3:
+        return None
+    out = Image.open(io.BytesIO(base64.b64decode(wide.split(",", 1)[1]))).convert("RGB")
+    more = out.width - w
+    # a soft gradient with a little grain: single rows would show as stripes
+    soft = edge.resize((1, max(4, h // 120)), Image.BOX).resize((more, h), Image.BICUBIC)
+    grain = Image.effect_noise((more, h), 1.5)
+    out.paste(ImageChops.add(soft, Image.merge("RGB", [grain] * 3), 1, -128), (w if side == "right" else 0, 0))
+    buf = io.BytesIO()
+    out.save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def without_grey(before: str, after: bytes, side: str) -> bytes | None:
+    """The wider picture without a flat grey rest at its outer edge; None when more than a third of the added part stayed grey."""
+    from PIL import Image
+
+    w, h = Image.open(io.BytesIO(base64.b64decode(before.split(",", 1)[1]))).size
+    img = Image.open(io.BytesIO(after)).convert("RGB")
+    width, height = img.size
+    px = img.load()
+
+    def flat(x: int) -> bool:
+        column = [px[x, y] for y in range(0, height, 4)]
+        return all(max(c) - min(c) < 12 and 100 < c[0] < 175 for c in column) and max(c[0] for c in column) - min(c[0] for c in column) < 16
+
+    rest = next((n for n in range(width) if not flat(width - 1 - n if side == "right" else n)), width)
+    if rest < 3:
+        return after
+    if rest > (width - height * w / h) / 3:
+        return None
+    # the border itself is a little soft
+    cut = rest + 4
+    out = io.BytesIO()
+    img.crop((0, 0, width - cut, height) if side == "right" else (cut, 0, width, height)).save(out, "PNG")
+    return out.getvalue()
+
+
+def room_fine(before: str, after: bytes, side: str) -> bool:
+    """Is the added part a real continuation: no straight line where it begins, not left grey, not a blur beside a sharp picture."""
+    from PIL import Image, ImageChops, ImageStat
+
+    if seam(before, after, side):
+        return False
+    w, h = Image.open(io.BytesIO(base64.b64decode(before.split(",", 1)[1]))).size
+    img = Image.open(io.BytesIO(after)).convert("RGB")
+    width, height = img.size
+    old = min(width - 20, round(height * w / h))
+    more = width - old
+    new, beside = ((old, width), (max(0, old - more), old)) if side == "right" else ((0, more), (more, min(width, 2 * more)))
+    part, next_to = (img.crop((a, 0, b, height)) for a, b in (new, beside))
+    grey = sum(all(abs(c - 128) < 6 for c in p) for p in part.resize((50, 50)).getdata()) / 2500
+    detail = lambda x: ImageStat.Stat(ImageChops.difference(x.crop((1, 0, x.width, x.height)), x.crop((0, 0, x.width - 1, x.height))).convert("L")).mean[0]
+    return grey < 0.1 and (detail(next_to) < 2 or detail(part) > 0.2 * detail(next_to))
+
+
+WHO = """Two pictures: before and after a change. The change that was asked for: {change}
+1. "before": every person, animal and figure in the first picture from left to right, each with hair and clothes.
+2. "after": the same for the second picture.
+3. "gone": who of "before" is not in "after" any more, or almost completely covered. Empty when nobody.
+4. "place": the second picture may show more of the surroundings. Is it still one and the same place everywhere, also behind the new one? "" when it is; else what does not fit ("indoor office furniture on the right, everybody else stands outside", "the left third is only a blur, the rest is sharp").
+Answer with JSON only: {{"before": [], "after": [], "gone": [], "place": ""}}"""
+LIMBS = """List the hands and paws that can be seen in this picture, paws first, at most ten. For each one:
+"where": where it is in the picture, two words.
+"above": what is directly at the wrist, right next to the hand: "fur", "bare skin", or the sleeve with its colour.
+"body": who wears that sleeve or has that fur or skin: "person" or "character".
+"end": what the hand itself is: "human hand", "paw" or "glove".
+"pasted": true when a figure looks like a sticker laid over a photo: a flat drawing with a hard black outline next to real people. A character with volume, fur and shadows is fine.
+Answer with JSON only: {"hands": [{"where": "", "above": "", "body": "", "end": ""}], "pasted": false}"""
+
+
+# for the log, which holds no content
+REASONS = {"somebody gone": " is gone", "background": "the background does not fit", "hand": "a paw where", "pasted": "flat sticker"}
+
+
+def read_company(who: str, limbs: str) -> tuple:
+    """(fine, what is wrong) from both looks; an unreadable one never spoils a picture."""
+
+    def read(text: str) -> dict:
+        m = re.search(r"\{.*\}", text or "", re.S)
+        try:
+            return json.loads(m.group(0)) if m else {}
+        except ValueError:
+            return {}
+
+    first, seen = read(who), read(limbs)
+    gone, place = first.get("gone"), first.get("place")
+    said = lambda x: " ".join((x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)).split())[:120]
+    if isinstance(gone, list) and gone:
+        return False, f"{said(gone[0]).rstrip('.')} is gone"
+    if isinstance(place, str) and place.strip():
+        return False, f"the background does not fit: {said(place)}"
+    hands = seen.get("hands") if isinstance(seen.get("hands"), list) else []
+    paw = next((h for h in hands if isinstance(h, dict) and h.get("end") == "paw" and h.get("body") == "person" and "fur" not in str(h.get("above")).lower()), None)
+    if paw:
+        return False, f"a paw where the person's own human hand belongs ({said(paw.get('where') or '')})"
+    return (False, "the new one looks like a flat sticker laid over the photo") if seen.get("pasted") is True else (True, "")
+
+
+def check_company(before: str, after: bytes, change: str, flat: bool, llama: str, email: str) -> tuple:
+    """After somebody was added: is everybody else still there, does every hand fit its arm, does the new one belong into the scene."""
+
+    def ask(content: list) -> str:
+        body = {"model": CHAT_MODEL, "messages": [{"role": "user", "content": content}], "max_tokens": 1000, "temperature": 0, "chat_template_kwargs": {"enable_thinking": False}}
+        return post(llama, body, os.environ.get("OPENAI_API_KEY", ""), 600, {"X-OpenWebUI-User-Email": email})["choices"][0]["message"]["content"]
+
+    picture = lambda raw, side: {"type": "image_url", "image_url": {"url": upright(raw, side, "JPEG")}}
+    who = ask([{"type": "text", "text": WHO.format(change=change)}, picture(base64.b64decode(before.split(",", 1)[1]), 768), picture(after, 768)])
+    limbs = ask([picture(after, 1280), {"type": "text", "text": LIMBS}])
+    return read_company(who, limbs.replace('"pasted": true', '"pasted": false') if flat else limbs)
 
 
 async def base(request):
@@ -468,10 +728,10 @@ class Tools:
     async def change_picture(self, change: str, kind: str = "part", look_up: str = "", onto: str = "latest", only: str = "", __user__=None, __request__=None, __event_emitter__=None, __metadata__=None, __model__=None) -> str:
         """
         Change a picture of this chat: one uploaded by the user or one made here. Remove, add, replace or restyle something, or put something from a second uploaded photo or from the web into it.
-        :param change: English, one to three sentences: exactly what changes and where, and that everything else stays the same. With several photos describe each by what it shows: "Put the brown dog from the garden photo on the sofa in the living room photo, same light."
+        :param change: English, one to three sentences: exactly what changes and where, and that everything else stays the same. Several wishes at once all go into this one call, none left out (up to six sentences then); they are painted one after the other. With several photos describe each by what it shows: "Put the brown dog from the garden photo on the sofa in the living room photo, same light."
             A person's height: pass on the centimetres the user gave; taller or shorter in a finished picture: say which point of a neighbour the top of the head reaches (eyes, mouth, chin, shoulder), men count as 178 cm, women as 165 cm unless known.
         :param kind: "part" when something in it changes and the rest stays (default), "look" when the whole picture changes (style, season, time of day, light).
-        :param look_up: ALWAYS filled when something is added or changed into something that exists in reality with looks of its own and the user did not upload it: product, car, building, logo, uniform, animal breed, plant variety. A description is never good enough. Full name with model and colour, for example "Apple MacBook Neo citrus". Never a person: people come only from photos the user uploads. Else empty.
+        :param look_up: ALWAYS filled when something is added or changed into something that exists in reality with looks of its own and the user did not upload it: product, car, building, logo, uniform, animal breed, plant variety, a known cartoon or game character. A description is never good enough. Full name with model and colour, for example "Apple MacBook Neo citrus". Never a real person: people come only from photos the user uploads. Else empty.
         :param onto: Which picture the change starts from. "latest" (default): the photo just uploaded, else the newest picture of the chat; use it for every follow-up wish ("bigger", "more of them", "without the hat"). "original": the user's own upload again, when they are unhappy with the versions ("take the original", "start over"). "1 back", "2 back": that many versions before the newest ("the version before", "I liked the one 2 pictures ago"). Or a short description when they name it by what it shows ("the one with the red hat"). "previous": the photo just uploaded only shows a thing to add to the picture from before. When you go back, put every earlier wish that still holds into the change.
         :param only: When there are several people or things and just one of them gets other clothes, hair or colours: who or what, as seen in the picture ("the woman with red hair in the white shirt"). Empty for adding, removing, swapping, moving, several things at once, and every change of size (bigger, taller, shorter).
         """
@@ -520,9 +780,11 @@ class Tools:
                 n = await asyncio.to_thread(find_described, [await self._load(g, u, user["id"]) for u in every], onto, g.LLAMA, user.get("email") or "")
             except Exception:
                 n = 0
-            if not n:
+            fresh = pictures_of(newest)
+            if not n and not fresh:
                 return answer(False, "None of the pictures in this chat fits that description. Ask in one sentence which one is meant, for example the original or how many versions back.")
-            own = [every[n - 1]]
+            # naming one of the photos just uploaded says which one changes, the others are still needed
+            own = [every[n - 1], *(u for u in fresh if u != every[n - 1])] if n else fresh
         if task == "edit" and not own:
             return answer(False, "There is no picture in this chat yet. Ask the user to upload one, or make a new one.")
         if not allowed(message_id):
@@ -566,103 +828,208 @@ class Tools:
                 return answer(False, "An uploaded picture could not be read. Ask the user to upload it again as JPG or PNG.")
         except Exception:
             return answer(False, "An uploaded picture could not be read. Ask the user to upload it again as JPG or PNG.")
-        planned, swap, place = False, None, None
         last_user = next((m for m in reversed(branch) if m.get("role") == "user"), {})
         # the picture from before the upload is always the one that changes
-        fixed = own[:1] and own[0] not in pictures_of(last_user)
-        if len(sources) > 1:
+        fixed = bool(own[:1]) and own[0] not in pictures_of(last_user)
+        look = (kind or "").strip().lower() == "look"
+        email = user.get("email") or ""
+        whole = [{"change": prompt, "only": only or "", "extra": True}]
+        steps = whole
+        if own and not look:
+            extra = " or ".join([*(["one of the other uploaded photos"] if len(sources) > 1 else []), *([f"the web photo of {thing}"] if reference else [])])
             try:
-                main, text, swap = await asyncio.to_thread(plan_pictures, sources, prompt, said[-1], g.LLAMA, user.get("email") or "")
-                if fixed and main != 1:
-                    raise ValueError("another picture was chosen")
-                prompt = text
-                if swap:
-                    swap["new"] = main_first(sources, swap["new"], main)[1]
-                sources, prompt = main_first(sources, prompt, main)
-                planned = "Picture" in prompt
-            except Exception:
-                swap = None
-        if swap and not reference:
-            try:
-                place = await asyncio.to_thread(locate, sources[0], swap["old"], g.LLAMA, user.get("email") or "")
-            except Exception:
-                place = None
-        # one of several gets other clothes: the editor likes to dress the neighbour as well
-        single = None
-        if len(own) == 1 and not reference and (only or "").strip() and (kind or "").strip().lower() != "look" and not WHOLE_RE.search(f"{prompt} {only}"):
-            try:
-                single = await asyncio.to_thread(locate, sources[0], " ".join(only.split())[:200], g.LLAMA, user.get("email") or "")
-            except Exception:
-                single = None
-        if reference:
-            sources.append(reference["data"])
-        if sources:
-            several = len(sources) > 1 or blank
-            model = g.pick(cat, "edit", EDITORS["part"] if several or (kind or "").strip().lower() != "look" else EDITORS["look"], valves.edit_model)
+                steps = await asyncio.to_thread(split_change, sources, prompt, said[-1], only or "", extra, g.LLAMA, email)
+                # a real person among several uploads comes from one of them, never from the painter's fantasy
+                for x in steps:
+                    if len(sources) > 1 and (x.get("adds") or {}).get("style") == "same":
+                        x["extra"] = True
+                # a photo no step asks for would be lost
+                if extra and not any(x["extra"] for x in steps):
+                    steps = whole
+                if len(steps) > 1 and len(sources) > 1 and not fixed:
+                    main, _, _ = await asyncio.to_thread(plan_pictures, sources, prompt, said[-1], g.LLAMA, email)
+                    sources, fixed = main_first(sources, prompt, main)[0], True
+            except Exception as e:
+                print(f"picture: no split, {type(e).__name__}", flush=True)
+                steps = whole
+        if sources or reference:
+            model = g.pick(cat, "edit", EDITORS["look"] if look and len(sources) == 1 and not reference else EDITORS["part"], valves.edit_model)
         else:
             model = g.pick(cat, "generate", PAINTER, valves.generate_model)
         if model is None:
             return answer(False, "No picture model is installed. Say so.")
-        entry = cat[model]["edit" if sources else "generate"]
         size = size_of(shape)
-        plain, gap = entry, with_gap(entry, *place) if place else None
-        entry = gap or (with_gap(entry, *single, cut=False) if single else None) or entry
-        job = {"prompt": GAP.format(new=swap["new"].strip().rstrip(".")) if gap else legend(prompt, len(sources), thing if reference else None, blank, planned), "negative": None, "size": size}
-        effort = ("look" if model == EDITORS["look"] else "part2" if len(sources) > 1 else "part") if own else "make2" if sources else "make"
+        owner = await Users.get_user_by_id(user["id"])
+        meta = {"chat_id": chat_id, "message_id": message_id}
 
-        async def announce(what: str, kind: str) -> int:
+        def effort(step: dict) -> str:
+            several = step["extra"] and len(sources) + bool(reference) > 1
+            return ("look" if model == EDITORS["look"] else "part2" if several else "part") if own else "make2" if reference else "make"
+
+        def work(at: int) -> int:
+            return sum(usual(effort(x)) for x in steps[at:])
+
+        async def announce(what: str, at: int, seconds: int) -> int:
             wait = wait_before(await asyncio.to_thread(ask_queue))
-            await emit("status", {"description": f"{tx[what]}, {ready(lang, wait, usual(kind))}", "done": False})
+            count = tx["step"].format(at + 1, len(steps)) if len(steps) > 1 else ""
+            await emit("status", {"description": f"{tx[what]}{count}, {ready(lang, wait, seconds)}", "done": False})
             return wait
 
-        others = await announce("change" if own else "make", effort)
-        started = time.monotonic()
-        owner = await Users.get_user_by_id(user["id"])
-        files, came_out, wrong = [], True, ""
-        for attempt in range(TRIES if own else 1):
-            if attempt:
-                others = await announce("again", effort)
-            begun = time.monotonic()
+        async def make_room(at: int, photo: str, adds: dict) -> str | None:
+            """The picture with more of the place on one side; None when that does not come out clean."""
             try:
-                made = await g.run_comfy(request, owner, "edit" if sources else "generate", on_blank(entry, size) if blank else entry, job, sources or None, {"chat_id": chat_id, "message_id": message_id})
+                plain = await asyncio.to_thread(plain_room, photo, adds["side"])
+                if not plain and not SIDE_RE.search(said[-1]):
+                    other = "left" if adds["side"] == "right" else "right"
+                    plain = await asyncio.to_thread(plain_room, photo, other)
+                    if plain:
+                        adds.update(side=other, scene=re.sub(r"\b(left|right)\b", lambda m: "left" if m.group(1) == "right" else "right", adds["scene"]))
+                if plain:
+                    print("picture: room, plain edge goes on", flush=True)
+                    return plain
+                grey = await asyncio.to_thread(widened, photo, adds["side"])
+                if not grey:
+                    return None
+                job = {"prompt": ROOM.format(**adds), "negative": None, "size": size}
+                for _ in range(TRIES):
+                    await announce("room", at, usual("part") + work(at))
+                    made = await g.run_comfy(request, owner, "edit", cat[model]["edit"], job, [grey], meta)
+                    result = await g.file_bytes(FILE_RE.search(made[-1]["url"]).group(1), user["id"])
+                    clean = await asyncio.to_thread(without_grey, photo, result, adds["side"])
+                    fine = bool(clean) and await asyncio.to_thread(room_fine, photo, clean, adds["side"])
+                    print(f"picture: room, {'fine' if fine else 'not fine'}", flush=True)
+                    if fine:
+                        return await self._load(g, made[-1]["url"], user["id"]) if clean == result else await asyncio.to_thread(upright, clean)
             except Exception as e:
-                if files:
+                if "image_refused" in str(e) or "403" in str(e):
+                    raise
+                print(f"picture: room, {type(e).__name__}", flush=True)
+            return None
+
+        async def paint(at: int, photos: list) -> tuple:
+            """One step on photos[0]: (files, came out, what is wrong, height missed)."""
+            text, planned, swap, place, single = steps[at]["change"], False, None, None, None
+            web = reference if steps[at]["extra"] else None
+            if len(photos) > 1:
+                try:
+                    main, told, swap = await asyncio.to_thread(plan_pictures, photos, text, said[-1] if len(steps) == 1 else text, g.LLAMA, email)
+                    # the chat model likes to dress somebody to match the group: clothes the user never named are planned again from the user's own words
+                    if swap and len(steps) == 1 and CLOTHES_RE.search(swap["new"]) and not CLOTHES_RE.search(said[-1]):
+                        again = await asyncio.to_thread(plan_pictures, photos, said[-1], said[-1], g.LLAMA, email)
+                        if again[2] and again[0] == main:
+                            main, told, swap = again
+                    if fixed and main != 1:
+                        raise ValueError("another picture was chosen")
+                    if swap:
+                        swap["new"] = main_first(photos, swap["new"], main)[1]
+                    photos, text = main_first(photos, told, main)
+                    planned = "Picture" in text
+                except Exception:
+                    swap = None
+            if swap and not web:
+                try:
+                    place = await asyncio.to_thread(locate, photos[0], swap["old"], g.LLAMA, email)
+                except Exception:
+                    place = None
+            # one of several gets other clothes: the editor likes to dress the neighbour as well
+            one = " ".join(steps[at]["only"].split())[:200]
+            if own and len(photos) == 1 and not web and one and not look and not REMOVE_RE.search(text) and not WHOLE_RE.search(f"{text} {one}"):
+                try:
+                    single = await asyncio.to_thread(locate, photos[0], one, g.LLAMA, email)
+                except Exception:
+                    single = None
+            before, adds, wide = photos[:1], steps[at].get("adds"), None
+            wish = text
+            # somebody new: a person from another photo has its own plan already
+            if own and adds and len(photos) == 1:
+                if adds["side"]:
+                    wide = await make_room(at, photos[0], adds)
+                photos = [wide or photos[0]]
+                known = bool(web) and adds["style"] != "same"
+                text = add_text(text, {**adds, "style": "known"} if known else adds, bool(wide))
+                planned = known
+            if own and adds and adds["side"] and len(photos) > 1 and not swap:
+                wide = await make_room(at, photos[0], adds)
+                if wide:
+                    photos = [wide, *photos[1:]]
+                    room = f"There is free room on the {adds['side']} of the picture for them."
+                    text = CAMERA_RE.sub(room, text, 1) if CAMERA_RE.search(text) else f"{text} {room}"
+            given = [*photos, *([web["data"]] if web else [])]
+            mode = "edit" if given else "generate"
+            plain = cat[model][mode]
+            gap = with_gap(plain, *place) if place else None
+            entry = gap or (with_gap(plain, *single, cut=False) if single else None) or plain
+            job = {"prompt": GAP.format(new=swap["new"].strip().rstrip(".")) if gap else text if own and planned and web else legend(text, len(given), thing if web else None, blank, planned), "negative": None, "size": size}
+            others = await announce("change" if own else "make", at, work(at))
+            print(f"picture: step {at + 1} of {len(steps)}, {len(given)} pictures, swap {bool(swap)}, place {bool(place)}, outline {bool(gap)}, one only {bool(single)}, new {bool(adds)}", flush=True)
+            files, came_out, wrong = [], True, ""
+            for attempt in range(TRIES if own else 1):
+                if attempt:
+                    others = await announce("again", at, work(at))
+                begun = time.monotonic()
+                try:
+                    made = await g.run_comfy(request, owner, mode, on_blank(entry, size) if blank else entry, job, given or None, meta)
+                except Exception:
+                    if files:
+                        break
+                    raise
+                files = made or files
+                if made and not others:
+                    remember(effort(steps[at]), time.monotonic() - begun)
+                if not own or not made:
                     break
-                refused = "image_refused" in str(e) or "403" in str(e)
-                await emit("status", {"description": tx["refused" if refused else "failed"], "done": True})
-                return answer(False, "Refused by the picture rules. Say so briefly." if refused else "Making the picture failed. Say so and offer to try again.")
-            files = made or files
-            if made and not others:
-                remember(effort, time.monotonic() - begun)
-            if not own or not made:
-                break
+                try:
+                    result = await g.file_bytes(FILE_RE.search(made[-1]["url"]).group(1), user["id"])
+                    came_out, wrong = await asyncio.to_thread(check_change, photos[0] if wide else before[0], result, f"{swap['old']} is gone, in that place is now {swap['new']}" if gap else wish, g.LLAMA, email)
+                    if came_out and adds and not swap:
+                        came_out, wrong = await asyncio.to_thread(check_company, before[0], result, wish, adds["style"] == "flat", g.LLAMA, email)
+                except Exception:
+                    came_out, wrong = True, ""
+                print(f"picture: try {attempt + 1}, check {'fine' if came_out else 'not fine: ' + next((k for k, v in REASONS.items() if v in wrong), 'the change')}", flush=True)
+                if came_out:
+                    break
+                job = {**job, "prompt": f"{job['prompt']} Important, this went wrong before: {wrong or 'the change was not visible'}."}
+            # painted into the gap a person takes over the old one's height, so a wanted height is a pass of its own
+            short_of = False
+            if files and came_out and gap and swap.get("height"):
+                who = re.sub(r",?\s*\(?(from|in) Picture \d\)?", "", swap["new"]).strip().rstrip(".")
+                way, _, height = swap["height"].strip().rstrip(".").rpartition(": ")
+                way = "taller" if way.strip().lower() == "taller" else "shorter"
+                taller = HEIGHT.format(who=who, way=way, height=height, size="larger" if way == "taller" else "smaller")
+                await announce("size", at, usual("part") + work(at + 1))
+                try:
+                    swapped = await self._load(g, files[-1]["url"], user["id"])
+                    resized = await g.run_comfy(request, owner, "edit", plain, {**job, "prompt": taller}, [swapped], meta)
+                    result = await g.file_bytes(FILE_RE.search(resized[-1]["url"]).group(1), user["id"])
+                    fits, _ = await asyncio.to_thread(check_change, swapped, result, taller, g.LLAMA, email)
+                    files, short_of = (resized, False) if fits else (files, True)
+                except Exception:
+                    short_of = True
+            return files, came_out, wrong, short_of
+
+        started = time.monotonic()
+        files, unsure, lost, short_of, wrong = [], [], [], False, ""
+        for at, step in enumerate(steps):
+            made, fine, why, missed = [], True, "", False
             try:
-                result = await g.file_bytes(FILE_RE.search(made[-1]["url"]).group(1), user["id"])
-                came_out, wrong = await asyncio.to_thread(check_change, sources[0], result, f"{swap['old']} is gone, in that place is now {swap['new']}" if gap else prompt, g.LLAMA, user.get("email") or "")
-            except Exception:
-                came_out, wrong = True, ""
-            if came_out:
-                break
-            job = {**job, "prompt": f"{job['prompt']} Important, this went wrong before: {wrong or 'the change was not visible'}."}
-        # painted into the gap a person takes over the old one's height, so a wanted height is a pass of its own
-        short_of = False
-        if files and came_out and gap and swap.get("height"):
-            who = re.sub(r",?\s*\(?(from|in) Picture \d\)?", "", swap["new"]).strip().rstrip(".")
-            way, _, height = swap["height"].strip().rstrip(".").rpartition(": ")
-            way = "taller" if way.strip().lower() == "taller" else "shorter"
-            wish = HEIGHT.format(who=who, way=way, height=height, size="larger" if way == "taller" else "smaller")
-            await announce("size", "part")
-            try:
-                before = await self._load(g, files[-1]["url"], user["id"])
-                resized = await g.run_comfy(request, owner, "edit", plain, {**job, "prompt": wish}, [before], {"chat_id": chat_id, "message_id": message_id})
-                result = await g.file_bytes(FILE_RE.search(resized[-1]["url"]).group(1), user["id"])
-                fits, _ = await asyncio.to_thread(check_change, before, result, wish, g.LLAMA, user.get("email") or "")
-                files, short_of = (resized, False) if fits else (files, True)
-            except Exception:
-                short_of = True
+                now = [await self._load(g, files[-1]["url"], user["id"])] if files else sources[:1]
+                if None in now:
+                    raise RuntimeError("the picture of the step before is gone")
+                made, fine, why, missed = await paint(at, [*now, *(sources[1:] if step["extra"] else [])])
+            except Exception as e:
+                if "image_refused" in str(e) or "403" in str(e):
+                    await emit("status", {"description": tx["refused"], "done": True})
+                    return answer(False, "Refused by the picture rules. Say so briefly.")
+            if not made:
+                lost.append(step["change"])
+                continue
+            files, short_of = made, short_of or missed
+            if not fine:
+                unsure.append(step["change"])
+                wrong = why
         if not files:
             await emit("status", {"description": tx["failed"], "done": True})
-            return answer(False, "Nothing came back. Say so and offer to try again.")
+            return answer(False, "Making the picture failed. Say so and offer to try again.")
 
         if message_id:
             MADE.setdefault(message_id, []).append((((cat[model] or {}).get("label") or model).split(" (")[0], time.monotonic() - started))
@@ -672,7 +1039,10 @@ class Tools:
         shown = await Chats.add_message_files_by_id_and_message_id(chat_id, message_id, shown) or shown
         await emit("chat:message:files", {"files": shown})
         await emit("status", {"description": tx["done"], "done": True})
-        if not came_out:
+        if len(steps) > 1 and (unsure or lost):
+            parts = ([f"The automatic check was not satisfied here, but it is sometimes wrong: {' / '.join(unsure)}"] if unsure else []) + ([f"This could not be painted and is missing: {' / '.join(lost)}"] if lost else [])
+            return answer(False, f"The picture is visible to the user. It was painted in {len(steps)} steps. {' '.join(parts)} Say in one or two short sentences which wish that is, ask the user to look, and offer to do it again on this picture. Do not call the tool again.")
+        if unsure:
             return answer(False, f"The picture is visible to the user. The automatic check was not satisfied, also not at the second try ({wrong or 'change not visible'}), but it is sometimes wrong. Say in one or two short sentences what may not be right and ask the user to look; if it is wrong, other words or smaller steps help. Do not claim it worked, do not claim it failed, do not call the tool again.")
         return answer(True, SHOWN + (start_note(branch, own[0]) if own else "") + (NOT_FOUND if missing else "") + (" The swap worked, but the height could not be adjusted: say that in the sentence." if short_of else ""))
 

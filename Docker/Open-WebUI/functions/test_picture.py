@@ -144,6 +144,56 @@ class Gap(unittest.TestCase):
 
 
 class Check(unittest.TestCase):
+    def test_where_somebody_stands_is_asked_again_when_the_answer_is_no_use(self):
+        import base64
+        import io
+
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (60, 40)).save(buf, "PNG")
+        photo = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+        def answers(*texts):
+            left, asked = list(texts), []
+
+            def post(url, body, *a):
+                asked.append(body)
+                text = left.pop(0)
+                if isinstance(text, Exception):
+                    raise text
+                return {"choices": [{"message": {"content": text}}]}
+
+            with mock.patch.object(p, "post", post):
+                return p.locate(photo, "man with glasses, second from the left in Picture 1", "", ""), asked
+
+        good = '{"bbox_2d": [58.4, 150.0, 452, 1000]}'
+        out, asked = answers("I cannot say.", ValueError("busy"), good)
+        self.assertEqual((out, len(asked)), (((60, 40), [58, 150, 452, 1000]), 3))
+        self.assertNotIn("Picture 1", json.dumps(asked[0]["messages"]))
+        self.assertGreater(asked[1]["temperature"], asked[0]["temperature"])
+        self.assertIsNone(answers("no", "no", "no")[0])
+
+    def test_the_split_is_asked_again_when_the_answer_is_no_use(self):
+        two = '{"steps": [{"change": "A coat."}, {"change": "Add a fox."}]}'
+
+        def split(*texts):
+            left, asked = list(texts), []
+
+            def post(url, body, *a):
+                asked.append(body["temperature"])
+                text = left.pop(0)
+                if isinstance(text, Exception):
+                    raise text
+                return {"choices": [{"message": {"content": text}}]}
+
+            with mock.patch.object(p, "post", post):
+                return [x["change"] for x in p.split_change([], "all", "said", "", "", "", "")], len(asked)
+
+        self.assertEqual(split(two[:40], ValueError("busy"), two), (["A coat.", "Add a fox."], 3))
+        self.assertEqual(split('{"steps": [{"change": "A coat."}]}'), (["all"], 1))
+        self.assertEqual(split("no", "no", "no"), (["all"], 3))
+
     def test_only_a_clear_no_counts(self):
         self.assertEqual(p.read_check('{"done": false, "seen": "the woman is missing"}'), (False, "the woman is missing"))
         for text in ('{"done": true}', "no json", "", None, "{broken"):
@@ -225,10 +275,10 @@ class Uploads(unittest.TestCase):
 class Run(unittest.TestCase):
     """The tool against stand-ins for Open WebUI and the shared image code."""
 
-    def run_tool(self, method, *args, branch=None, block=False, fail=None, reference=None, readable=True, came_out=lambda n: (True, ""), rule=lambda *a: [], plan=None, found=None, model="assistant", **kw):
+    def run_tool(self, method, *args, branch=None, block=False, fail=None, reference=None, readable=True, came_out=lambda n: (True, ""), rule=lambda *a: [], plan=None, found=None, model="assistant", steps=None, fail_from=1, wide=True, plain=None, compared=None, rooms=(), company=lambda n: (True, ""), **kw):
         p.COUNTS.clear()
         p.TOLD.clear()
-        checks = []
+        checks, looks, rooms = [], [], list(rooms)
         calls, events = {"check": [], "comfy": [], "look": []}, []
         branch = [user("draw a fox"), made()] if branch is None else branch
 
@@ -237,8 +287,8 @@ class Run(unittest.TestCase):
 
         async def comfy(request, usr, task, entry, b, source, meta):
             calls["comfy"].append({"task": task, "entry": entry, "job": b, "source": source})
-            if fail:
-                raise RuntimeError(fail)
+            if (fail or fail_from > 1) and len(calls["comfy"]) >= fail_from:
+                raise RuntimeError(fail or "broken")
             return [{"url": F3, "id": "c"}]
 
         wf = {"workflow": {"sample": {"class_type": "KSampler", "inputs": {}}}}
@@ -271,7 +321,7 @@ class Run(unittest.TestCase):
         async def emit(e):
             events.append(e)
 
-        with mock.patch.dict(sys.modules, mods), mock.patch.object(p, "base", base), mock.patch.object(p, "find_reference", find), mock.patch.object(p, "upright", lambda d, *a: d.decode()), mock.patch.object(p, "check_change", lambda *a: checks.append(1) or came_out(len(checks))), mock.patch.object(p, "ask_queue", lambda: {"running": 1, "waiting": 0}), mock.patch.object(p, "plan_pictures", plan or (lambda photos, change, *a: (1, change, None))), mock.patch.object(p, "locate", lambda photo, what, *a: calls["look"].append(what) or found), mock.patch.object(p, "with_gap", lambda entry, size, box, cut=True: {**entry, "gap" if cut else "inside": box}):
+        with mock.patch.dict(sys.modules, mods), mock.patch.object(p, "base", base), mock.patch.object(p, "find_reference", find), mock.patch.object(p, "upright", lambda d, *a: d.decode()), mock.patch.object(p, "check_change", lambda *a: checks.append(1) or (compared is not None and compared.append(a[0])) or came_out(len(checks))), mock.patch.object(p, "ask_queue", lambda: {"running": 1, "waiting": 0}), mock.patch.object(p, "plan_pictures", plan or (lambda photos, change, *a: (1, change, None))), mock.patch.object(p, "split_change", lambda photos, change, said, only, extra, *a: steps or [{"change": change, "only": only, "extra": True}], create=True), mock.patch.object(p, "widened", lambda photo, side: f"{photo}>{side}" if wide else None, create=True), mock.patch.object(p, "plain_room", plain if callable(plain) else lambda photo, side: plain, create=True), mock.patch.object(p, "without_grey", lambda before, after, side: after, create=True), mock.patch.object(p, "room_fine", lambda *a: rooms.pop(0) if rooms else True, create=True), mock.patch.object(p, "check_company", lambda *a: looks.append(1) or company(len(looks)), create=True), mock.patch.object(p, "locate", lambda photo, what, *a: calls["look"].append(what) or found), mock.patch.object(p, "with_gap", lambda entry, size, box, cut=True: {**entry, "gap" if cut else "inside": box}):
             out = asyncio.run(getattr(p.Tools(), method)(*args, **kw, __user__={"id": "u"}, __request__=None, __event_emitter__=emit, __metadata__={"chat_id": "c", "message_id": "m"}, __model__={"id": model} if model else None))
         return json.loads(out), calls, events
 
@@ -445,6 +495,316 @@ class Run(unittest.TestCase):
         p.MADE.clear()
         self.run_tool("make_picture", "a fox")
         self.assertEqual([m for m, _ in p.MADE["m"]], ["z-image-turbo"])
+
+    STEPS = [{"change": "Give the woman a red coat.", "only": "the woman in the white shirt", "extra": False}, {"change": "Add a cartoon fox hugging her from the side.", "only": "", "extra": False}]
+
+    def test_several_wishes_are_painted_one_after_the_other(self):
+        box = ((800, 600), [1, 2, 300, 400])
+        out, calls, events = self.run_tool("change_picture", "red coat and a cartoon fox hugs her", branch=[user("coat and fox", F1), made()], steps=self.STEPS, found=box)
+        self.assertTrue(out["ok"])
+        self.assertEqual([c["source"] for c in calls["comfy"]], [[F1], [F3]])
+        self.assertEqual([c["job"]["prompt"] for c in calls["comfy"]], [s["change"] for s in self.STEPS])
+        self.assertIn("inside", calls["comfy"][0]["entry"])
+        self.assertNotIn("inside", calls["comfy"][1]["entry"])
+        self.assertEqual([e["type"] for e in events].count("chat:message:files"), 1)
+        lines = [e["data"]["description"] for e in events if e["type"] == "status"]
+        self.assertTrue(any("step 1 of 2" in x for x in lines) and any("step 2 of 2" in x for x in lines), lines)
+
+    def test_the_web_photo_only_goes_into_the_step_that_needs_it(self):
+        steps = [self.STEPS[0], {**self.STEPS[1], "extra": True}]
+        _, calls, _ = self.run_tool("change_picture", "coat and fox", look_up="Acme Fox", reference=self.REF, branch=[user("coat and fox", F1), made()], steps=steps)
+        self.assertEqual([c["source"] for c in calls["comfy"]], [[F1], [F3, "web"]])
+        self.assertIn("Picture 2 shows the real Acme Fox", calls["comfy"][1]["job"]["prompt"])
+
+    def test_the_second_upload_only_goes_into_the_step_that_needs_it(self):
+        steps = [self.STEPS[0], {**self.STEPS[1], "extra": True}]
+        _, calls, _ = self.run_tool("change_picture", "coat and the person", branch=[user("both", F1, F2), made()], steps=steps)
+        self.assertEqual([c["source"] for c in calls["comfy"]], [[F1], [F3, F2]])
+
+    def test_a_person_from_another_photo_is_never_painted_without_it(self):
+        steps = [{**self.STEPS[0], "extra": True}, {**self.FOX, "change": "Add the woman from the other photo.", "adds": {**self.FOX["adds"], "style": "same"}}]
+        _, calls, _ = self.run_tool("change_picture", "tie and her", branch=[user("tie and her", F1, F2), made()], steps=steps)
+        self.assertEqual(calls["comfy"][-1]["source"], [F3, F2])
+        cartoon = [{**self.STEPS[0], "extra": True}, self.FOX]
+        _, calls, _ = self.run_tool("change_picture", "coat from the photo and a fox", branch=[user("coat and fox", F1, F2), made()], steps=cartoon)
+        self.assertEqual([c["source"] for c in calls["comfy"][1:]], [[F3 + ">right"], [F3]])
+
+    def test_a_step_that_did_not_come_out_is_named_and_the_others_stay(self):
+        out, calls, events = self.run_tool("change_picture", "coat and fox", branch=[user("coat and fox", F1), made()], steps=self.STEPS, came_out=lambda n: (n > 2, "no coat"))
+        self.assertFalse(out["ok"])
+        self.assertIn("Give the woman a red coat.", out["note"])
+        self.assertNotIn("cartoon fox", out["note"])
+        self.assertEqual(len(calls["comfy"]), 3)
+        self.assertEqual([e["type"] for e in events].count("chat:message:files"), 1)
+
+    def test_a_later_step_that_breaks_keeps_what_is_there(self):
+        out, calls, events = self.run_tool("change_picture", "coat and fox", branch=[user("coat and fox", F1), made()], steps=self.STEPS, fail_from=2)
+        self.assertFalse(out["ok"])
+        self.assertIn("cartoon fox", out["note"])
+        self.assertIn("chat:message:files", [e["type"] for e in events])
+
+    def test_a_refusal_in_a_later_step_shows_nothing(self):
+        out, _, events = self.run_tool("change_picture", "coat and fox", branch=[user("coat and fox", F1), made()], steps=self.STEPS, fail="403 image_refused", fail_from=2)
+        self.assertIn("Refused", out["note"])
+        self.assertNotIn("chat:message:files", [e["type"] for e in events])
+
+    def test_a_new_look_is_never_split(self):
+        _, calls, _ = self.run_tool("change_picture", "snow and evening light", kind="look", branch=[user("winter", F1), made()], steps=self.STEPS)
+        self.assertEqual(len(calls["comfy"]), 1)
+
+    FOX = {"change": "Add a cartoon fox hugging her from the side.", "only": "", "extra": False, "adds": {"side": "right", "scene": "It stands close against her, its arm around her shoulders.", "place": "grey wall", "style": "film"}}
+
+    def test_somebody_new_gets_room_beside_the_others(self):
+        out, calls, _ = self.run_tool("change_picture", "a cartoon fox hugs her", branch=[user("fox", F1), made()], steps=[self.FOX])
+        self.assertTrue(out["ok"])
+        room, job = calls["comfy"]
+        self.assertEqual((room["source"], job["source"]), ([F1 + ">right"], [F3]))
+        self.assertIn("(grey wall)", room["job"]["prompt"])
+        self.assertIn("Nobody and nothing new is added", room["job"]["prompt"])
+        self.assertNotIn("slabs", room["job"]["prompt"])
+        text = job["job"]["prompt"]
+        for part in ("Add a animated-film fox hugging her", "free room on the right", self.FOX["adds"]["scene"], "animated film", "their own sleeves"):
+            self.assertIn(part, text)
+
+    def test_a_known_character_keeps_the_look_of_its_photo(self):
+        out, calls, _ = self.run_tool("change_picture", "Acme Fox hugs her", look_up="Acme Fox", reference=self.REF, branch=[user("fox", F1), made()], steps=[{**self.FOX, "extra": True}])
+        job = calls["comfy"][1]
+        self.assertEqual(job["source"], [F3, "web"])
+        self.assertIn("exactly the character from Picture 2", job["job"]["prompt"])
+        self.assertIn("three-dimensional", job["job"]["prompt"])
+        self.assertNotIn("standing on its own without a stand", job["job"]["prompt"])
+
+    def test_naming_one_of_two_uploads_keeps_the_other(self):
+        for n, order in ((1, [F1, F2]), (2, [F2, F1])):
+            with mock.patch.object(p, "find_described", lambda *a: n):
+                _, calls, _ = self.run_tool("change_picture", "replace him with her", onto="the group photo", branch=[user("replace him with her", F1, F2), made()])
+            self.assertEqual(calls["comfy"][0]["source"], order)
+        with mock.patch.object(p, "find_described", lambda *a: 0):
+            _, calls, _ = self.run_tool("change_picture", "replace him with her", onto="both photos", branch=[user("replace him with her", F1, F2), made()])
+            self.assertEqual(calls["comfy"][0]["source"], [F1, F2])
+            out, calls, _ = self.run_tool("change_picture", "a hat", onto="the one with the dog", branch=[user("cat", F1), made(F2), user("a hat on the dog one"), made()])
+            self.assertEqual((out["ok"], calls["comfy"]), (False, []))
+        with mock.patch.object(p, "find_described", lambda *a: 1):
+            _, calls, _ = self.run_tool("change_picture", "a hat", onto="the one with the hat", branch=[user("cat", F1), made(F2), user("hat"), made()])
+        self.assertEqual(calls["comfy"][0]["source"], [F1])
+
+    def test_without_room_to_add_the_camera_moves_back(self):
+        _, calls, _ = self.run_tool("change_picture", "a cartoon fox hugs her", branch=[user("fox", F1), made()], steps=[self.FOX], wide=None)
+        self.assertEqual(calls["comfy"][0]["source"], [F1])
+        self.assertIn("Move the camera back", calls["comfy"][0]["job"]["prompt"])
+
+    def test_somebody_new_in_front_needs_no_room(self):
+        fox = {**self.FOX, "adds": {**self.FOX["adds"], "side": "", "style": "same"}}
+        _, calls, _ = self.run_tool("change_picture", "a fox in front", branch=[user("fox", F1), made()], steps=[fox])
+        self.assertEqual(calls["comfy"][0]["source"], [F1])
+        self.assertNotIn("animated film", calls["comfy"][0]["job"]["prompt"])
+        self.assertIn("same style as the rest", calls["comfy"][0]["job"]["prompt"])
+
+    def test_a_person_from_a_photo_gets_room_too_and_keeps_the_planned_words(self):
+        plan = lambda photos, change, *a: (1, "Add the woman from Picture 2. Move the camera back so that everybody fits completely in the picture, with free space at both edges. Only she wears green.", None)
+        _, calls, _ = self.run_tool("change_picture", "add her", branch=[user("add her", F1, F2), made()], steps=[{**self.FOX, "extra": True}], plan=plan)
+        self.assertEqual([c["source"] for c in calls["comfy"]], [[F1 + ">right"], [F3, F2]])
+        text = calls["comfy"][1]["job"]["prompt"]
+        self.assertIn("Add the woman from Picture 2. There is free room on the right", text)
+        self.assertIn("Only she wears green.", text)
+        self.assertNotIn("camera back", text)
+
+    def test_somebody_new_is_checked_more_closely(self):
+        out, calls, _ = self.run_tool("change_picture", "a cartoon fox hugs her", branch=[user("fox", F1), made()], steps=[self.FOX], company=lambda n: (n > 1, "the older woman is gone"))
+        self.assertTrue(out["ok"])
+        self.assertEqual(len(calls["comfy"]), 3)
+        self.assertIn("the older woman is gone", calls["comfy"][2]["job"]["prompt"])
+        _, calls, _ = self.run_tool("change_picture", "red coat", branch=[user("coat", F1), made()], company=lambda n: (False, "never asked"))
+        self.assertEqual(len(calls["comfy"]), 1)
+
+    def test_the_picture_gets_wider_on_one_side_only(self):
+        import base64
+        import io
+
+        from PIL import Image
+
+        def photo(w, h):
+            img = Image.new("RGB", (w, h), "red")
+            img.paste((0, 0, 255), (w // 2, 0, w, h))
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+        def opened(url):
+            return Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))).convert("RGB")
+
+        for w, h, sides in ((1248, 832, (1456, 720)), (832, 1248, (944, 1104))):
+            right, left = opened(p.widened(photo(w, h), "right")), opened(p.widened(photo(w, h), "left"))
+            self.assertEqual(right.height, h)
+            self.assertAlmostEqual(right.width / h, sides[0] / sides[1], delta=0.01)
+            self.assertEqual((right.getpixel((5, 5)), right.getpixel((right.width - 5, 5))), ((255, 0, 0), (128, 128, 128)))
+            self.assertEqual(left.getpixel((left.width - w + 5, 5)), (255, 0, 0))
+        self.assertIsNone(p.widened(photo(2100, 900), "right"))
+
+    def test_a_seam_between_the_old_and_the_new_part_is_measured(self):
+        import base64
+        import io
+
+        from PIL import Image
+
+        def png(img):
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            return buf.getvalue()
+
+        before = "data:image/png;base64," + base64.b64encode(png(Image.new("RGB", (300, 200)))).decode()
+        smooth = Image.new("RGB", (400, 200))
+        smooth.putdata([(x // 2, y, 90) for y in range(200) for x in range(400)])
+        glued = smooth.copy()
+        glued.paste(Image.new("RGB", (100, 200), (190, 190, 190)), (300, 0))
+        self.assertFalse(p.seam(before, png(smooth), "right"))
+        self.assertTrue(p.seam(before, png(glued), "right"))
+        self.assertFalse(p.seam(before, png(glued), "left"))
+        self.assertTrue(p.seam(before, png(glued.transpose(Image.FLIP_LEFT_RIGHT)), "left"))
+
+    def test_room_that_did_not_come_out_is_painted_again(self):
+        out, calls, _ = self.run_tool("change_picture", "a cartoon fox hugs her", branch=[user("fox", F1), made()], steps=[self.FOX], rooms=[False, True])
+        self.assertTrue(out["ok"])
+        self.assertEqual([c["source"] for c in calls["comfy"]], [[F1 + ">right"], [F1 + ">right"], [F3]])
+        _, calls, _ = self.run_tool("change_picture", "a cartoon fox hugs her", branch=[user("fox", F1), made()], steps=[self.FOX], rooms=[False, False])
+        self.assertEqual(calls["comfy"][-1]["source"], [F1])
+        self.assertIn("Move the camera back", calls["comfy"][-1]["job"]["prompt"])
+
+    def test_an_added_part_that_stayed_blurred_or_grey_is_measured(self):
+        import base64
+        import io
+        import random
+
+        from PIL import Image, ImageFilter
+
+        def png(img):
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            return buf.getvalue()
+
+        random.seed(1)
+        full = Image.new("RGB", (400, 200))
+        full.putdata([(random.randrange(256), random.randrange(256), 90) for _ in range(400 * 200)])
+        before = "data:image/png;base64," + base64.b64encode(png(full.crop((0, 0, 300, 200)))).decode()
+        self.assertTrue(p.room_fine(before, png(full), "right"))
+        for part in (full.crop((300, 0, 400, 200)).filter(ImageFilter.GaussianBlur(9)), Image.new("RGB", (100, 200), (128, 128, 128))):
+            bad = full.copy()
+            bad.paste(part, (300, 0))
+            self.assertFalse(p.room_fine(before, png(bad), "right"))
+        plain = Image.new("RGB", (400, 200), (200, 200, 205))
+        self.assertTrue(p.room_fine("data:image/png;base64," + base64.b64encode(png(plain.crop((0, 0, 300, 200)))).decode(), png(plain), "right"))
+
+    def test_a_grey_rest_at_the_edge_is_cut_off(self):
+        import base64
+        import io
+
+        from PIL import Image
+
+        def png(img):
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            return buf.getvalue()
+
+        img = Image.new("RGB", (400, 200))
+        img.putdata([(x % 251, y, 90) for y in range(200) for x in range(400)])
+        before = "data:image/png;base64," + base64.b64encode(png(img.crop((0, 0, 300, 200)))).decode()
+        size = lambda data: Image.open(io.BytesIO(data)).size
+        self.assertEqual(p.without_grey(before, png(img), "right"), png(img))
+        rest = img.copy()
+        rest.paste((147, 146, 146), (370, 0, 400, 200))
+        self.assertEqual(size(p.without_grey(before, png(rest), "right")), (366, 200))
+        self.assertEqual(size(p.without_grey(before, png(rest.transpose(Image.FLIP_LEFT_RIGHT)), "left")), (366, 200))
+        rest.paste((147, 146, 146), (320, 0, 400, 200))
+        self.assertIsNone(p.without_grey(before, png(rest), "right"))
+
+    def test_a_plain_wall_is_continued_without_painting(self):
+        import base64
+        import io
+        import random
+
+        from PIL import Image
+
+        def url(img):
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+        random.seed(1)
+        wall = Image.new("RGB", (300, 400))
+        wall.putdata([(150 + y // 8 + random.randrange(3),) * 3 for y in range(400) for _ in range(300)])
+        for side in ("right", "left"):
+            wide = Image.open(io.BytesIO(base64.b64decode(p.plain_room(url(wall), side).split(",", 1)[1])))
+            self.assertGreater(wide.width, 380)
+            old, new = ((299, 0), (wide.width - 5, 0)) if side == "right" else ((wide.width - 300, 0), (5, 0))
+            for y in (10, 200, 390):
+                self.assertLess(abs(wide.getpixel((old[0], y))[0] - wide.getpixel((new[0], y))[0]), 8)
+        busy = wall.copy()
+        busy.paste((20, 60, 20), (280, 250, 300, 400))
+        self.assertIsNone(p.plain_room(url(busy), "right"))
+        self.assertIsNotNone(p.plain_room(url(busy), "left"))
+
+    def test_the_change_is_compared_with_the_wider_picture(self):
+        seen = []
+        self.run_tool("change_picture", "a cartoon fox hugs her", branch=[user("fox", F1), made()], steps=[self.FOX], plain="wall", compared=seen)
+        self.assertEqual(seen, ["wall"])
+
+    def test_a_plain_wall_saves_the_extra_pass(self):
+        _, calls, _ = self.run_tool("change_picture", "a cartoon fox hugs her", branch=[user("fox", F1), made()], steps=[self.FOX], plain="wall")
+        self.assertEqual([c["source"] for c in calls["comfy"]], [["wall"]])
+
+    def test_the_plain_side_is_taken_unless_the_user_named_one(self):
+        only_left = lambda photo, side: "wall" if side == "left" else None
+        fox = {**self.FOX, "adds": {**self.FOX["adds"], "scene": "It stands close beside the person at the right edge."}}
+        with_side = lambda text: self.run_tool("change_picture", "a fox", branch=[user(text, F1), made()], steps=[{**fox, "adds": dict(fox["adds"])}], plain=only_left)[1]["comfy"]
+        calls = with_side("a cartoon fox beside her")
+        self.assertEqual([c["source"] for c in calls], [["wall"]])
+        self.assertIn("at the left edge", calls[0]["job"]["prompt"])
+        self.assertIn("free room on the left", calls[0]["job"]["prompt"])
+        for named in ("a cartoon fox on her right", "rechts neben ihr ein Fuchs"):
+            self.assertEqual(with_side(named)[0]["source"], [F1 + ">right"])
+
+    def test_a_removal_is_never_kept_inside_an_outline(self):
+        box = ((800, 600), [1, 2, 300, 400])
+        for change in ("Remove the mug from the desk.", "Take away the grey mug.", "Erase the mug."):
+            _, calls, _ = self.run_tool("change_picture", change, only="the grey mug", branch=[user("remove the mug", F1), made()], found=box)
+            self.assertNotIn("inside", calls["comfy"][0]["entry"])
+
+    def test_clothes_nobody_asked_for_are_not_painted(self):
+        plans = []
+
+        def plan(photos, change, *a):
+            plans.append(change)
+            return 1, "Replace him with the woman from Picture 2.", {"old": "man with glasses", "new": "woman from Picture 2, wearing a light blue shirt" if len(plans) == 1 else "woman from Picture 2 in her green sweater"}
+
+        args = dict(plan=plan, found=((800, 600), [1, 2, 300, 400]))
+        _, calls, _ = self.run_tool("change_picture", "Replace him with her, in a light blue shirt to match", branch=[user("replace him with her", F1, F2), made()], **args)
+        self.assertEqual(plans[1], "replace him with her")
+        self.assertIn("green sweater", calls["comfy"][0]["job"]["prompt"])
+        plans.clear()
+        self.run_tool("change_picture", "Replace him with her, in a light blue shirt", branch=[user("replace him with her, give her a blue shirt", F1, F2), made()], **args)
+        self.assertEqual(len(plans), 1)
+
+    def test_the_closer_look_is_read_carefully(self):
+        self.assertEqual(p.read_company('{"before": ["a"], "after": [], "gone": ["the older woman"]}', '{"hands": [], "pasted": false}'), (False, "the older woman is gone"))
+        paw = '{"hands": [{"where": "right", "above": "%s", "body": "%s", "end": "paw"}], "pasted": false}'
+        self.assertEqual(p.read_company('{"gone": []}', paw % ("green sleeve", "person")), (False, "a paw where the person's own human hand belongs (right)"))
+        for fine in (("fur", "character"), ("blue sleeve", "character"), ("fur", "person")):
+            self.assertEqual(p.read_company('{"gone": []}', paw % fine), (True, ""), fine)
+        self.assertFalse(p.read_company('{"gone": []}', '{"hands": [], "pasted": true}')[0])
+        self.assertEqual(p.read_company('{"gone": [], "place": "office desk, the others are outside"}', ""), (False, "the background does not fit: office desk, the others are outside"))
+        for fine in ('{"gone": [], "place": ""}', "", "{", '{"gone": "none"}'):
+            self.assertEqual(p.read_company(fine, fine), (True, ""))
+
+    def test_steps_are_read_carefully(self):
+        two = p.read_steps('x {"steps": [{"change": "A coat.", "only": "the woman", "extra": false}, {"change": "Add a fox.", "extra": true}]}', "all")
+        self.assertEqual(two, [{"change": "A coat.", "only": "the woman", "extra": False}, {"change": "Add a fox.", "only": "", "extra": True}])
+        fox = p.read_steps('{"steps": [{"change": "Add a fox.", "adds": {"side": "right", "scene": "Beside her.", "place": "a hedge", "style": "film"}}]}', "all", "her")
+        self.assertEqual(fox, [{"change": "all", "only": "her", "extra": True, "adds": {"side": "right", "scene": "Beside her.", "place": "a hedge", "style": "film"}}])
+        odd = p.read_steps('{"steps": [{"change": "Add a fox.", "adds": {"side": "up", "style": 3}}]}', "all")
+        self.assertEqual(odd[0]["adds"], {"side": "", "scene": "", "place": "the same place", "style": "same"})
+        one = [{"change": "all", "only": "her", "extra": True}]
+        for bad in ("", "{", '{"steps": []}', '{"steps": [{"change": "A coat."}]}', '{"steps": [{"change": ""}, {"change": "x"}]}', '{"steps": ["a", "b"]}', '{"steps": [%s]}' % ", ".join(['{"change": "x"}'] * 4)):
+            self.assertEqual(p.read_steps(bad, "all", "her"), one, bad)
 
     def test_never_more_pictures_than_slots(self):
         _, calls, _ = self.run_tool("change_picture", "all", look_up="Acme", reference=self.REF, branch=[user("x", F1, F2, F3), made()])
