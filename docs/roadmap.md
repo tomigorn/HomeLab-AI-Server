@@ -29,7 +29,9 @@
 - 🔨 Chat UX: one assistant for everyone, pictures by asking, uploads, real photos from the web, no buttons → [spec](specs/chat-ux.md) (live 2026-12-23, with pill only while waiting, no banner, swapping and adding people)
 - 📋 Another chat model: open on politics by itself, still careful with children, as good as Qwen4 on `scripts/bench/chat-compare` → [spec](specs/chat-ux.md) (owner 2026-12-23)
 - 📋 Pictures: swap and height in one message → [spec](specs/chat-ux.md) (3 tries failed; works in two messages)
-- 📋 Law answers from the official text: read fedlex, zhlex and the city's collection directly (the web reader cannot open fedlex; levels are kept apart, but an article or penalty can still be wrong) → [spec](specs/chat-ux.md) (owner 2026-12-23)
+- ✅ Law answers from the official text, read live: federal, all cantons, city of Zurich → [spec](specs/law-texts.md) (2026-12-24)
+- ✅ Pictures: the uncensored picture chat starts by itself (no prompt block, no buttons); go on from the newest picture, the original, an earlier version or a described one → [spec](specs/chat-ux.md) (2026-12-24)
+- 📋 Coding in VS Code with automatic choice of model: one entry "auto" that looks at the task and uses Qwen4 alone or Flash-Next as planner → [spec](specs/coding-setup.md) (owner 2026-12-24)
 - ✅ Chat: time estimate for a picture, including the wait for running chats → [spec](specs/chat-ux.md) (2026-12-23)
 - ✅ Chat model list: every entry with its ⓘ, planner and unused model out of the chat → [spec](specs/archive/chat-model-list.md) (2026-12-23)
 

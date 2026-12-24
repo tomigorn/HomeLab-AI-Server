@@ -114,6 +114,11 @@ Everyday questions: normal and uncensored model equal, 30 of 30 (`scripts/bench/
 - Under an answer: copy, read aloud, try again, 📌; the rest behind "…".
 - `custom.css` + marks set by `loader.js`; update check `calm.*`.
 
+## Going on from an earlier picture (2026-12-24)
+- Follow-ups change the newest picture. "The version before", "2 pictures ago", "the original" (German too) are recognised in the user's own words by the program (`wanted_start` in `picture.py`), a described one ("the one with the red hat") by the chat model's eyes.
+- Tried in one conversation: three cats, twice as big, back to the version before with a red hat, "2 pictures ago" with a candle: ✅ all from the right picture.
+- The uncensored picture chat uses the same tool: starts by itself, says when it is ready. The owner's rules count as before; the rules in `rules-assistant/` only outside of it.
+
 ## What bothers the owner most (2026-12-23), so it comes first
 1. The whole thing feels clunky.
 2. Too much output around and inside the answers.
