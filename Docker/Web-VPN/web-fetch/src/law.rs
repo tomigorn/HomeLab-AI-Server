@@ -379,6 +379,26 @@ pub fn lexwork(answer: &Value) -> Option<(String, Vec<Article>)> {
     (!out.is_empty()).then_some((since, out))
 }
 
+/// The text without the lines printed on every page: the law's short name with its number, the date of the edition.
+fn without_headers(text: &str) -> String {
+    static HEADER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{3}(\.\d{1,4})*\s+\p{L}.*|\p{L}.*\s\d{3}(\.\d{1,4})*|\d{3}(\.\d{1,4})+|\d{1,2}\. ?\d{1,2}\. ?\d{2} ?- ?\d{1,3}|rsGE .*)$").unwrap());
+    let mut seen: std::collections::HashMap<String, usize> = Default::default();
+    for l in text.lines().map(squeeze).filter(|l| HEADER.is_match(l)) {
+        *seen.entry(l).or_default() += 1;
+    }
+    text.lines().filter(|l| seen.get(&squeeze(l)).is_none_or(|n| *n < 3)).collect::<Vec<_>>().join("\n")
+}
+
+/// An article without the title of the next section or the margin notes of the page, which a PDF puts behind its last sentence. Only words after a finished sentence that hold no sentence themselves: text of the law always ends with a sign.
+fn without_next_title(text: &str) -> &str {
+    static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)^(.*\p{L}{4,}\)?\.(?:\d{1,3}(?:,\s?\d{1,3})*)?)\s+(\p{Lu}[^\n]*[^.;:!?…»)\n])\s*$").unwrap());
+    static SENTENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Ll}{2,}\)?\.|\)\.|\d{4}\.|\]|\s\p{Ll}\.\s").unwrap());
+    match TITLE.captures(text) {
+        Some(c) if !SENTENCE.is_match(c.get(2).unwrap().as_str()) => c.get(1).unwrap().as_str(),
+        _ => text,
+    }
+}
+
 /// Articles in the text of a PDF. Some collections write "§ 284." with a dot: the number is exact, a note may follow the dot. Others stick notes to the number ("Art. 77" = Art. 7, note 7): there numbers are read in their order. References inside a sentence ("§ 8 Abs. 2") are no start.
 pub fn pdf_articles(text: &str) -> Vec<Article> {
     static START: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(§|Art\.|Article|Articolo)\s{0,3}(premier|\d{1,4})(bis|ter|quater|quinquies|[a-zA-Z])?(\.(?:\d{1,3}(?:,\s?\d{1,3})*)?|\(\d{1,3}\)|\d{1,3}\)?|\))?(\s|$)").unwrap());
@@ -386,7 +406,7 @@ pub fn pdf_articles(text: &str) -> Vec<Article> {
     static PLAIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*(§|Art\.)\s{0,3}\d{1,4}[a-zA-Z]?(\s|\(|$)").unwrap());
     static NOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(Abs\.|Absatz|al\.|alinéa|cpv\.|lit\.|let\.|lett\.|Ziff\.|Satz|und |oder |bis |des |der |de |del |della |dell|du |à |ff?\.|et |e |ed |ou |o |,|;|\))").unwrap());
     static NOTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(\d{1,3}|\*|\d{1,3}\))\s{2,}\S|^\s*\d{1,3}\)\s|^\s*\*\s").unwrap());
-    let text = text.replace('\u{a0}', " ");
+    let text = without_headers(&text.replace('\u{a0}', " "));
     let dotted = DOTTED.find_iter(&text).count() > PLAIN.find_iter(&text).count();
     let (mut out, mut last): (Vec<(String, String, Vec<String>)>, u32) = (vec![], 0);
     for line in text.lines() {
@@ -425,7 +445,7 @@ pub fn pdf_articles(text: &str) -> Vec<Article> {
         }
     }
     out.into_iter()
-        .map(|(l, h, t)| article(l, if h.starts_with(char::is_uppercase) { h } else { String::new() }, join(&t)))
+        .map(|(l, h, t)| article(l, if h.starts_with(char::is_uppercase) { h } else { String::new() }, without_next_title(&join(&t)).to_string()))
         .filter(|a| !a.text.is_empty())
         .collect()
 }
@@ -539,7 +559,29 @@ pub fn best(laws: &[Vec<Article>], words: &str, max: usize) -> Vec<(usize, usize
     let mut all: Vec<(usize, f64, usize, usize)> = laws.iter().enumerate().flat_map(|(l, a)| rate(a, words).into_iter().take(max).map(move |(n, r, i)| (n, r, l, i))).collect();
     all.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
     let top = all.first().map_or(0, |x| x.0);
-    all.into_iter().filter(|x| 3 * x.0 >= 2 * top).take(max).map(|(_, _, l, i)| (l, i)).collect()
+    let mut out: Vec<(usize, usize)> = all.into_iter().filter(|x| 3 * x.0 >= 2 * top).take(max).map(|(_, _, l, i)| (l, i)).collect();
+    out.extend(begins_with(laws, words, &out));
+    out
+}
+
+/// At most two more articles of the picked laws: one that begins with an asked word is usually its definition ("Die Nachtruhe dauert von …"), though a longer one holds more of the words.
+fn begins_with(laws: &[Vec<Article>], words: &str, picked: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let start = |a: &Article| plain(&format!("{} {}", a.heading, a.text.chars().take(80).collect::<String>()));
+    let mut from: Vec<usize> = picked.iter().map(|p| p.0).collect();
+    from.sort_unstable();
+    from.dedup();
+    let mut more: Vec<(usize, usize)> = vec![];
+    for q in plain(words).split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 5).map(stem) {
+        if picked.iter().chain(&more).any(|(l, i)| start(&laws[*l][*i]).contains(&q)) {
+            continue;
+        }
+        let found: Vec<(usize, usize)> = from.iter().flat_map(|l| laws[*l].iter().enumerate().filter(|(_, a)| start(a).contains(&q)).map(|(i, _)| (*l, i))).collect();
+        // a word many articles begin with defines nothing
+        if (1..=3).contains(&found.len()) && more.len() < 2 {
+            more.push(found[0]);
+        }
+    }
+    more
 }
 
 pub fn city_search(words: &str) -> Option<Url> {
@@ -671,6 +713,35 @@ mod tests {
         assert!(in_title(&h("Hundegesetz"), "Hunde") && in_title(&h("Legge sui cani"), "cane") && in_title(&h("Loi sur les chiens"), "chien"));
         assert!(!in_title(&h("Verordnung über die Kirche"), "Hunde") && !in_title(&h("Ausländergesetz"), "Hund"));
         assert_eq!((title_word("Hunde"), title_word("cane")), ("Hund".to_string(), "cane".to_string()));
+    }
+
+    #[test]
+    fn the_article_that_begins_with_an_asked_word_is_read_too() {
+        let all = pdf_articles(include_str!("law_samples/city.txt"));
+        let labels: Vec<String> = best(std::slice::from_ref(&all), "Nachtruhe Lärm", 3).into_iter().map(|(_, i)| all[i].label.clone()).collect();
+        assert!(labels.iter().any(|l| l == "Art. 19"), "{labels:?}");
+        assert!(labels.len() <= 5, "{labels:?}");
+    }
+
+    #[test]
+    fn a_title_of_the_next_section_does_not_stick_to_an_article() {
+        assert_eq!(without_next_title("Er ist ersatzpflichtig. VI. Weitere Beschränkungen"), "Er ist ersatzpflichtig.");
+        assert_eq!(without_next_title("1 Erstens.\n2 Der Abstand beträgt vier Meter.85 II. Pflanzen von Sträuchern und Bäumen85"), "1 Erstens.\n2 Der Abstand beträgt vier Meter.85");
+        for whole in ["Das Gesetz gilt überall. Es hört die Jagdgesellschaften an. Lebensraum-", "Wer sucht, findet. Il statue sur les demandes, lettres c et d. TITRE", "Der Rat regelt das Nähere", "Hunde sind anzuleinen.\na. im Wald,\nb. am See", "Es gilt nach Abs. 2 des Gesetzes", "Er meldet es. Der Rat entscheidet."] {
+            assert_eq!(without_next_title(whole), whole);
+        }
+        let all = pdf_articles(include_str!("law_samples/city.txt"));
+        assert!(find(&all, "Art. 19").text.ends_with("Rechnung zu tragen."), "{}", find(&all, "Art. 19").text);
+    }
+
+    #[test]
+    fn page_headers_are_no_text_of_the_law() {
+        let page = |n: u32| format!("§ {n}. Der Abstand beträgt acht Meter von der\nEG ZGB 230\n1. 7. 25 - 129\nGrenze.\n2 …\n");
+        let all = pdf_articles(&(1..=5).map(page).collect::<String>());
+        assert_eq!(all.len(), 5);
+        assert!(all.iter().all(|a| !a.text.contains("ZGB") && !a.text.contains("129") && a.text.contains("von der Grenze.") && a.text.contains('…')), "{:?}", all[0].text);
+        let twice = pdf_articles("§ 1. Es gilt das\nEG ZGB 230\nweiter.\n§ 2. Es gilt das\nEG ZGB 230\nweiter.\n");
+        assert!(twice[0].text.contains("EG ZGB 230"));
     }
 
     #[test]
