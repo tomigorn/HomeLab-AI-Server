@@ -143,6 +143,27 @@ class Inlet(unittest.TestCase):
         self.assertEqual(strip_footer("a --- ⚡ not a footer"), "a --- ⚡ not a footer")
 
 
+class LawText(unittest.TestCase):
+    LAW = {"level": "federal", "place": "Schweiz", "title": "Obligationenrecht", "short": "OR", "number": "220", "since": "01.10.2026", "url": "https://www.fedlex.admin.ch/x"}
+    READ = [(LAW, {"label": "Art. 266c", "text": "Bei Wohnungen drei Monate."}), (LAW, {"label": "Art. 266d", "text": "Bei Geschäftsräumen sechs."})]
+
+    def test_named_articles_are_printed_word_for_word_with_their_source(self):
+        out = answer_stats.law_block("Drei Monate, siehe Art. 266 c OR.", self.READ)
+        self.assertIn("> **Art. 266c OR** · Bund · Stand 01.10.2026 · [Quelle](https://www.fedlex.admin.ch/x)\n>\n> Bei Wohnungen drei Monate.", out)
+        self.assertNotIn("Geschäftsräumen", out)
+        self.assertIn("keine amtliche Veröffentlichung", out)
+        self.assertNotIn("nicht nachgelesen", out)
+
+    def test_an_article_nobody_read_is_marked(self):
+        self.assertIn("nicht nachgelesen: Art./§ 271a.", answer_stats.law_block("Art. 266c und Art. 271a OR", self.READ))
+        self.assertIn("nicht nachgelesen: Art./§ 9", answer_stats.law_block("nur § 9", self.READ))
+        self.assertEqual(answer_stats.law_block("Art. 5", []), "")
+
+    def test_it_never_goes_back_to_the_model(self):
+        text = "Antwort Art. 266c" + answer_stats.law_block("Art. 266c", self.READ) + FOOTER_START + "⏱ 9 s" + FOOTER_END
+        self.assertEqual(strip_footer(text), "Antwort Art. 266c")
+
+
 class Uncensored(unittest.TestCase):
     def test_warning_only_for_uncensored_model(self):
         for model, expect in ((UNCENSORED_MODEL, True), ("image-uncensored", True), ("image", False), ("other-model", False)):

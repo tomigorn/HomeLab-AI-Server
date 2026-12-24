@@ -1,6 +1,6 @@
 [package]
 name = "web-fetch"
-version = "1.6.0"
+version = "1.7.0"
 edition = "2024"
 rust-version = "1.91"
 publish = false
@@ -12,6 +12,8 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 md5 = "0.8"
+pdf-extract = "0.10"
+regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
 scraper = "0.29"
 serde = { version = "1", features = ["derive"] }
@@ -24,7 +26,6 @@ url = "2"
 opt-level = "s"
 lto = true
 codegen-units = 1
-panic = "abort"
 strip = true
 
 [lints.rust]

@@ -80,6 +80,20 @@ impl Fetcher {
         Some(body)
     }
 
+    /// A whole file of a public address, None when it is longer than `max`.
+    pub async fn file(&self, raw: &str, max: usize) -> Option<Vec<u8>> {
+        self.bytes(raw, max, true).await
+    }
+
+    /// JSON answer to a posted JSON body (LexFind's search).
+    pub async fn post_json(&self, raw: &str, body: &serde_json::Value) -> Option<serde_json::Value> {
+        let resp = self.client.post(check_url(raw).ok()?).header("content-type", "application/json").body(body.to_string()).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        serde_json::from_slice(&resp.bytes().await.ok()?).ok()
+    }
+
     pub async fn html(&self, raw: &str) -> Option<String> {
         Some(String::from_utf8_lossy(&self.bytes(raw, self.max_bytes, false).await?).into_owned())
     }

@@ -16,6 +16,7 @@ use web_fetch::engines::Config;
 use web_fetch::query;
 use web_fetch::exit::{self, ExitRefusal, PublicIp, WatchAction};
 use web_fetch::fetch::Fetcher;
+use web_fetch::law::{self, Hit, Law, LawAnswer, LawRequest, Place};
 use web_fetch::links::{self, Turns};
 use web_fetch::pictures::{self, PicturesAnswer, PicturesRequest};
 use web_fetch::watch::{self, Action, Container, History};
@@ -291,6 +292,193 @@ async fn find_pictures(st: &State, req: PicturesRequest) -> Reply {
     json(&PicturesAnswer { query: q, removed, pictures: found })
 }
 
+/// Today in Switzerland's calendar is at most hours away from UTC: good enough for "in force".
+fn today() -> String {
+    let days = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) / 86400) as i64;
+    // civil-from-days (Howard Hinnant)
+    let z = days + 719_468;
+    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2))
+}
+
+/// Text of a PDF; a broken file ends only this task.
+async fn pdf_text(bytes: Vec<u8>) -> Option<String> {
+    tokio::task::spawn_blocking(move || pdf_extract::extract_text_from_mem(&bytes).ok()).await.ok().flatten()
+}
+
+async fn get_json(st: &State, url: &str) -> Option<serde_json::Value> {
+    serde_json::from_slice(&st.fetcher.file(url, law::MAX_BYTES).await?).ok()
+}
+
+/// LexFind's hits for a text in one collection, in the collection's main language or, without any there, the one with most hits.
+async fn lexfind(st: &State, text: &str, entity: u64, lang: &str, content: bool) -> Vec<Hit> {
+    let Some(started) = st.fetcher.post_json(&format!("{}/api/fe/de/fulltext-search", law::LEXFIND), &law::search_body(text, entity, content)).await else { return vec![] };
+    let Some(url) = law::results_url(&started, lang) else { return vec![] };
+    let Some(answer) = get_json(st, &url).await else { return vec![] };
+    let found = law::hits(&answer, lang);
+    if !found.is_empty() {
+        return found;
+    }
+    match law::languages(&answer).into_iter().find(|l| l != lang).and_then(|l| Some((law::results_url(&started, &l)?, l))) {
+        Some((url, l)) => get_json(st, &url).await.map(|a| law::hits(&a, &l)).unwrap_or_default(),
+        None => vec![],
+    }
+}
+
+/// Laws for the words of a question: first those with one of the words in their title ("Hundegesetz"), then those that hold all words, or all but the shortest; when nothing holds them together, each word alone.
+async fn by_words(st: &State, words: &str, entity: Option<u64>, lang: &str) -> Vec<Hit> {
+    let mut list: Vec<&str> = words.split_whitespace().filter(|w| w.chars().count() > 2).collect();
+    list.truncate(6);
+    let whole = async |w: String| match entity {
+        Some(e) => lexfind(st, &w, e, lang, true).await,
+        None => city(st, &w).await,
+    };
+    let title = async |w: &str| match entity {
+        Some(e) => lexfind(st, &law::title_word(w), e, lang, false).await.into_iter().filter(|h| law::in_title(h, w)).take(3).collect(),
+        None => vec![],
+    };
+    let mut fewer = list.clone();
+    if fewer.len() > 1 {
+        let shortest = fewer.iter().enumerate().min_by_key(|(_, w)| w.chars().count()).map(|(i, _)| i).unwrap_or(0);
+        fewer.remove(shortest);
+    }
+    let (titles, all, most) = tokio::join!(join_all(list.iter().map(|w| title(w))), whole(list.join(" ")), whole(fewer.join(" ")));
+    let mut found: Vec<Hit> = vec![];
+    let mut add = |hits: Vec<Hit>| {
+        for h in hits {
+            if !found.iter().any(|f: &Hit| f.number == h.number) {
+                found.push(h);
+            }
+        }
+    };
+    let both_empty = all.is_empty() && most.is_empty();
+    // the best full-text hits first, then laws about the thing itself, then the rest
+    let (top, rest): (Vec<_>, Vec<_>) = all.into_iter().chain(most).enumerate().partition(|(i, _)| *i < 3);
+    add(top.into_iter().map(|(_, h)| h).collect());
+    add(titles.into_iter().flatten().collect());
+    add(rest.into_iter().map(|(_, h)| h).collect());
+    if both_empty {
+        for hits in join_all(list.iter().map(|w| whole(w.to_string()))).await {
+            add(hits.into_iter().take(4).collect());
+        }
+    }
+    found
+}
+
+async fn city(st: &State, text: &str) -> Vec<Hit> {
+    match law::city_search(text) {
+        Some(u) => get_json(st, u.as_str()).await.map(|a| law::city_hits(&a)).unwrap_or_default(),
+        None => vec![],
+    }
+}
+
+/// (in force since, articles) of a law, from the best source it has.
+async fn read_law(st: &State, hit: &Hit) -> Option<(String, Vec<law::Article>)> {
+    if let Some(q) = law::fedlex_query(&hit.url, &hit.lang, &today())
+        && let Some((since, url)) = get_json(st, q.as_str()).await.as_ref().and_then(law::fedlex_version)
+        && let Some(html) = st.fetcher.file(&url, law::MAX_BYTES).await
+    {
+        let all = law::fedlex_articles(&String::from_utf8_lossy(&html));
+        if !all.is_empty() {
+            return Some((since, all));
+        }
+    }
+    if let Some(api) = law::lexwork_url(&hit.url)
+        && let Some((since, all)) = get_json(st, &api).await.as_ref().and_then(law::lexwork)
+    {
+        return Some((if since.is_empty() { hit.since.clone() } else { since }, all));
+    }
+    let pdf = if hit.pdf.is_empty() { law::city_pdf(&String::from_utf8_lossy(&st.fetcher.file(&hit.url, law::MAX_BYTES).await?))? } else { format!("{}{}", law::LEXFIND, hit.pdf) };
+    let all = law::pdf_articles(&pdf_text(st.fetcher.file(&pdf, law::MAX_BYTES).await?).await?);
+    (!all.is_empty()).then(|| (hit.since.clone(), all))
+}
+
+/// Articles of the official text for one question. Same order as /search: private data out, then the exit check, then the web.
+async fn find_law(st: &State, req: LawRequest) -> Reply {
+    let (name, a) = query::sanitize(&req.law);
+    let (words, b) = query::sanitize(&req.words);
+    if name.is_empty() && words.is_empty() {
+        return reply(StatusCode::BAD_REQUEST, r#"{"error":"nothing to look for after removing private data"}"#);
+    }
+    if !st.exit.ok(st).await {
+        return reply(StatusCode::SERVICE_UNAVAILABLE, EXIT_REFUSED);
+    }
+    let Some(entities) = get_json(st, &format!("{}/api/fe/de/entities", law::LEXFIND)).await else {
+        return reply(StatusCode::BAD_GATEWAY, r#"{"error":"law search unreachable"}"#);
+    };
+    let Some(place) = law::place(&req.place, &entities) else {
+        return reply(StatusCode::NOT_FOUND, r#"{"error":"no official collection for this place"}"#);
+    };
+    let (level, place_name, entity, lang) = match &place {
+        Place::Federal(id) => ("federal", "Schweiz".to_string(), Some(*id), "de"),
+        Place::Canton { id, name, lang } => ("canton", name.clone(), Some(*id), *lang),
+        Place::Municipality { id, name } => ("municipality", name.clone(), Some(*id), "de"),
+        Place::CityOfZurich => ("municipality", "Stadt Zürich".to_string(), None, "de"),
+    };
+    let mut found = vec![];
+    if !name.is_empty() {
+        let mut named = match entity {
+            Some(e) => lexfind(st, &name, e, lang, false).await,
+            None => city(st, &name).await,
+        };
+        // the index of names misses some abbreviations ("OR"): the full search ranks the law itself first
+        if let Some(e) = entity
+            && named.iter().all(|h| law::fits(h, &name) < 2)
+        {
+            named.extend(lexfind(st, &name, e, lang, true).await);
+        }
+        named.retain(|h| law::fits(h, &name) > 0);
+        named.sort_by_key(|h| std::cmp::Reverse(law::fits(h, &name)));
+        named.truncate(1);
+        found = named;
+    }
+    let by_name = !found.is_empty();
+    if !by_name {
+        found = by_words(st, if words.is_empty() { &name } else { &words }, entity, lang).await;
+    }
+    // by words: several laws are read and their articles compared, the search alone ranks too roughly
+    let read = if by_name { 1 } else { 7 };
+    let mut others: Vec<String> = found.iter().skip(read).take(6).map(|h| format!("{} ({})", h.title, h.number)).collect();
+    let chosen: Vec<Hit> = found.into_iter().take(read).collect();
+    let texts = join_all(chosen.iter().map(|h| read_law(st, h))).await;
+    let looked = if words.is_empty() { &name } else { &words };
+    let (mut metas, mut all) = (vec![], vec![]);
+    for (h, t) in chosen.into_iter().zip(texts) {
+        if let Some((since, a)) = t {
+            metas.push((h, since));
+            all.push(a);
+        }
+    }
+    let mut picked: Vec<Vec<law::Article>> = vec![vec![]; all.len()];
+    if by_name && !req.articles.is_empty() {
+        picked[0] = all.first().map(|a| law::asked(a, &req.articles)).unwrap_or_default();
+    }
+    // the words add what the asked numbers miss: a wrong guess of the number must not hide the right article
+    let asked = picked.iter().map(Vec::len).sum::<usize>();
+    if asked == 0 || !words.is_empty() {
+        let more = if asked > 0 { 3 } else if by_name { law::ARTICLES } else { law::ARTICLES + 2 };
+        for (l, i) in law::best(&all, looked, more) {
+            if !picked[l].iter().any(|a| a.label == all[l][i].label) {
+                picked[l].push(all[l][i].clone());
+            }
+        }
+    }
+    let mut laws: Vec<Law> = vec![];
+    for ((h, since), articles) in metas.into_iter().zip(picked) {
+        if articles.is_empty() && !by_name {
+            others.insert(0, format!("{} ({})", h.title, h.number));
+            continue;
+        }
+        laws.push(Law { level, place: place_name.clone(), title: h.title, short: h.short, number: h.number, since, url: h.url, articles });
+    }
+    eprintln!("law ({level}): {} laws read, {} articles, {} private items removed", laws.len(), laws.iter().map(|l| l.articles.len()).sum::<usize>(), a + b);
+    json(&LawAnswer { laws, others, removed: a + b })
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Refused {
     Private,
@@ -400,6 +588,10 @@ async fn handle(st: Arc<State>, status_port: bool, req: Request<Incoming>) -> Re
         },
         (Method::POST, "/pictures") => match read_json(req).await {
             Some(r) => find_pictures(&st, r).await,
+            None => reply(StatusCode::BAD_REQUEST, "{}"),
+        },
+        (Method::POST, "/law") => match read_json(req).await {
+            Some(r) => find_law(&st, r).await,
             None => reply(StatusCode::BAD_REQUEST, "{}"),
         },
         (Method::POST, "/load") => match read_json(req).await {
@@ -756,5 +948,11 @@ mod tests {
         }
         let (status, _) = body(load(&st, tool(&[leak], &[leak], None)).await).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[test]
+    fn today_is_a_date() {
+        let t = super::today();
+        assert!(t.len() == 10 && t.as_str() > "2026-12-01" && t.as_str() < "2100", "{t}");
     }
 }

@@ -55,7 +55,7 @@ class Law(unittest.TestCase):
             self.assertNotIn(g.FACT_LINE, got, text)
 
     def test_the_line_keeps_the_levels_apart(self):
-        for word in ("EU", "federal", "canton", "municipality", "City and canton of Zurich", "fedlex.admin.ch"):
+        for word in ("EU", "federal", "canton", "municipality", "the city and the canton of Zurich are not the same", "tool law first"):
             self.assertIn(word, g.LAW_LINE)
 
 

@@ -6,8 +6,8 @@ here="$(dirname "$(readlink -f "$0")")"
 put() { ssh ai-server-direct "sudo docker exec -i open-webui sh -c 'cat > /tmp/$2'" < "$1"; }
 run() { ssh ai-server-direct "sudo docker exec -w /app/backend -e PYTHONPATH=/app/backend open-webui python $*"; }
 put "$here/install.py" owui-install.py
-for fid in answer_stats delete_watch keep_chat release_chat image_generate image_improve image_change image_hint web_search_guide code_hint tool_privacy web_search read_link everyday; do
-    mode=''; case "$fid" in keep_chat|release_chat|image_generate|image_improve|image_change|image_hint) mode=local;; web_search|read_link|everyday) mode=tool;; esac
+for fid in answer_stats delete_watch keep_chat release_chat image_generate image_improve image_change image_hint web_search_guide code_hint tool_privacy web_search read_link everyday law; do
+    mode=''; case "$fid" in keep_chat|release_chat|image_generate|image_improve|image_change|image_hint) mode=local;; web_search|read_link|everyday|law) mode=tool;; esac
     put "$here/$fid.py" "$fid.py"
     run "/tmp/owui-install.py $fid /tmp/$fid.py $mode"
     ssh ai-server-direct "sudo docker exec open-webui rm -f /tmp/$fid.py"

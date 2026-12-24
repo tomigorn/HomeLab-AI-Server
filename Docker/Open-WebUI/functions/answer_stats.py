@@ -44,7 +44,7 @@ async def is_pinned(metadata) -> bool:
 
 
 def strip_footer(text: str) -> str:
-    return FOOTER.sub("", WARNING_RE.sub("", STATUS_RE.sub("", text)))
+    return LAW_RE.sub("", FOOTER.sub("", WARNING_RE.sub("", STATUS_RE.sub("", text))))
 
 
 def _n(value) -> str:
@@ -100,6 +100,51 @@ def pictures_made(key) -> list:
     return getattr(sys.modules.get("tool_picture"), "MADE", {}).get(key) or []
 
 
+LAW_START = "\n\n---\n**⚖️ "
+LAW_RE = re.compile(r"\n\n---\n\*\*⚖️ .*\Z", re.S)
+NOT_OFFICIAL = {"federal": "Dies ist keine amtliche Veröffentlichung. Massgebend ist allein die Veröffentlichung durch die Bundeskanzlei.", "": "Dies ist keine amtliche Veröffentlichung. Massgebend ist die amtliche Sammlung (Link)."}
+ARTICLE_RE = re.compile(r"(?:Art(?:\.|ikel|icle|icolo)?|§)\s*(\d+\s?(?:bis|ter|quater|[a-z](?![a-zäöü]))?)", re.I)
+
+
+def law_read(key) -> list:
+    """What the law tool read for this answer: [(law, article)]."""
+    import sys
+
+    return getattr(sys.modules.get("tool_law"), "READ", {}).get(key) or []
+
+
+def _bare(label: str) -> str:
+    m = ARTICLE_RE.search(label)
+    return re.sub(r"\s", "", m.group(1)).lower() if m else ""
+
+
+def law_block(answer: str, read: list) -> str:
+    """The official text of the articles the answer names, word for word, set apart (Art. 49 PublV); then the articles it names without having read them."""
+    if not read:
+        return ""
+    named = {re.sub(r"\s", "", n).lower() for n in ARTICLE_RE.findall(answer)}
+    seen, shown = set(), []
+    for law, a in read:
+        k = (law.get("number"), law.get("place"), a["label"])
+        if _bare(a["label"]) in named and k not in seen:
+            seen.add(k)
+            shown.append((law, a))
+    missing = sorted(named - {_bare(a["label"]) for _, a in read})
+    out = ""
+    if shown:
+        parts = []
+        for law, a in shown[:5]:
+            short = min([p.strip() for p in (law.get("short") or "").split(",") if p.strip()] or [law.get("title") or ""], key=len)
+            level = "Bund" if law["level"] == "federal" else ("Kanton " + law["place"] if law["level"] == "canton" else law["place"])
+            head = f"> **{a['label']} {short}** · {level} · Stand {law['since']} · [Quelle]({law['url']})"
+            parts.append(head + "\n>\n" + "\n".join(f"> {line}  " for line in a["text"].split("\n")) + ("\n> […] ganzer Text: Quelle" if a.get("cut") else ""))
+        out = LAW_START + "Gesetzestext im Wortlaut**\n\n" + "\n\n".join(parts) + "\n\n*" + NOT_OFFICIAL["federal" if any(l["level"] == "federal" for l, _ in shown) else ""] + "*"
+    if missing:
+        note = "⚠️ Genannt, aber nicht nachgelesen: " + ", ".join(f"Art./§ {m}" for m in missing[:8]) + ". Bitte selbst prüfen."
+        out = out + "\n\n" + note if out else LAW_START + "**" + note
+    return out
+
+
 def short_stats(usage: dict | None, wall: float | None, pictures: list) -> str:
     speed = usage.get("predicted_per_second") if isinstance(usage, dict) else None
     parts = [f"⏱ {wall:.0f} s"] if wall is not None else []
@@ -138,6 +183,8 @@ class Filter:
             footer = FOOTER_START + line + FOOTER_END
         if any(m in UNCENSORED_MODELS for m in (body.get("model"), last.get("model"))):
             footer += KEPT if await is_pinned(__metadata__) else WARNING
+        said = last["content"] if isinstance(last.get("content"), str) else "\n".join(p.get("text") or "" for i in last.get("output") or [] if isinstance(i, dict) and i.get("type") == "message" for p in i.get("content") or [] if isinstance(p, dict))
+        footer = law_block(re.sub(r"<details.*?</details>", "", strip_footer(said), flags=re.S), law_read(_key(__metadata__))) + footer
         if not footer:
             return body
         if isinstance(last.get("content"), str):

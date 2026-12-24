@@ -10,7 +10,7 @@ BUILTIN = {"knowledge": True, "skills": True, "time": True, "web_search": True}
 class Meta(unittest.TestCase):
     def test_tools_skills_and_no_builtin_tools(self):
         m = chat_meta({"builtinTools": BUILTIN, "capabilities": {"vision": True}, "actionIds": ["keep_chat"], "description": "x"})
-        self.assertEqual(m["toolIds"], ["web_search", "read_link", "everyday", "picture"])
+        self.assertEqual(m["toolIds"], ["web_search", "read_link", "everyday", "picture", "law"])
         self.assertEqual(m["skillIds"], ["web-research", "explain-learn", "writing-email", "code-helper"])
         self.assertEqual(m["capabilities"], {"vision": True, "builtin_tools": False, "web_search": False})
         self.assertEqual(set(m["builtinTools"].values()), {False})
