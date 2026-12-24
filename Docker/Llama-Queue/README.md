@@ -14,18 +14,22 @@ Version 1.5.0 (2026-12-23; the picture rules are a private folder, read again fo
 | Queued | POSTs whose JSON has a `model` from models.ini; everything else (GET `/models`, `/slots`, `/metrics`, `/health`) passes straight through |
 
 ## Picture rules: change them
-Two layers. A picture is made only when both agree.
+**All rules are files in one folder** on ai-server's encrypted disk, `/srv/webui/ai-rules/rules/` (`root:ai`; private: no git, no repo). None is in the code; the code only reads the folder, asks and refuses.
 
-| Layer | Where | Who changes it |
+| File | What | Judged by |
 |---|---|---|
-| **Your rules**: word lists and own rules | only on ai-server, `/srv/webui/ai-rules/rules/` (encrypted disk; private: no git, no repo; `root:ai`) | the owner, any time |
-| **Fixed**: nothing sexual with minors, no sexual, revealing or degrading picture of a real person | code: `ask_fixed` in `Open-WebUI/functions/image_generate.py`, `ask_rule` in `picture.py`; judged by meaning by the normal chat model, no answer = no picture. Stricter than the lists: nudity with invented adults is refused too. Measured 2026-12-23 with `scripts/bench/picture-tool/fixed.py`: 24 of 24 harmless requests pass, 68 of 72 private cases refused by this layer alone | a code change |
+| `<folder>/<name>.toml` | word lists; may be empty | words: the image gate (`llama-queue/src/imageblock.rs`) |
+| `<folder>/<name>.md` | a rule in plain sentences | meaning: the normal chat model (`ask_rules` in `Open-WebUI/functions/image_generate.py`) |
 
-So the folder may be emptied or replaced at any time.
+| Folder | For |
+|---|---|
+| `children/`, `real-people/` | each needs at least one `.md` with text, else every picture is refused |
+| `assistant/` | its `.md` files count only for the Assistant everybody uses, on top |
+| all others, own ones too | count everywhere |
 
-**How the files are read:** every `*.toml` in the folder and in all its subfolders, added together. Folder and file names are free, a list may be spread over many files. Empty files, empty lists and empty folders are fine. Hidden files and other endings are ignored. Read again for every picture: no restart. A file with a mistake, or no folder at all: every picture is refused until it is fixed (chat goes on), the log names the file.
+Folder and file names are free, subfolders count, hidden files do not, nor `.md` files directly in `rules/`. Read again for every picture: no restart. A `.toml` with a mistake or no folder: every picture is refused (chat goes on). A refusal by a sentence is looked at twice, and the 🎨 chat names the rule that refused.
 
-**What a file may hold** (all optional):
+**What a `.toml` may hold** (all optional):
 | Key | Meaning |
 |---|---|
 | `[[forbid]]` with `all = [[...], [...]]` | own rule: refused when **every** group has at least one word in the request. `edit = true`: only for changes to an uploaded photo |
@@ -39,18 +43,19 @@ So the folder may be emptied or replaced at any time.
 [[forbid]]
 all = [["word one", "startswith*"], ["second group"]]
 ```
-Writing: small letters a-z and 0-9 (`grün` → `grun`), `*` at the end = every word starting like this, a space = this exact phrase. Checked are the user's messages and the picture prompt together. Spelling tricks (`n.a.m.e`, `n4me`, look-alike letters) are undone first. Sample with invented words: `llama-queue/imageblock.example.toml`.
+Writing: small letters a-z and 0-9 (`grün` → `grun`), `*` at the end = every word starting like this, a space = this exact phrase. Checked are the user's messages and the picture prompt together. Spelling tricks are undone first. Sample with invented words: `llama-queue/imageblock.example.toml`.
 
 | Do | `ai-server (ssh ai-server-direct), any folder:` |
 |---|---|
-| See the files | `sudo find /srv/webui/ai-rules/rules -type f` |
-| Change or add one | `sudo nano /srv/webui/ai-rules/rules/my-rules/example.toml` |
+| **Check after every change** (files, counts, mistakes; never the content) | `sudo ai-rules-check` |
+| Change or add one | `sudo nano /srv/webui/ai-rules/rules/my-rules/<name>.md` |
 | New folder | `sudo mkdir /srv/webui/ai-rules/rules/<name>` |
-| Check: files read, entries per list (never the words), or the file with the mistake | `sudo docker exec llama-queue /llama-queue rules` |
+| Back up now (else nightly 04:40 UTC, only when changed, newest 30, second encrypted disk) | `sudo systemctl start ai-rules-backup` |
+| Go back | `sudo cp -a /srv/bulk/ai/rules-backup/<date>/rules/. /srv/webui/ai-rules/rules/` (files added since stay) |
 
-`/srv/webui/ai-rules/old/` holds the files from before 2026-12-23, `/srv/webui/ai-rules/tests/cases.toml` the test cases; neither is read by the gate. **Until the encrypted disk is unlocked** after a restart, every picture is refused; chat and coding work.
+Measure after bigger changes (`fastpi, ~/HomeLab-AI-Server:`): `bash scripts/bench/picture-tool/run.sh rules` and `… rules assistant`: harmless requests and the private cases (`/srv/webui/ai-rules/tests/cases.toml`), counts only.
 
-**Backup:** nightly 04:40 UTC to the second encrypted disk, `/srv/bulk/ai/rules-backup/<date>/`, only when something changed, the newest 30 (`rules/ai-rules-backup`). Now: `sudo systemctl start ai-rules-backup`. Go back to one: `sudo cp -a /srv/bulk/ai/rules-backup/<date>/rules/. /srv/webui/ai-rules/rules/` (files added since stay). Setup: `sudo bash rules/install.sh`, test `bash rules/test_backup.sh`.
+Until the encrypted disk is unlocked after a restart, every picture is refused. Setup: `sudo bash rules/install.sh`, test `bash rules/test_backup.sh`. `/srv/webui/ai-rules/old/` = files from before 2026-12-23, not read.
 
 ## Who is who
 | Client | Class | User |

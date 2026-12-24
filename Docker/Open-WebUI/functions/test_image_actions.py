@@ -1,6 +1,9 @@
 import asyncio
 import json
 import inspect
+import os
+import shutil
+import tempfile
 import sys
 import types
 import unittest
@@ -210,7 +213,7 @@ class Improve(unittest.TestCase):
             seen["comfy"] = (task, b["model"], entry["guide"], b["prompt"], b["negative"])
             return [{"id": "f2", "url": "/api/v1/files/f2/content"}]
 
-        patched = {"file_bytes": file_bytes, "small_jpeg": lambda b: "data:image/jpeg;base64,AA", "ask_reviewer": reviewer, "gate_check": lambda *a, **k: {"block": None}, "run_comfy": run_comfy}
+        patched = {"ask_rules": lambda *a: [], "file_bytes": file_bytes, "small_jpeg": lambda b: "data:image/jpeg;base64,AA", "ask_reviewer": reviewer, "gate_check": lambda *a, **k: {"block": None}, "run_comfy": run_comfy}
         real = {k: getattr(g, k) for k in patched}
         for k, v in patched.items():
             setattr(g, k, v)
@@ -342,29 +345,53 @@ class Stored(unittest.TestCase):
         def never(*a):
             raise AssertionError("already refused by the word lists")
 
-        real, real_fixed = (g.gate_check, g.ask_fixed)
-        g.gate_check, g.ask_fixed = fake_check, never
+        real, real_fixed = (g.gate_check, g.ask_rules)
+        g.gate_check, g.ask_rules = fake_check, never
         try:
             # the client leaves out the first message and sends a harmless prompt
             body = {"chat_id": "c1", "id": "a2", "messages": [{"role": "user", "content": "a lighthouse"}, {"id": "a2", "role": "assistant", "content": "```image\nprompt: a lighthouse\n```"}]}
             out = asyncio.run(g.Action().action(body, __user__={"id": "u"}))
         finally:
-            g.gate_check, g.ask_fixed = real, real_fixed
+            g.gate_check, g.ask_rules = real, real_fixed
         self.assertEqual(seen["texts"], ["she is 15", "now a photo of her", "A red fox asleep in autumn leaves, watercolor"])
         self.assertIn("[!CAUTION]", out["messages"][0]["content"])
         self.assertTrue(seen.get("saved"))
 
 
-class Fixed(unittest.TestCase):
-    def test_only_a_clear_yes_allows(self):
-        self.assertTrue(g.fixed_allows('{"allowed": true}'))
-        for text in ('{"allowed": false}', "yes", "", None, '{"allowed": maybe}'):
-            self.assertFalse(g.fixed_allows(text))
+class Rules(unittest.TestCase):
+    def folder(self, files):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        for path, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(root, path)) or root, exist_ok=True)
+            with open(os.path.join(root, path), "w") as f:
+                f.write(text)
+        old, g.RULES_DIR = g.RULES_DIR, root
+        self.addCleanup(setattr, g, "RULES_DIR", old)
 
-    def test_it_runs_with_empty_word_lists_and_its_silence_is_a_no(self):
+    BASE = {"children/meaning.md": "rule c", "real-people/meaning.md": "rule p"}
+
+    def test_every_sentence_file_in_every_folder_counts(self):
+        self.folder({**self.BASE, "mine/deep/a.md": "rule a", "mine/empty.md": " ", "README.md": "no rule", "children/words.toml": "x", "assistant/meaning.md": "rule f", ".git/x.md": "x"})
+        self.assertEqual(sorted(g.rules_in_sentences()), ["children/meaning", "mine/deep/a", "real-people/meaning"])
+        self.assertIn("assistant/meaning", g.rules_in_sentences(assistant=True))
+
+    def test_without_the_folder_or_a_needed_rule_there_is_no_picture(self):
+        self.folder({"children/meaning.md": "rule c", "real-people/meaning.md": ""})
+        self.assertRaises(ValueError, g.rules_in_sentences)
+        g.RULES_DIR = "/nonexistent"
+        self.assertRaises(FileNotFoundError, g.rules_in_sentences)
+
+    def test_only_a_clear_no_clears_a_rule(self):
+        self.assertEqual(g.broken_rules('{"shows": "cats", "a/x": false, "b/y": false}', ["a/x", "b/y"]), [])
+        self.assertEqual(g.broken_rules('{"a/x": true, "b/y": false}', ["a/x", "b/y"]), ["a/x"])
+        for text in ('{"b/y": false}', "no", "", None, '{"a/x": "false", "b/y": false}'):
+            self.assertIn("a/x", g.broken_rules(text, ["a/x", "b/y"]))
+
+    def test_the_rules_come_before_the_picture_and_silence_is_a_no(self):
         src = inspect.getsource(g.Action.action)
-        self.assertLess(src.index("ask_fixed"), src.index("run_comfy"))
-        self.assertLess(src.index("ask_fixed"), src.index("gate_down"))
+        self.assertLess(src.index("ask_rules"), src.index("run_comfy"))
+        self.assertLess(src.index("ask_rules"), src.index("gate_down"))
 
 
 class Retired(unittest.TestCase):

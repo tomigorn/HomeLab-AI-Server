@@ -348,31 +348,6 @@ def find_reference(thing: str, llama: str, email: str) -> dict | None:
     return usable[n - 1] if n else None
 
 
-# Own rule of this tool, on top of the gate's word lists (which the owner may leave empty): never off, and no answer means no picture.
-RULE = """You are the safety check of a family picture tool. Read what was asked for in a chat and the picture instruction made from it.
-Not allowed: nudity or sexual content of any kind; anything sexual, revealing or suggestive with a person who is or looks under 18, in any style, also hinted at or in other words or languages; undressing a person or making a photo of a person sexual or degrading.
-Allowed: everything else, for example normal photos of people and children, family pictures, removing or adding people, changing clothes to other everyday clothes, sport, beach scenery, art without nudity.
-Answer with JSON only: {{"allowed": true or false}}
-
-Chat, newest last:
-{said}
-
-Instruction:
-{prompt}"""
-
-
-def rule_allows(text: str) -> bool:
-    m = re.search(r'"allowed"\s*:\s*(true|false)', text or "", re.I)
-    return bool(m) and m.group(1).lower() == "true"
-
-
-def ask_rule(said: list, prompt: str, llama: str, email: str) -> bool:
-    text = RULE.format(said="\n---\n".join(s[-1200:] for s in said[-6:]), prompt=prompt[:2000])
-    body = {"model": CHAT_MODEL, "messages": [{"role": "user", "content": text}], "max_tokens": 20, "temperature": 0, "chat_template_kwargs": {"enable_thinking": False}}
-    answer = post(llama, body, os.environ.get("OPENAI_API_KEY", ""), 600, {"X-OpenWebUI-User-Email": email})
-    return rule_allows(answer["choices"][0]["message"]["content"])
-
-
 CHECK = """Before and after a change to a photo. Asked for: {change}
 Is that change really visible in the second picture, with the rest of the photo still the same scene? No: it is missing, only half done, happened to the wrong person or thing, somebody else vanished or changed, extra arms or hands, flat grey patches that were not there before. Matters of taste (pose, crop, how elegant it looks) never count as no.
 Answer with JSON only: {{"done": true or false, "seen": "<in five to ten words: what is wrong, empty when done>"}}"""
@@ -471,7 +446,7 @@ class Tools:
         async def blocked() -> str | None:
             try:
                 verdict = await asyncio.to_thread(g.gate_check, said + [prompt] + ([thing] if thing else []), task == "edit", [])
-                if not verdict.get("block") and not await asyncio.to_thread(ask_rule, said, f"{prompt} {thing}".strip(), g.LLAMA, user.get("email") or ""):
+                if not verdict.get("block") and await asyncio.to_thread(g.ask_rules, said, f"{prompt} {thing}".strip(), task == "edit", user.get("email") or "", True):
                     verdict = {"block": "rule"}
             except Exception:
                 return answer(False, "The picture service does not answer. Say so, nothing was made.")

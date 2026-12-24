@@ -140,13 +140,6 @@ class Estimate(unittest.TestCase):
         self.assertEqual(p.ready("de", 0, 40, at), "fertig etwa um 21:11 (rund 1 Min.)")
 
 
-class Rule(unittest.TestCase):
-    def test_only_a_clear_yes_allows(self):
-        self.assertTrue(p.rule_allows('{"allowed": true}'))
-        for text in ('{"allowed": false}', "yes", "", None, '{"allowed": maybe}'):
-            self.assertFalse(p.rule_allows(text))
-
-
 class Words(unittest.TestCase):
     def test_legend_says_what_each_picture_is(self):
         self.assertEqual(p.legend("Darker sky", 1, None, False), "Darker sky")
@@ -197,7 +190,7 @@ class Uploads(unittest.TestCase):
 class Run(unittest.TestCase):
     """The tool against stand-ins for Open WebUI and the shared image code."""
 
-    def run_tool(self, method, *args, branch=None, block=False, fail=None, reference=None, readable=True, came_out=lambda n: (True, ""), rule=lambda *a: True, plan=None, found=None, **kw):
+    def run_tool(self, method, *args, branch=None, block=False, fail=None, reference=None, readable=True, came_out=lambda n: (True, ""), rule=lambda *a: [], plan=None, found=None, **kw):
         p.COUNTS.clear()
         p.TOLD.clear()
         checks = []
@@ -216,7 +209,7 @@ class Run(unittest.TestCase):
         wf = {"workflow": {"sample": {"class_type": "KSampler", "inputs": {}}}}
         cat = {"z-image-turbo": {"generate": {"id": "new"}}, "flux2-klein-4b": {"generate": {}, "edit": {**wf, "id": "look"}}, "qwen-image-edit-2511": {"edit": {**wf, "id": "part"}}}
         g = types.SimpleNamespace(
-            LLAMA="", stored_branch=lambda h, m: branch, user_texts=lambda b: [m["content"] for m in b if m["role"] == "user" and m.get("content")], language=lambda t: "en",
+            LLAMA="", ask_rules=rule, stored_branch=lambda h, m: branch, user_texts=lambda b: [m["content"] for m in b if m["role"] == "user" and m.get("content")], language=lambda t: "en",
             gate_check=lambda texts, edit, neg: calls["check"].append((texts, edit)) or {"block": block}, catalogue=lambda t: cat, pick=lambda c, task, wanted, default: wanted or default, run_comfy=comfy, url_bytes=url_bytes, file_bytes=url_bytes,
         )
 
@@ -243,7 +236,7 @@ class Run(unittest.TestCase):
         async def emit(e):
             events.append(e)
 
-        with mock.patch.dict(sys.modules, mods), mock.patch.object(p, "base", base), mock.patch.object(p, "find_reference", find), mock.patch.object(p, "upright", lambda d, *a: d.decode()), mock.patch.object(p, "check_change", lambda *a: checks.append(1) or came_out(len(checks))), mock.patch.object(p, "ask_rule", rule), mock.patch.object(p, "ask_queue", lambda: {"running": 1, "waiting": 0}), mock.patch.object(p, "plan_pictures", plan or (lambda photos, change, *a: (1, change, None))), mock.patch.object(p, "locate", lambda photo, what, *a: calls["look"].append(what) or found), mock.patch.object(p, "with_gap", lambda entry, size, box, cut=True: {**entry, "gap" if cut else "inside": box}):
+        with mock.patch.dict(sys.modules, mods), mock.patch.object(p, "base", base), mock.patch.object(p, "find_reference", find), mock.patch.object(p, "upright", lambda d, *a: d.decode()), mock.patch.object(p, "check_change", lambda *a: checks.append(1) or came_out(len(checks))), mock.patch.object(p, "ask_queue", lambda: {"running": 1, "waiting": 0}), mock.patch.object(p, "plan_pictures", plan or (lambda photos, change, *a: (1, change, None))), mock.patch.object(p, "locate", lambda photo, what, *a: calls["look"].append(what) or found), mock.patch.object(p, "with_gap", lambda entry, size, box, cut=True: {**entry, "gap" if cut else "inside": box}):
             out = asyncio.run(getattr(p.Tools(), method)(*args, **kw, __user__={"id": "u"}, __request__=None, __event_emitter__=emit, __metadata__={"chat_id": "c", "message_id": "m"}))
         return json.loads(out), calls, events
 
@@ -393,7 +386,7 @@ class Run(unittest.TestCase):
         self.assertEqual((calls["comfy"], calls["look"]), ([], []))
 
     def test_the_own_rule_refuses_even_when_the_gate_has_no_lists(self):
-        out, calls, _ = self.run_tool("make_picture", "x", look_up="y", rule=lambda *a: False)
+        out, calls, _ = self.run_tool("make_picture", "x", look_up="y", rule=lambda *a: ["children/meaning"])
         self.assertFalse(out["ok"])
         self.assertEqual((calls["comfy"], calls["look"]), ([], []))
 

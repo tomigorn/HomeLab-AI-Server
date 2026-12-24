@@ -101,6 +101,13 @@ services:
         target: /app/backend/data
         bind:
           create_host_path: false
+      # The owner's private picture rules, read again for every picture (Docker/Llama-Queue/README.md "Picture rules")
+      - type: bind
+        source: /srv/webui/ai-rules
+        target: /ai-rules
+        read_only: true
+        bind:
+          create_host_path: false
       # Hides the start-page Activity feed and "Set as default" (README "Customizations"); verify with _global/scripts/post-update-check.sh Open-WebUI
       - type: bind
         source: ./custom.css
