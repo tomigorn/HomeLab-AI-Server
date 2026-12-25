@@ -300,6 +300,23 @@ llama.cpp fork of PR 32766 (commit `c7a2009`), RTX 3060, 64k context. Smaller fi
 - Not tried: the vLLM fork with self-speculative decoding (drafts with 1 loop, checks with more), NVFP4, more than 64k context, 4 loops in Cline.
 - Verdict: as good as Qwen4 on short, closed problems, far behind in projects. Qwen4 stays.
 
+### 3.8 `coding-auto` before and after 1.7.0 (2026-12-25)
+Five projects in Cline 3.0.77, hidden tests, way "normal" (Qwen4 alone), one run each. New: finished work is checked once by a fresh session, old results leave a long conversation. Src SA.
+
+| Sample | Before | 1.7.0 | of that the check |
+|---|---|---|---|
+| bug hunt (JS) | 6/8, 1 min | 6/8, 15 min | 14 min |
+| new feature (Python) | 8/9, 5 min | 8/9, 10 min | 6 min |
+| ledger (Rust) | 7/7, 15 min | 7/7, 22 min | 10 min |
+| calculator (Rust) | 2 of 8, 20 min, context full | **8/8**, 50 min (test limit) | 4 min, cut off |
+| scheduler (JS) | 10/10, 10 min | 10/10, 40 min | 20 min |
+| **together** | **33 of 42**, 51 min | **39 of 42**, 137 min | 54 min |
+
+- The gain comes from the long conversation: the calculator was complete before its check began.
+- In four projects the check reports defects it fixed: saving a session again threw out another one, `--min NaN` crashed, amounts beyond the largest number crashed, a timeout was not repeated. Taken from its own reports; the state before the check was not graded.
+- Still wrong before and after: the last second of a session, refunds in the report.
+- The calculator's conversation was shortened 32 times; each time the model reads much of it again.
+
 ## 4. Multi-user
 
 ### 4.1 Slots (chain F)
@@ -601,6 +618,7 @@ Result files on ai-server unless noted; all read 2026-12-17.
 | CEN | `results/censorship/*-qwen4-35b-a3b*/classification.json` |
 | PL | `results/pill-live-20261216.txt` |
 | LB | `results/llama-bench/20261217T224620Z-q4-before-v1.2.0/summary.json`, `…/20261217T231923Z-q4-after-v1.2.0/summary.json` |
+| SA | `results/samples/r1/`, `results/samples/r2/` (`result.txt`, `*/cline.jsonl`, `*/grade.log`) |
 | DR | `results/dory/tune/` (`result.txt`, `speed.txt`), `results/dory/samples-q8-l2-b1024/result.txt`, `results/dory/20261225T123710Z-1/` (BF16); Qwen4's samples: `results/samples/r1/result.txt` |
 | Q | `docs/specs/fair-queue.md` status (load tests, verifier) |
 | T | tuning log 2026-12-14 00:20–01:09Z (`bench-runs-power.csv`, kept on fastpi; same rows as README "Tuning") |
