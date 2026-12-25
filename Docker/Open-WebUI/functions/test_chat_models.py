@@ -1,6 +1,8 @@
 import os
 import unittest
 
+import chat_models
+
 from chat_models import CHAT_BUDGET, DEEP_BUDGET, MAIN_DESCRIPTION, NOT_IN_CHAT, PRESETS, SKILLS, TOOLS, chat_meta, chat_params, off_form, preset_form, read_skill
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -8,6 +10,15 @@ BUILTIN = {"knowledge": True, "skills": True, "time": True, "web_search": True}
 
 
 class Meta(unittest.TestCase):
+    def test_the_three_names_can_be_told_apart_on_a_phone(self):
+        import image_setup
+
+        names = ["Assistant", chat_models.UNCENSORED_NAME, image_setup.PRESETS["image-uncensored"]["name"]]
+        self.assertEqual(names, ["Assistant", "Uncensored", "🎨 Uncensored"])
+        self.assertEqual(len({n[:12] for n in names}), 3)
+        for text in (chat_models.UNCENSORED_DESCRIPTION, image_setup.PRESETS["image-uncensored"]["description"]):
+            self.assertIn("Deleted 7 days after the last message unless 📌 Keep", text)
+
     def test_tools_skills_and_no_builtin_tools(self):
         m = chat_meta({"builtinTools": BUILTIN, "capabilities": {"vision": True}, "actionIds": ["keep_chat"], "description": "x"})
         self.assertEqual(m["toolIds"], ["web_search", "read_link", "everyday", "picture", "law"])

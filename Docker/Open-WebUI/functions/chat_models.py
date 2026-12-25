@@ -41,6 +41,8 @@ PRESETS = {
 }
 
 MAIN_DESCRIPTION = "The everyday model: quick answers, web search, reads links and pictures. Start here."
+# short: a phone shows about 13 characters at the message box
+UNCENSORED_NAME = "Uncensored"
 UNCENSORED_DESCRIPTION = "Uncensored chat. Deleted 7 days after the last message unless 📌 Keep."
 NOT_IN_CHAT = {
     "qwen3.8-flash-next": "Not for the chat: the planner of the coding tools, reached through the API.",
@@ -137,6 +139,7 @@ async def main(skills_dir):
             m["meta"]["description"] = MAIN_DESCRIPTION
             m["meta"]["hidden"] = MAIN in HIDDEN
         else:
+            m["name"] = UNCENSORED_NAME
             m["meta"]["description"] = UNCENSORED_DESCRIPTION
         call(token, "POST", "/models/model/update", m)
         m = model(token, mid)
@@ -167,7 +170,7 @@ async def main(skills_dir):
     cfg = call(token, "GET", "/configs/models")
     cfg["DEFAULT_MODEL_METADATA"] = chat_meta(cfg.get("DEFAULT_MODEL_METADATA"))
     cfg["DEFAULT_MODEL_PARAMS"] = {**(cfg.get("DEFAULT_MODEL_PARAMS") or {}), "function_calling": "native"}
-    cfg["MODEL_ORDER_LIST"] = ["assistant", UNCENSORED]
+    cfg["MODEL_ORDER_LIST"] = ["assistant", UNCENSORED, "image-uncensored"]
     cfg = call(token, "POST", "/configs/models", cfg)
     d = cfg["DEFAULT_MODEL_METADATA"]
     print("defaults tools", d.get("toolIds"), "skills", d.get("skillIds"), "builtin on", [k for k, v in (d.get("builtinTools") or {}).items() if v], "order", cfg.get("MODEL_ORDER_LIST"))
