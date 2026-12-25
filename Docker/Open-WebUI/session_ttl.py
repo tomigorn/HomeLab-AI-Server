@@ -1,4 +1,4 @@
-# Runs inside the open-webui container (stdin of `docker exec -i -w /app/backend -e PYTHONPATH=/app/backend open-webui python -`): sets the sign-in lifetime (auth.jwt_expiry, live DB value; compose JWT_EXPIRES_IN only seeds) through the admin API. Prints only the value. -e JWT=<value> to set another one (owner 2026-12-16: 7d; was 12h).
+# Runs inside the open-webui container (stdin of `docker exec -i -w /app/backend -e PYTHONPATH=/app/backend open-webui python -`): sets the sign-in lifetime (auth.jwt_expiry, live DB value; compose JWT_EXPIRES_IN only seeds) through the admin API. Prints only the value. -e JWT=<value> to set another one (owner 2026-12-25: 14d; was 7d, before 12h).
 import asyncio
 import json
 import os
@@ -10,7 +10,7 @@ from open_webui.models.users import Users
 from open_webui.utils.auth import create_token
 
 URL = "http://127.0.0.1:8080/api/v1/auths/admin/config"
-WANT = os.environ.get("JWT", "7d")
+WANT = os.environ.get("JWT", "14d")
 
 
 def call(token, method, data=None):
