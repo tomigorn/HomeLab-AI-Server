@@ -81,6 +81,10 @@ PY
   for mark in copy-response-button regenerate-response-button speak-button- input-menu-button app-dropdown-menu; do
     check "calm.$mark" '^[1-9][0-9]*$' "$(docker exec open-webui grep -rlF -- "$mark" $B 2>/dev/null | grep -vc '\.map$')"
   done
+  # pictures in the chat (card, version strip, details): what loader.js looks for; missing = Open WebUI's own look. Whole look: scripts/bench/chat-page/run.sh
+  for mark in status-description shimmer response-content-container messages-container; do
+    check "page.$mark" '^[1-9][0-9]*$' "$(docker exec open-webui grep -rlF -- "$mark" $B 2>/dev/null | grep -vc '\.map$')"
+  done
   check picker.set-default-class '^[1-9][0-9]*$' "$(docker exec open-webui grep -rlE 'text-\[0\.65rem\][^"]*underline-offset-2' $B 2>/dev/null | grep -vc '\.map$')"
   # every entry of the chat's model picker has its info text; the planner and the unused model stay out of the chat (chat_models.py)
   check open-webui.model-picker '^described, off: 2$' "$(docker exec -i -w /app/backend -e PYTHONPATH=/app/backend -e GLOBAL_LOG_LEVEL=ERROR open-webui python - 2>/dev/null <<'PY'

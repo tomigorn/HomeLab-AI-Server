@@ -194,6 +194,20 @@ class Check(unittest.TestCase):
         self.assertEqual(split('{"steps": [{"change": "A coat."}]}'), (["all"], 1))
         self.assertEqual(split("no", "no", "no"), (["all"], 3))
 
+    def test_the_words_of_the_version_strip_are_understood(self):
+        import pathlib
+        import re
+
+        page = (pathlib.Path(p.__file__).parent.parent / "loader.js").read_text()
+        firsts, backs = re.findall(r"first: '([^']+)'", page), re.findall(r"back: \(n\) => `([^`]+)`", page)
+        self.assertEqual((len(firsts), len(backs)), (2, 2))
+        for words in firsts:
+            self.assertEqual(p.wanted_start(words + "give her a hat"), "original", words)
+        for words in backs:
+            for n in (1, 2, 7):
+                said = re.sub(r"\$\{n > 1 \? '(\w+)' : ''\}", lambda m: m.group(1) if n > 1 else "", words).replace("${n}", str(n))
+                self.assertEqual(p.wanted_start(said + "a red hat"), f"{n} back", said)
+
     def test_only_a_clear_no_counts(self):
         self.assertEqual(p.read_check('{"done": false, "seen": "the woman is missing"}'), (False, "the woman is missing"))
         for text in ('{"done": true}', "no json", "", None, "{broken"):

@@ -27,3 +27,33 @@ div[data-ux] #response-content-container div:is(.border-rose-500, .border-yellow
 .app-dropdown-menu > div:has(> div.w-full > button[role="menuitem"]) > button[role="menuitem"] ~ button[role="menuitem"],
 .app-dropdown-menu:has(> div > div.w-full > button[role="menuitem"]) > div.h-px ~ div > button[role="menuitem"],
 .app-dropdown-menu:has(> div > div.w-full > button[role="menuitem"]):not(:has([role="menuitemcheckbox"])) > div.h-px { display: none !important; }
+
+/* Pictures in the chat (owner 2026-12-25), parts and marks from loader.js. The picture always fits between the top and the message box; a tap enlarges it. */
+.chat-assistant button > img.rounded-lg { width: auto; max-width: 100%; max-height: clamp(200px, 100dvh - 27.5rem, 640px); }
+.chat-assistant button:has(> img.rounded-lg) { width: auto; max-width: 100%; }
+[data-ux-hide], div[data-ux]:not([data-ux-details]) [data-ux-tech] { display: none !important; }
+
+[data-ux-card] { max-width: 26rem; margin: .4rem 0; padding: .8rem 1rem; border: 1px solid rgba(127,127,127,.28); border-radius: 14px; font-size: .9rem; }
+[data-ux-title] { font-weight: 600; }
+[data-ux-bar] { height: 6px; margin: .6rem 0 .5rem; border-radius: 99px; background: rgba(127,127,127,.2); overflow: hidden; }
+[data-ux-bar] > i { display: block; height: 100%; border-radius: 99px; background: #2f8f76; transition: width 1s linear; }
+[data-ux-left] { opacity: .7; }
+
+[data-ux-pictures] { margin: .3rem 0 .7rem; }
+[data-ux-strip] { display: flex; gap: .5rem; overflow-x: auto; padding: 3px; scrollbar-width: thin; }
+[data-ux-thumb] { flex: none; display: grid; justify-items: center; gap: .15rem; font-size: .72rem; opacity: .85; cursor: pointer; }
+[data-ux-thumb] > img { height: 62px; width: auto; min-width: 40px; max-width: 120px; object-fit: cover; border-radius: 8px; background: rgba(127,127,127,.15); outline: 2px solid transparent; }
+[data-ux-thumb]:hover, [data-ux-thumb][aria-current] { opacity: 1; }
+[data-ux-thumb]:hover > img { outline-color: rgba(127,127,127,.5); }
+[data-ux-thumb][aria-current] > img { outline-color: #2f8f76; }
+[data-ux-thumb][aria-current] { font-weight: 600; }
+[data-ux-thumb][data-ux-gone] { display: none; }
+[data-ux-acts] { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; }
+[data-ux-acts] > button { padding: .3rem .85rem; border: 1px solid rgba(127,127,127,.35); border-radius: 99px; font-size: .82rem; cursor: pointer; }
+[data-ux-acts] > button:hover { background: rgba(127,127,127,.12); }
+[data-ux-pictures] button:focus-visible { outline: 2px solid #2f8f76; outline-offset: 2px; }
+@media (max-width: 640px) {
+  [data-ux-thumb] > img { height: 46px; min-width: 32px; }
+  [data-ux-pictures] { margin-bottom: .4rem; }
+}
+@media (prefers-reduced-motion: reduce) { [data-ux-bar] > i { transition: none; } }

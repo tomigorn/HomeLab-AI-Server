@@ -317,3 +317,229 @@
   new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
   later();
 })();
+
+// Pictures in the chat (docs/specs/chat-ux.md "The page"): progress card while painting, strip with all versions, save, technology behind ⓘ. The words put into the message box are the ones picture.py understands (`wanted_start`, tested in test_picture.py).
+(() => {
+  if (window.__chatPictures) return;
+  window.__chatPictures = true;
+
+  const WORDS = {
+    en: { original: 'original', from: 'Go on from here', back: (n) => `Take the picture ${n} version${n > 1 ? 's' : ''} back and `, first: 'Take the original and ', change: 'Change something', save: 'Save', info: 'Details', left: (n) => `about ${n} min left`, soon: 'any moment now', newest: 'newest picture', versions: 'Versions of this picture' },
+    de: { original: 'Original', from: 'Hier weitermachen', back: (n) => `Nimm das Bild ${n} Version${n > 1 ? 'en' : ''} zurück und `, first: 'Nimm das Original und ', change: 'Etwas ändern', save: 'Speichern', info: 'Details', left: (n) => `noch etwa ${n} Min.`, soon: 'gleich fertig', newest: 'neuestes Bild', versions: 'Versionen dieses Bildes' },
+  };
+  const words = () => WORDS[(localStorage.locale || document.documentElement.lang || navigator.language || 'en').slice(0, 2)] || WORDS.en;
+  const START = new RegExp(`^(?:${Object.values(WORDS).map((w) => w.first.trim()).join('|')}|Take the picture \\d+ versions? back and|Nimm das Bild \\d+ Version(?:en)? zurück und)\\s*`);
+  const OWN_TOOLS = /\b(?:make_picture|change_picture)\b/;
+  const PAINTING = /(?:ready around|fertig etwa um) (\d\d):(\d\d)/;
+  const STEP = /\((?:step|Schritt) (\d+) (?:of|von) (\d+)\)/;
+
+  const el = (tag, data, text) => {
+    const e = document.createElement(tag);
+    if (data) e.dataset[data] = '';
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const button = (data, text, on) => {
+    const b = el('button', data, text);
+    b.type = 'button';
+    b.addEventListener('click', on);
+    return b;
+  };
+  const answers = () => [...document.querySelectorAll('div[id^="message-"]')].filter((m) => m.querySelector('#response-content-container'));
+  const picturesIn = (m) => [...m.querySelectorAll('.chat-assistant button:not([data-ux-thumb]) > img')].filter((i) => !i.closest('#response-content-container'));
+
+  // Files need the login of the page: the picture is fetched with it and shown from memory
+  const kept = new Map();
+  // only this server's own files: the login goes along
+  const address = (u) => (/^[\w-]+$/.test(u) ? `/api/v1/files/${u}/content` : /^\/api\/v1\/files\/[\w-]+\/content$/.test(u) ? u : null);
+  function picture(u) {
+    if (!kept.has(u)) {
+      if (kept.size > 200) { const [k, v] = kept.entries().next().value; kept.delete(k); v.then((x) => x && URL.revokeObjectURL(x.url)); }
+      kept.set(u, fetch(address(u), { headers: { Authorization: `Bearer ${localStorage.token}` } }).then(async (r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        const blob = await r.blob();
+        return { blob, url: URL.createObjectURL(blob) };
+      }).catch(() => { kept.delete(u); return null; }));
+    }
+    return kept.get(u);
+  }
+
+  // The branch on the screen: the upload it began with and every picture made since
+  const isPicture = (f) => f && address(String(f.url || f.id || '')) && (f.type === 'image' || String(f.content_type || '').startsWith('image/'));
+  const urlOf = (f) => f.url || f.id;
+  function versionsOf(chat) {
+    const h = chat?.chat?.history, line = [];
+    for (let m = h?.messages?.[h.currentId]; m; m = h.messages[m.parentId]) line.unshift(m);
+    const pics = (role) => line.filter((m) => m.role === role).map((m) => (m.files || []).filter(isPicture).map(urlOf)).filter((x) => x.length);
+    const uploads = pics('user').pop() || [];
+    return { original: uploads[0] || null, made: [...new Set(pics('assistant').flat())] };
+  }
+
+  function say(start) {
+    const box = document.querySelector('#chat-input');
+    if (!box) return;
+    const rest = (box.innerText || '').trim().replace(START, '');
+    box.focus();
+    document.execCommand('selectAll');
+    document.execCommand('insertText', false, start + rest);
+  }
+
+  async function save(u) {
+    const p = await picture(u);
+    if (!p) return;
+    const file = new File([p.blob], `picture-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.${p.blob.type.includes('png') ? 'png' : 'jpg'}`, { type: p.blob.type });
+    // phones: into the photo app; a download would end up in "Files"
+    if (window.matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = el('a');
+    a.href = p.url;
+    a.download = file.name;
+    a.click();
+  }
+
+  function thumb(u, label, current, on) {
+    const w = words(), b = button('uxThumb', undefined, on);
+    b.title = current ? w.newest : w.from;
+    b.setAttribute('aria-label', `${label}: ${b.title}`);
+    if (current) b.setAttribute('aria-current', 'true');
+    const i = el('img');
+    i.alt = '';
+    picture(u).then((p) => { if (p) i.src = p.url; else b.dataset.uxGone = ''; });
+    b.append(i, el('span', null, label));
+    return b;
+  }
+
+  let shown = { key: '', busy: false, failed: 0 };
+  async function strip() {
+    const id = location.pathname.match(/^\/c\/([\w-]+)/)?.[1];
+    const last = answers().filter((m) => picturesIn(m).length).pop();
+    const all = document.querySelectorAll('[data-ux-pictures]');
+    if (!id || !last) { all.forEach((x) => x.remove()); shown.key = ''; return; }
+    const key = `${id} ${last.id} ${picturesIn(last).length} ${words() === WORDS.de}`;
+    if (shown.busy || Date.now() - shown.failed < 10000 || (shown.key === key && last.querySelector('[data-ux-pictures]'))) return;
+    shown.busy = true;
+    try {
+      const r = await fetch(`/api/v1/chats/${id}`, { headers: { Authorization: `Bearer ${localStorage.token}` } });
+      const v = versionsOf(r.ok ? await r.json() : null), n = v.made.length;
+      if (!n) shown.failed = Date.now();
+      if (!n || !last.isConnected || !location.pathname.includes(id)) return;
+      const w = words(), bar = el('div', 'uxPictures');
+      if (n + (v.original ? 1 : 0) > 1) {
+        const s = el('div', 'uxStrip');
+        s.setAttribute('role', 'group');
+        s.setAttribute('aria-label', w.versions);
+        if (v.original) s.append(thumb(v.original, w.original, false, () => say(w.first)));
+        v.made.forEach((u, i) => s.append(thumb(u, String(i + 1), i === n - 1, i === n - 1 ? () => picturesIn(last).pop()?.click() : () => say(w.back(n - 1 - i)))));
+        bar.append(s);
+      }
+      const acts = el('div', 'uxActs');
+      acts.append(button('uxChange', w.change, () => document.querySelector('#chat-input')?.focus()), button('uxSave', w.save, () => save(v.made[n - 1])));
+      bar.append(acts);
+      document.querySelectorAll('[data-ux-pictures]').forEach((x) => x.remove());
+      last.querySelector('#response-content-container').before(bar);
+      const s = bar.querySelector('[data-ux-strip]');
+      if (s) s.scrollLeft = s.scrollWidth;
+      atEnd();
+      shown.key = key;
+    } catch (e) {
+      shown.failed = Date.now(); // the picture itself is still there
+    } finally {
+      shown.busy = false;
+    }
+  }
+
+  // Minutes until a clock time in Zurich (the server writes its own time)
+  function minutesTo(h, m) {
+    const [a, b] = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Zurich' }).split(':').map(Number);
+    const d = (h * 60 + m - a * 60 - b + 1440) % 1440;
+    return d > 720 ? 0 : d;
+  }
+
+  const begun = new Map();
+  function card(m) {
+    const line = m.querySelector('.status-description'), text = line?.querySelector('.shimmer') ? line.textContent.trim() : '';
+    const time = text.match(PAINTING);
+    let c = m.querySelector('[data-ux-card]');
+    line?.closest('div.w-full.flex-col')?.toggleAttribute('data-ux-hide', Boolean(time) || (picturesIn(m).length > 0 && !line.querySelector('.shimmer')));
+    if (!time) { c?.remove(); return; }
+    const de = /fertig etwa um/.test(text), w = WORDS[de ? 'de' : 'en'], step = text.match(STEP);
+    const left = minutesTo(Number(time[1]), Number(time[2]));
+    const b = begun.get(m.id) || { at: Date.now(), done: 0 };
+    begun.set(m.id, b);
+    const gone = (Date.now() - b.at) / 6e4;
+    // never backwards, never full before it is
+    b.done = Math.max(b.done, Math.min(0.95, step ? (Number(step[1]) - 1) / Number(step[2]) : 0, 0.95), Math.min(0.95, gone / Math.max(0.5, gone + left)));
+    if (!c) {
+      c = el('div', 'uxCard');
+      const bar = el('div', 'uxBar');
+      bar.setAttribute('role', 'progressbar');
+      bar.append(el('i'));
+      c.append(el('div', 'uxTitle'), bar, el('div', 'uxLeft'));
+      m.querySelector('#response-content-container').before(c);
+    }
+    const title = text.split(/\s*\((?:step|Schritt) |, (?:ready|fertig) /)[0], set = (q, t) => { const e = c.querySelector(q); if (e.textContent !== t) e.textContent = t; };
+    set('[data-ux-title]', step ? `${title} · ${de ? 'Schritt' : 'step'} ${step[1]} ${de ? 'von' : 'of'} ${step[2]}` : title);
+    set('[data-ux-left]', `${time[0]}, ${left ? w.left(left) : w.soon}`);
+    const bar = c.querySelector('[data-ux-bar]'), pct = Math.round(b.done * 100);
+    bar.setAttribute('aria-valuenow', String(pct));
+    bar.setAttribute('aria-label', title);
+    bar.firstChild.style.width = `${Math.max(4, pct)}%`;
+  }
+
+  // Tool and speed line behind ⓘ
+  function details(m) {
+    const box = m.querySelector('#response-content-container');
+    for (const t of box.querySelectorAll('div.py-0\\.5')) if (OWN_TOOLS.test(t.textContent)) t.setAttribute('data-ux-tech', '');
+    for (const e of box.querySelectorAll('p > em:only-child')) {
+      if (!e.textContent.startsWith('⏱')) continue;
+      e.parentElement.setAttribute('data-ux-tech', '');
+      const line = e.parentElement.previousElementSibling;
+      if (line?.tagName === 'HR') line.setAttribute('data-ux-tech', '');
+    }
+    const row = m.querySelector('.buttons:has(.copy-response-button)');
+    if (!row || !box.querySelector('[data-ux-tech]') || row.querySelector('[data-ux-info]')) return;
+    const b = button('uxInfo', 'ⓘ', () => b.setAttribute('aria-pressed', String(m.toggleAttribute('data-ux-details'))));
+    b.dataset.uxDots = '';
+    b.className = row.querySelector('.copy-response-button').className.replace('copy-response-button', '').trim();
+    b.title = words().info;
+    b.setAttribute('aria-label', words().info);
+    b.setAttribute('aria-pressed', String(m.hasAttribute('data-ux-details')));
+    row.insertBefore(b, [...row.children].find((c) => c.querySelector('time')) || null);
+  }
+
+  // A chat opens at its newest picture and stays there while pictures load, until the person scrolls
+  let stay = '';
+  const letGo = () => { stay = ''; };
+  for (const e of ['wheel', 'touchmove', 'mousedown']) document.addEventListener(e, (x) => { if (x.target.closest?.('#messages-container')) letGo(); }, { capture: true, passive: true });
+  document.addEventListener('keydown', (e) => { if (['PageUp', 'ArrowUp', 'Home'].includes(e.key)) letGo(); }, true);
+  const atEnd = () => {
+    const box = document.querySelector('#messages-container');
+    if (box && stay && stay === location.pathname) box.scrollTop = box.scrollHeight;
+  };
+  document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG') atEnd(); }, true);
+  let path = '';
+  function opened() {
+    if (location.pathname === path) return;
+    path = location.pathname;
+    stay = path.startsWith('/c/') && !/message/i.test(location.search + location.hash) ? path : '';
+  }
+
+  function look() {
+    opened();
+    const box = document.querySelector('#messages-container');
+    // sending a message brings one back to the end
+    if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 40) stay = location.pathname;
+    const all = answers();
+    all.forEach(details);
+    all.forEach((m, i) => { if (i === all.length - 1 || m.querySelector('[data-ux-card]') || picturesIn(m).length) card(m); });
+    strip();
+    atEnd();
+  }
+
+  let due = 0;
+  const later = () => { if (!due) due = setTimeout(() => { due = 0; look(); }, 200); };
+  new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  setInterval(() => { if (document.querySelector('[data-ux-card]')) look(); }, 5000);
+  later();
+})();
