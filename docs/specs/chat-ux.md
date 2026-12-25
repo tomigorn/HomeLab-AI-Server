@@ -90,6 +90,9 @@ Same Open WebUI, own parts in `loader.js` and `custom.css`; without them everyth
 | Change something, Save | below the strip; phones get the share menu | same |
 | Technology | tool name, model and speed behind ⓘ, in every answer | same |
 
+| Help | entry in the side menu, opens the guide in the wiki (`ai/guide.md`: first question, pictures, entries, VS Code) | same, 38 checks |
+| Names | Assistant, Uncensored, 🎨 Uncensored (owner only): told apart within the 13 characters a phone shows | `test_chat_models.py` |
+
 Tried for real: red hat → wall light blue → tap on "original" → straw hat: painted from the original each time as wished, 137 to 146 s.
 
 Not chosen: B (own picture page), C (own app).
