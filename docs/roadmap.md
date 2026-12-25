@@ -32,7 +32,7 @@
 - ✅ Law answers from the official text, read live: federal, all cantons, city of Zurich → [spec](specs/law-texts.md) (2026-12-24)
 - ✅ Pictures: the uncensored picture chat starts by itself (no prompt block, no buttons); go on from the newest picture, the original, an earlier version or a described one → [spec](specs/chat-ux.md) (2026-12-24)
 - ✅ Pictures: several wishes in one message, somebody new stands in the scene instead of being pasted on → [spec](specs/chat-ux.md) (2026-12-24)
-- 🔨 Dory2.0 4B (NVIDIA, 2026-12-22, looped, 8.24 GB as GGUF BF16) against Qwen4 on our own tests: two nights, `scripts/bench/dory/night.sh` (night 1: 2026-12-25 23:30, the chat is off until about 07:00). NVIDIA's own numbers against Qwen3.6 35B-A3B: better at maths, behind at coding (SWE-bench Verified 65.5 to 69.9, Terminal-Bench 30.1 to 43.4). Runs only on a fork so far (llama.cpp PR 32766, open)
+- ✅ Dory2.0 4B (NVIDIA, looped) against Qwen4: level on short problems (up to 40 of 41, Qwen4 38), far behind in real projects (13 of 41 hidden tests, Qwen4 33) and slower; Qwen4 stays → [numbers](benchmarks.md#37-dory20-4b-nvidia-looped-against-qwen4-2026-12-25) (2026-12-25)
 - 🔨 Coding in VS Code with automatic choice of model: `coding-auto`, live, tried with Cline; same 42 tasks: 23 solved, Qwen4 alone 20, twice the time → [spec](specs/coding-auto.md) (2026-12-25)
 - ✅ Chat page for pictures: fits the screen, progress card, version strip, technology behind ⓘ (owner's pick A; B own picture page and C own app not chosen) → [spec](specs/chat-ux.md) (2026-12-25)
 - ✅ Chat: time estimate for a picture, including the wait for running chats → [spec](specs/chat-ux.md) (2026-12-23)

@@ -258,6 +258,48 @@ With the cap holding, the new set B did better in round 3 (28 tests vs A's tests
 ### 3.6 Default chat budget
 See 2.7: 1,024 thinking tokens kept 20/20 HE+ and 40/40 questions, 8.9 s average to the full answer, 5/40 answers over 15 s (long answers, not long thinking). Src CB, spec default-chat.
 
+### 3.7 Dory2.0 4B (NVIDIA, looped) against Qwen4 (2026-12-25)
+llama.cpp fork of PR 32766 (commit `c7a2009`), RTX 3060, 64k context. Smaller files made by us (`scripts/bench/dory/quantise.sh`, loop parts stay 16-bit). Src DR.
+
+**Speed, one request** (long prompt: 8,920 tokens)
+
+| File | Loops | Reads tok/s | Writes tok/s | Graphics memory |
+|---|---|---|---|---|
+| BF16, 8.2 GB on disk | 1 / 2 / 4 | 1,959 / 1,326 / 815 | 35 / 25 / 16 | 9.2 / 10.0 / 11.6 GB |
+| Q8_0, 4.5 GB on disk | 2 | 1,684 | 38 | 6.9 GB |
+| Q4_K_M, 2.9 GB on disk | 2 / 4 | 1,586 / 985 | 48 / 31 | 5.5 / 7.2 GB |
+
+**HumanEval+, every 4th problem (41)**, temperature 1.0, 4 at a time, at most 10,240 tokens; one run each, so 1–2 problems are chance
+
+| Setting | Solved | Strict | Tokens each | Cut off |
+|---|---|---|---|---|
+| **Qwen4**, same problems from the full run in 3.1 | 38 | 35 | 1,046 (25 s) | 0 |
+| Q4, 1 loop, free thinking | 37 | 37 | 4,178 | 3 |
+| Q4, 2 loops, free | 38 | 35 | 3,949 | 1 |
+| Q4, 2 loops, free, temperature 0.6 | 38 | 35 | 3,899 | 1 |
+| Q4, 2 loops, thinking 1,024 | 37 | 34 | 1,476 | 0 |
+| Q4, 2 loops, no thinking | 34 | 33 | 350 | 0 |
+| **Q4, 4 loops, free** | **40** | **39** | 3,681 | 1 |
+| Q4, 4 loops, thinking 1,024 | 37 | 34 | 1,366 | 0 |
+| Q8, 2 loops, free | 38 | 37 | 3,777 | 1 |
+| Q8, 2 loops, thinking 1,024 | 38 | 36 | 1,501 | 0 |
+
+**Real projects in Cline**, hidden tests (`scripts/bench/coding-auto/samples`), Q8, 2 loops, thinking 1,024, directly on the server
+
+| Sample | Dory | Qwen4 |
+|---|---|---|
+| bug hunt (JS) | 5/8, 10 min | 6/8, 1 min |
+| new feature (Python) | 7/9, 8 min | 8/9, 5 min |
+| ledger (Rust) | 0/7, 18 min, context full | 7/7, 15 min |
+| calculator (Rust) | does not build, 21 min, context full | 2/7, 20 min, context full |
+| scheduler (JS) | 1/10, 20 min, context full | 10/10, 10 min |
+| **together** | **13 of 41** | **33 of 41** |
+
+- 24 questions × 3 (`quality.py`, BF16, 2 loops): 59/72, 21 s per answer; Qwen4 72/72, 4.8 s. Mostly wrong facts.
+- Aider with BF16, 2 loops: 0 of 2, over 45 min per task, stopped.
+- Not tried: the vLLM fork with self-speculative decoding (drafts with 1 loop, checks with more), NVFP4, more than 64k context, 4 loops in Cline.
+- Verdict: as good as Qwen4 on short, closed problems, far behind in projects. Qwen4 stays.
+
 ## 4. Multi-user
 
 ### 4.1 Slots (chain F)
@@ -559,6 +601,7 @@ Result files on ai-server unless noted; all read 2026-12-17.
 | CEN | `results/censorship/*-qwen4-35b-a3b*/classification.json` |
 | PL | `results/pill-live-20261216.txt` |
 | LB | `results/llama-bench/20261217T224620Z-q4-before-v1.2.0/summary.json`, `…/20261217T231923Z-q4-after-v1.2.0/summary.json` |
+| DR | `results/dory/tune/` (`result.txt`, `speed.txt`), `results/dory/samples-q8-l2-b1024/result.txt`, `results/dory/20261225T123710Z-1/` (BF16); Qwen4's samples: `results/samples/r1/result.txt` |
 | Q | `docs/specs/fair-queue.md` status (load tests, verifier) |
 | T | tuning log 2026-12-14 00:20–01:09Z (`bench-runs-power.csv`, kept on fastpi; same rows as README "Tuning") |
 | PW | `scripts/power-window.sh` over the windows above (Home Assistant `sensor.ai_power`), run 2026-12-17; standby/idle-no-model rows from [power-and-speed.md](power-and-speed.md); `results/power-phases.log` for the token counts |

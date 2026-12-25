@@ -5,7 +5,7 @@ RUN git clone --filter=blob:none --branch nemotron-academia https://github.com/s
 # libcuda belongs to the driver and is only there when it runs, hence allow-shlib-undefined
 RUN --mount=type=cache,target=/build cd /src && cmake -S . -B /build -G Ninja -DCMAKE_EXE_LINKER_FLAGS=-Wl,--allow-shlib-undefined -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=ON -DGGML_CUDA_GRAPHS=ON -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DCMAKE_CUDA_ARCHITECTURES=86 \
     -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_APP=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF \
- && nice cmake --build /build --target llama-server --parallel 24 && cp -r /build/bin /out
+ && nice cmake --build /build --target llama-server llama-quantize --parallel 24 && cp -r /build/bin /out
 
 FROM nvidia/cuda:12.8.1-runtime-ubuntu24.04
 RUN apt-get update && apt-get install -y --no-install-recommends curl libgomp1 libssl3t64 && rm -rf /var/lib/apt/lists/*
