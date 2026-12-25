@@ -79,6 +79,21 @@ All people in the tests are invented.
 | Other clothes for one of several people | ✅ stays inside the outline; a miss is painted again |
 | Shelves, mug removed, laptop from the web into a photo from before | ✅ |
 
+### The page (owner's pick A on the options page, 2026-12-25)
+Same Open WebUI, own parts in `loader.js` and `custom.css`; without them everything is shown as before.
+
+| Part | What | Checked by |
+|---|---|---|
+| Picture | fits between the top and the message box, a tap enlarges it; a chat opens at its newest picture | `scripts/bench/chat-page/run.sh`: 34 checks, computer and phone, light and dark, EN and DE; the login only goes to this server |
+| While painting | card with step, bar and time left instead of one line | same; real painting: `LIVE=1 run.sh` |
+| Versions | strip with the original and every version; a tap writes "Take the picture 2 versions back and …" into the message box, the person finishes the sentence | `test_the_words_of_the_version_strip_are_understood` (the tool knows these words) |
+| Change something, Save | below the strip; phones get the share menu | same |
+| Technology | tool name, model and speed behind ⓘ, in every answer | same |
+
+Tried for real: red hat → wall light blue → tap on "original" → straw hat: painted from the original each time as wished, 137 to 146 s.
+
+Not chosen: B (own picture page), C (own app).
+
 ### Several wishes at once, somebody new in the picture (2026-12-24)
 Reported by the owner: other clothes and a hugging cartoon character in one message, only the character came.
 
