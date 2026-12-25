@@ -15,7 +15,7 @@ const check = (name, ok, more = "") => { checks.push(ok); console.log(`${ok ? "o
   const open = async (options) => {
     const ctx = await browser.newContext(options);
     await ctx.addCookies([{ name: "token", value: process.env.TOKEN, url: HOST }]);
-    await ctx.addInitScript((t) => localStorage.setItem("token", t), process.env.TOKEN);
+    await ctx.addInitScript((t) => { localStorage.setItem("token", t); localStorage.setItem("sidebar", "true"); }, process.env.TOKEN);
     for (const [name, type] of [["loader.js", "text/javascript"], ["custom.css", "text/css"]]) await ctx.route(`**/static/${name}*`, (r) => r.fulfill({ contentType: type, body: fs.readFileSync(path.join(HERE, name), "utf8") }));
     const page = await ctx.newPage();
     page.on("pageerror", (e) => check("no script error", false, String(e).slice(0, 160)));

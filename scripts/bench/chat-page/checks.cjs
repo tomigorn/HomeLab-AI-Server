@@ -23,6 +23,17 @@ module.exports = async ({ page, open, show, ids, check, devices, OUT, HOST }) =>
   };
 
   await looks(page, "computer");
+  const help = async (p, name, label) => {
+    const l = p.locator("#sidebar [data-ux-help] a");
+    check(`${name}: one help entry in the menu`, (await l.count()) === 1 && (await seen(l)) && (await l.innerText()).trim() === label, await l.innerText().catch(() => "none"));
+    check(`${name}: it opens the guide in a new tab`, (await l.getAttribute("href").catch(() => "")) === "https://wiki.holy-grail.ch/ai/guide/" && (await l.getAttribute("target")) === "_blank" && /noopener/.test(await l.getAttribute("rel")));
+    await p.screenshot({ path: `${OUT}/${name}-menu.png` });
+  };
+  await help(page, "computer", "Help");
+  await page.locator("#model-selector-model-button, [id^=model-selector]").first().click();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${OUT}/computer-names.png` });
+  await page.keyboard.press("Escape");
   const top = () => page.locator("#messages-container").evaluate((b) => b.scrollTop);
   await page.mouse.move(640, 400);
   await page.mouse.wheel(0, -700);
@@ -83,6 +94,11 @@ module.exports = async ({ page, open, show, ids, check, devices, OUT, HOST }) =>
   const phone = await open({ ...devices["iPhone 13"], defaultBrowserType: undefined, colorScheme: "dark" });
   await phone.addInitScript(() => { localStorage.setItem("theme", "dark"); localStorage.setItem("locale", "de-DE"); });
   await looks(phone, "phone");
+  await phone.locator("#sidebar-toggle-button").first().click();
+  await phone.waitForTimeout(900);
+  await help(phone, "phone", "Hilfe");
+  await phone.mouse.click(370, 400);
+  await phone.waitForTimeout(900);
   await phone.locator("[data-ux-strip] button").nth(2).click();
   const german = (await phone.locator("#chat-input").innerText()).trim();
   check("phone: German words", /1 Version zurück/.test(german), german);

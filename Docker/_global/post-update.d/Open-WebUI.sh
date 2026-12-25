@@ -82,7 +82,7 @@ PY
     check "calm.$mark" '^[1-9][0-9]*$' "$(docker exec open-webui grep -rlF -- "$mark" $B 2>/dev/null | grep -vc '\.map$')"
   done
   # pictures in the chat (card, version strip, details): what loader.js looks for; missing = Open WebUI's own look. Whole look: scripts/bench/chat-page/run.sh
-  for mark in status-description shimmer response-content-container messages-container; do
+  for mark in status-description shimmer response-content-container messages-container pinned-menu-items-list; do
     check "page.$mark" '^[1-9][0-9]*$' "$(docker exec open-webui grep -rlF -- "$mark" $B 2>/dev/null | grep -vc '\.map$')"
   done
   check picker.set-default-class '^[1-9][0-9]*$' "$(docker exec open-webui grep -rlE 'text-\[0\.65rem\][^"]*underline-offset-2' $B 2>/dev/null | grep -vc '\.map$')"

@@ -543,3 +543,50 @@
   setInterval(() => { if (document.querySelector('[data-ux-card]')) look(); }, 5000);
   later();
 })();
+
+// "Help" in the side menu, below the entries of Open WebUI: the guide in the wiki (same login). Looks like the entry above it because it uses its classes.
+(() => {
+  if (window.__helpEntry) return;
+  window.__helpEntry = true;
+
+  const GUIDE = 'https://wiki.holy-grail.ch/ai/guide/';
+  const SVG = 'http://www.w3.org/2000/svg';
+
+  function icon() {
+    const s = document.createElementNS(SVG, 'svg');
+    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', class: 'size-4', 'aria-hidden': 'true' })) s.setAttribute(k, v);
+    for (const d of ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.8', 'M12 16.6v.1']) {
+      const p = document.createElementNS(SVG, 'path');
+      p.setAttribute('d', d);
+      s.append(p);
+    }
+    return s;
+  }
+
+  function put() {
+    const list = document.querySelector('#sidebar #pinned-menu-items-list');
+    const like = list?.querySelector('[data-id="newChat"]'), link = like?.querySelector('a');
+    if (!link || list.parentElement.querySelector('[data-ux-help]')) return;
+    const text = /^de/.test(localStorage.locale || document.documentElement.lang || navigator.language || '') ? 'Hilfe' : 'Help';
+    const box = document.createElement('div'), a = document.createElement('a'), pic = document.createElement('div'), word = document.createElement('div');
+    box.dataset.uxHelp = '';
+    box.className = like.className;
+    a.className = link.className;
+    a.href = GUIDE;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.draggable = false;
+    pic.className = link.children[0]?.className || '';
+    word.className = link.querySelector('div > div')?.className || '';
+    word.textContent = text;
+    pic.append(icon());
+    a.append(pic, word);
+    box.append(a);
+    list.after(box);
+  }
+
+  let due = 0;
+  const later = () => { if (!due) due = setTimeout(() => { due = 0; put(); }, 200); };
+  new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
+  later();
+})();
