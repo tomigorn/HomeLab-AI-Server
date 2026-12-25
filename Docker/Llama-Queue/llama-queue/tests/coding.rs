@@ -28,6 +28,8 @@ struct Fake {
     planner_down: bool,
     /// The builder's next answers want to write a file.
     writes: bool,
+    /// The builder's next answers report the end with this tool ("" = in plain words).
+    ends: Option<&'static str>,
     asked: Vec<Value>,
 }
 
@@ -37,6 +39,14 @@ fn answer(v: &Value, f: &Fake) -> Value {
     }
     if v["max_tokens"] == coding::SORT_TOKENS {
         return json!({"choices": [{"message": {"role": "assistant", "content": format!("{{\"level\": \"{}\"}}", f.level)}}]});
+    }
+    if let Some(tool) = f.ends {
+        let review = v["messages"].to_string().contains("Do not believe it");
+        return match (review, tool) {
+            (true, _) => json!({"choices": [{"message": {"role": "assistant", "content": "CHECKING", "tool_calls": [{"index": 0, "id": "9", "type": "function", "function": {"name": "run_commands", "arguments": "{}"}}]}, "finish_reason": "tool_calls"}]}),
+            (false, "") => json!({"choices": [{"message": {"role": "assistant", "content": "ALL DONE."}, "finish_reason": "stop"}]}),
+            (false, t) => json!({"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"index": 0, "id": "8", "type": "function", "function": {"name": t, "arguments": "{\"report\":\"MY REPORT\"}"}}]}, "finish_reason": "tool_calls"}]}),
+        };
     }
     let planned = v["messages"].to_string().contains("PLAN-STEP");
     if f.writes && !planned && v["tools"].is_array() {
@@ -68,7 +78,7 @@ async fn fake_llama(state: Arc<Mutex<Fake>>) -> SocketAddr {
                             return Ok(r);
                         }
                         let a = answer(&v, &f);
-                        let body = if v["stream"] == true { format!("data: {}\n\ndata: [DONE]\n\n", json!({"choices": [{"index": 0, "delta": a["choices"][0]["message"]}]})) } else { a.to_string() };
+                        let body = if v["stream"] == true { format!("data: {}\n\n", json!({"choices": [{"index": 0, "delta": a["choices"][0]["message"], "finish_reason": null}]})) + &format!("data: {}\n\ndata: [DONE]\n\n", json!({"choices": [{"index": 0, "delta": {}, "finish_reason": a["choices"][0]["finish_reason"]}]})) } else { a.to_string() };
                         Ok(Response::new(Full::new(Bytes::from(body))))
                     }
                 });
@@ -80,7 +90,7 @@ async fn fake_llama(state: Arc<Mutex<Fake>>) -> SocketAddr {
 }
 
 async fn start(level: &'static str) -> (SocketAddr, Arc<Mutex<Fake>>) {
-    let fake = Arc::new(Mutex::new(Fake { level, planner_down: false, writes: false, asked: vec![] }));
+    let fake = Arc::new(Mutex::new(Fake { level, planner_down: false, writes: false, ends: None, asked: vec![] }));
     let up = fake_llama(fake.clone()).await;
     let s = Settings {
         upstream: format!("http://{up}"),
@@ -93,7 +103,7 @@ async fn start(level: &'static str) -> (SocketAddr, Arc<Mutex<Fake>>) {
         current: Some("builder".into()),
         comfy: None,
         image_rules: llama_queue::imageblock::Source::Fixed(None),
-        coding: Some(coding::Config { builder: "builder".into(), planner: "planner".into(), ..Default::default() }),
+        coding: Some(coding::Config { builder: "builder".into(), planner: "planner".into(), rounds: 1, ..Default::default() }),
     };
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
@@ -217,6 +227,86 @@ async fn streaming_says_the_way_first_and_passes_the_answer_on() {
     let (note, text) = (out.find("Hard task").unwrap(), out.find("ANSWER").unwrap());
     assert!(note < text && out.contains("[DONE]") && !out.contains("replace_in_file"), "{out}");
     assert_eq!(models(&f), ["sort", "builder", "planner", "builder"]);
+}
+
+/// A task in which a file was changed and which now waits for the next step.
+fn changed(more: &[Value]) -> Value {
+    let mut m = vec![json!({"role": "system", "content": "SYS"}), json!({"role": "user", "content": "THE TASK"}), json!({"role": "assistant", "content": "OLD THOUGHTS", "tool_calls": [{"id": "1", "type": "function", "function": {"name": "editor", "arguments": "{}"}}]}), json!({"role": "tool", "tool_call_id": "1", "content": "ok"})];
+    m.extend_from_slice(more);
+    json!(m)
+}
+
+#[tokio::test]
+async fn done_is_checked_once_with_fresh_eyes() {
+    for live in [false, true] {
+        for tool in ["submit_and_exit", "attempt_completion", ""] {
+            let (a, f) = start("normal").await;
+            f.lock().unwrap().ends = Some(tool);
+            let mut v = task(changed(&[]), true);
+            v["stream"] = json!(live);
+            let out = ask(a, v).await;
+            assert!(out.contains("CHECKING") && out.contains("run_commands") && !out.contains("submit_and_exit") && !out.contains("attempt_completion"), "{live} {tool}: {out}");
+            assert!(out.contains("checks the result"), "says so: {out}");
+            assert_eq!(out.matches("[DONE]").count(), usize::from(live), "{out}");
+            assert_eq!(out.matches("\"finish_reason\":\"").count(), 1, "one end only: {out}");
+            {
+                let g = f.lock().unwrap();
+                let m = g.asked.last().unwrap()["messages"].to_string();
+                assert!(m.contains("SYS") && m.contains("THE TASK") && m.contains(if tool.is_empty() { "ALL DONE" } else { "MY REPORT" }) && !m.contains("OLD THOUGHTS"), "{m}");
+            }
+            // the check goes on: its own steps are sent along, the old ones still not
+            let step = [json!({"role": "assistant", "content": "CHECKING", "tool_calls": [{"id": "9", "type": "function", "function": {"name": "run_commands", "arguments": "{}"}}]}), json!({"role": "tool", "tool_call_id": "9", "content": "RESULT"})];
+            ask(a, task(changed(&step), true)).await;
+            {
+                let g = f.lock().unwrap();
+                let m = g.asked.last().unwrap()["messages"].to_string();
+                assert!(m.contains("Do not believe it") && m.contains("RESULT") && !m.contains("OLD THOUGHTS"), "{m}");
+            }
+            // a new wish of the person: the whole conversation again
+            let mut more = step.to_vec();
+            more.extend([json!({"role": "assistant", "content": "finished"}), json!({"role": "user", "content": "NOW ALSO THIS"})]);
+            f.lock().unwrap().ends = None;
+            ask(a, task(changed(&more), true)).await;
+            let g = f.lock().unwrap();
+            let m = g.asked.last().unwrap()["messages"].to_string();
+            assert!(m.contains("OLD THOUGHTS") && m.contains("NOW ALSO THIS") && !m.contains("Do not believe it"), "{m}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_second_end_is_let_through() {
+    let (a, f) = start("normal").await;
+    f.lock().unwrap().ends = Some("submit_and_exit");
+    ask(a, task(changed(&[]), true)).await;
+    let step = [json!({"role": "assistant", "content": "fine", "tool_calls": [{"id": "9", "type": "function", "function": {"name": "run_commands", "arguments": "{}"}}]}), json!({"role": "tool", "tool_call_id": "9", "content": "RESULT"})];
+    // the fake answers the check with run_commands; count what reaches it instead
+    let before = f.lock().unwrap().asked.len();
+    ask(a, task(changed(&step), true)).await;
+    assert_eq!(f.lock().unwrap().asked.len(), before + 1, "no second check");
+}
+
+#[tokio::test]
+async fn nothing_to_check_without_a_change_or_when_it_asks_back() {
+    let (a, f) = start("normal").await;
+    f.lock().unwrap().ends = Some("");
+    let out = ask(a, task(json!([{"role": "user", "content": "what does this do"}]), true)).await;
+    assert!(out.contains("ALL DONE") && !out.contains("CHECKING"), "{out}");
+    let out = ask(a, task(json!([{"role": "user", "content": "no tools here"}]), false)).await;
+    assert!(out.contains("ALL DONE") && !out.contains("CHECKING"), "{out}");
+}
+
+#[tokio::test]
+async fn the_builder_knows_the_limit_of_the_editor() {
+    let (a, f) = start("normal").await;
+    let mut v = task(json!([{"role": "user", "content": "x"}]), true);
+    ask(a, v.clone()).await;
+    v["tools"] = json!([{"type": "function", "function": {"name": "editor"}}]);
+    v["messages"][0]["content"] = json!("y");
+    ask(a, v).await;
+    let g = f.lock().unwrap();
+    let said: Vec<bool> = g.asked.iter().filter(|r| r["max_tokens"] != coding::SORT_TOKENS).map(|r| r["messages"].to_string().contains("6000 characters")).collect();
+    assert_eq!(said, [false, true]);
 }
 
 #[tokio::test]

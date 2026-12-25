@@ -74,7 +74,7 @@ fn settings() -> Result<Settings, String> {
 fn coding() -> Result<Option<Coding>, String> {
     let d = Coding::default();
     let (builder, planner) = (env("CODING_BUILDER", &d.builder), env("CODING_PLANNER", &d.planner));
-    Ok((!planner.is_empty()).then_some(Coding { builder, planner, quiet_s: num("CODING_QUIET_S", d.quiet_s)?, ..d }))
+    Ok((!planner.is_empty()).then_some(Coding { builder, planner, quiet_s: num("CODING_QUIET_S", d.quiet_s)?, rounds: num("CODING_ROUNDS", f64::from(d.rounds))? as u8, ..d }))
 }
 
 fn rules_path() -> String {

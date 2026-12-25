@@ -53,7 +53,9 @@ aider() { # <loops> <minutes>
 case $night in
   smoke) for l in 1 2 4; do serve $l && speed $l; done ;;
   1)
-    for l in 1 4 2; do serve $l && speed $l; done
+    for l in 1 4; do serve $l && speed $l; done
+    serve 2 || exit 1
+    speed 2
     python3 "$bench/chat-compare/quality.py" - "$url" dory2 | tee "$out/quality.txt"
     aider 2 $(($(left) * 6 / 10))
     SAMPLE_API=http://dory:8080/v1 SAMPLE_MODEL=dory2 timeout "$(left)m" bash "$bench/coding-auto/samples.sh" "$out/samples" auto ;;
