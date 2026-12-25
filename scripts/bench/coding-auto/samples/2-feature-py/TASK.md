@@ -1,0 +1,3 @@
+Add a second command to this expense tool: `python3 -m spend report FILE --by {category,month} [--min AMOUNT]`.
+
+It prints one line per group, `name<TAB>total`, totals with two decimals, sorted by total from high to low, equal totals by name. `--min` leaves out groups whose total is below AMOUNT. The last line is always `TOTAL<TAB>sum` over all rows of the file, also with `--min`. Months look like `2026-03`. An empty file (only the header) prints just the TOTAL line. A broken row (wrong date or amount) stops with exit code 2 and `line N: ...` on stderr, N being the line in the file, and prints nothing on stdout. Amounts must add up exactly, no float errors. Add tests and describe the command in the README. Tests: `python3 -m unittest`.

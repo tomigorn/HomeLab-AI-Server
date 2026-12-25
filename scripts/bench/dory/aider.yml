@@ -1,0 +1,10 @@
+# Same limits as run A-budget of Qwen4 (8k thinking); temperature and top_p of NVIDIA's model card come from the server
+- name: openai/dory2
+  edit_format: diff
+  use_temperature: false
+  extra_params:
+    timeout: 1800
+    max_tokens: 16384
+    extra_body:
+      reasoning_budget_tokens: 8192
+      reasoning_budget_message: "\n\nConsidering the limited time, I have to give the solution based on the thinking so far now.\n"

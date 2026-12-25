@@ -1,0 +1,5 @@
+Finish this Rust library. `parse` in src/parse.rs and `Ledger` in src/ledger.rs are only stubs; the types in src/lib.rs stay as they are.
+
+A ledger file has one entry per line: `YYYY-MM-DD FROM -> TO AMOUNT [# comment]`. Account names are letters, digits, `-` and `_`. AMOUNT is positive with at most two decimals (`12`, `12.5`, `12.50`). Blank lines and lines starting with `#` are ignored. `parse` returns all entries, or the first error with its line number (starting at 1). A date must exist in the calendar.
+
+`Ledger::apply` moves the money of all entries in order of their date, entries of the same day in file order. Accounts start at 0 and may not go below 0, except accounts whose name starts with `bank`. If an entry would do that, nothing of the whole call is applied and `Error::Overdrawn` names the account and the line. `balance` gives 0 for unknown accounts, `accounts` all accounts ever used, sorted by name. No crates, no unsafe, no float. Add tests. `cargo test` must pass and `cargo clippy` must be clean.

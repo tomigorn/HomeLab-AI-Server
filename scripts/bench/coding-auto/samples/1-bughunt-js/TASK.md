@@ -1,0 +1,1 @@
+Users report that the session cache sometimes returns a session that has already expired, and that a session somebody just used is thrown out when the cache is full although older ones are still there. Find the causes and fix them. Do not change the public functions or their arguments. Run `npm test`.
