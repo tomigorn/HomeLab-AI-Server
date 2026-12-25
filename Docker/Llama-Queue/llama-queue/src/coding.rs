@@ -313,7 +313,10 @@ impl Job {
     async fn plan(&self) -> Option<Arc<str>> {
         let v = json!({"model": self.cfg.planner, "messages": [{"role": "system", "content": PLANNER}, {"role": "user", "content": transcript(&self.body)}], "max_tokens": PLAN_THINKS + PLAN_WRITES, "temperature": 0.3, "reasoning_budget_tokens": PLAN_THINKS}); // leak-check: ok
         let class = class::class_of(&self.app.s.rules, IpAddr::from([0, 0, 0, 0]), &self.cfg.planner, None);
-        let ticket = tokio::time::timeout(self.cfg.turn, proxy::admit(&self.app, &self.cfg.planner, self.user, class)).await.ok()??;
+        let Ok(Some(ticket)) = tokio::time::timeout(self.cfg.turn, proxy::admit(&self.app, &self.cfg.planner, self.user, class)).await else {
+            eprintln!("coding: no turn for the planner");
+            return None;
+        };
         let begun = Instant::now();
         let work = async {
             let res = proxy::forward(&self.app, self.request(&v)?, Some(ticket)).await;

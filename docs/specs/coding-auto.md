@@ -1,6 +1,6 @@
 # Coding in VS Code: one entry, the model is chosen automatically
 
-Status: 🔨 live since 2026-12-25 (owner's OK 2026-12-24: 1a, 2a); item 7 is being measured
+Status: 🔨 live since 2026-12-25 (owner's OK 2026-12-24: 1a, 2a); item 7: a small lead, within chance
 
 ## Goal
 In VS Code there is one model, `coding-auto`. It looks at the task, decides whether it is normal or hard, and uses the models the way they measured best. Nobody switches anything by hand.
@@ -50,8 +50,19 @@ The chat ("Assistant"), the picture tools, the models `qwen4-35b-a3b` and `qwen3
 | 4 | ✅ | test with two users |
 | 5 | ✅ | test; seen for real when a plan ran into the time limit |
 | 6 | ✅ | only counts and seconds in the log |
-| 7 | 🔨 | NIGHT |
+| 7 | ⚠️ | solves more, but within chance: table below |
 | 8 | ✅ | `clients/README.md`, wiki "Coding tools" |
+
+Night run 2026-12-25, Aider Polyglot, the same 42 tasks in every column (410 min limit; `scripts/bench/coding-auto/night.sh`):
+| | Solved | At the first try | Per task |
+|---|---|---|---|
+| Qwen4 alone, thinking up to 8k | 20 (48 %) | 3 | 286 s |
+| **`coding-auto`** | **23 (55 %)** | 8 | 579 s |
+| Flash-Next plans every task (run C) | 27 (64 %) | 15 | 855 s |
+
+- `coding-auto` solved 6 tasks that Qwen4 alone did not, and missed 3 that it did: a lead, no proof.
+- 54 plans, median 234 s, longest 271 s, none failed. 64 of 157 requests were sorted as hard.
+- What is left on the table lies in the sorting: exercises that look small count as normal, though a plan would have helped. `#hard` gets the plan by hand.
 
 Found with the real client: Cline puts a reminder behind the task (only the reminder was sorted), and sets no limit for an answer (one ran in a loop for 38,000 tokens; now 16,384 at most). The first plans were 2,300 words with whole functions, 7 to 15 min; now at most 500 words, 4 min.
 

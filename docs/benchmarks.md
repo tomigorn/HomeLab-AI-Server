@@ -191,6 +191,7 @@ Edit format `diff` (architect pairs: `architect` + `editor-diff`), 2 tries, 1 th
 | B | Qwen4 think → Qwen4 no-think | 8k planner | 60/60 | 6.7 % | **43.3 %** (26) | 404.3 | 0 | |
 | C | Flash-Next → Qwen4 no-think | 8k planner | 50/60 (720-min cap) | 34.0 % | **58.0 %** (29/50) | 855.3 | 0 | 173 model loads (planner/editor swap) |
 | D | Laguna S → Qwen4 no-think | 8k planner | 39/60 (stopped by owner) | 15.4 % | **35.9 %** (14/39) | 1045.8 | 0 | 133 model loads |
+| E | `coding-auto`: Qwen4 sorts, hard ones get one Flash-Next plan (2026-12-25) | 8k alone, 3k planner | 42/60 (410-min cap) | 19.0 % | **54.8 %** (23/42); same 42 tasks: A-budget 47.6 %, C 64.3 % | 579 | – | 54 plans, median 234 s → [spec](specs/coding-auto.md) |
 
 Same tasks for every run (computed from the per-task `.aider.results.json`; aider ran them in the same order, so these are the first N tasks):
 
