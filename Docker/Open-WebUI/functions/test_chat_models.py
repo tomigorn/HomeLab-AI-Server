@@ -11,11 +11,13 @@ BUILTIN = {"knowledge": True, "skills": True, "time": True, "web_search": True}
 
 class Meta(unittest.TestCase):
     def test_the_three_names_can_be_told_apart_on_a_phone(self):
+        import assistant
         import image_setup
 
-        names = ["Assistant", chat_models.UNCENSORED_NAME, image_setup.PRESETS["image-uncensored"]["name"]]
-        self.assertEqual(names, ["Assistant", "Uncensored", "🎨 Uncensored"])
-        self.assertEqual(len({n[:12] for n in names}), 3)
+        names = [assistant.NAME, chat_models.UNCENSORED_NAME, image_setup.PRESETS["image-uncensored"]["name"]]
+        self.assertEqual(names, ["Chat", "Uncensored chat", "Uncensored image"])
+        # measured 2026-12-25: 125 px fit on the phone button
+        self.assertTrue(all(len(n) <= 17 for n in names))
         for text in (chat_models.UNCENSORED_DESCRIPTION, image_setup.PRESETS["image-uncensored"]["description"]):
             self.assertIn("Deleted 7 days after the last message unless 📌 Keep", text)
 

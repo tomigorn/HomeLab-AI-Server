@@ -41,8 +41,8 @@ PRESETS = {
 }
 
 MAIN_DESCRIPTION = "The everyday model: quick answers, web search, reads links and pictures. Start here."
-# short: a phone shows about 13 characters at the message box
-UNCENSORED_NAME = "Uncensored"
+# short enough for the button at the message box on a phone
+UNCENSORED_NAME = "Uncensored chat"
 UNCENSORED_DESCRIPTION = "Uncensored chat. Deleted 7 days after the last message unless 📌 Keep."
 NOT_IN_CHAT = {
     "qwen3.8-flash-next": "Not for the chat: the planner of the coding tools, reached through the API.",

@@ -55,7 +55,7 @@ HINT_FN = "image_hint"
 PRESETS = {
     "image": dict(name="🎨 Image", base=MAIN, actions=["image_generate", "image_improve", "image_change"], description="Make or change an image (local, the chat AI pauses meanwhile). Describe it, or upload a photo and say what to change."),
     "image-uncensored": dict(
-        name="🎨 Uncensored",
+        name="Uncensored image",
         base=UNCENSORED,
         actions=["keep_chat", "release_chat"],
         direct=True,

@@ -7,7 +7,7 @@ import sys
 from chat_models import CHAT_BUDGET, DEEP_BUDGET, EVERYONE_READS, MAIN, TOOLS, call, chat_meta, model
 
 PID, TOOL = "assistant", "picture"
-NAME = "Assistant"
+NAME = "Chat"
 DESCRIPTION = "One assistant for everything: questions, texts, web search, links, files. Ask for a picture and it makes one, or upload a photo and say what to change."
 SYSTEM = """You are the house assistant: friendly, direct, brief.
 - Answer in the language of the user's latest message. Start with the answer itself; no preamble, no summary of what you did, no offer lists at the end.
