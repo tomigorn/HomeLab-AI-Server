@@ -291,7 +291,7 @@ llama.cpp fork of PR 32766 (commit `c7a2009`), RTX 3060, 64k context. Smaller fi
 | bug hunt (JS) | 5/8, 10 min | 6/8, 1 min |
 | new feature (Python) | 7/9, 8 min | 8/9, 5 min |
 | ledger (Rust) | 0/7, 18 min, context full | 7/7, 15 min |
-| calculator (Rust) | does not build, 21 min, context full | 2/7, 20 min, context full |
+| calculator (Rust) | does not build, 21 min, context full | 2/7 (the 8th crashed), 20 min, context full |
 | scheduler (JS) | 1/10, 20 min, context full | 10/10, 10 min |
 | **together** | **13 of 41** | **33 of 41** |
 
@@ -315,7 +315,17 @@ Five projects in Cline 3.0.77, hidden tests, way "normal" (Qwen4 alone), one run
 - The gain comes from the long conversation: the calculator was complete before its check began.
 - In four projects the check reports defects it fixed: saving a session again threw out another one, `--min NaN` crashed, amounts beyond the largest number crashed, a timeout was not repeated. Taken from its own reports; the state before the check was not graded.
 - Still wrong before and after: the last second of a session, refunds in the report.
-- The calculator's conversation was shortened 32 times; each time the model reads much of it again.
+- The calculator's conversation was shortened 32 times and about 490,000 tokens were read anew: 12 of the 50 minutes, 38 went into writing. Reason: old thoughts were never left out.
+
+**1.7.1 (2026-12-26):** old thoughts go too, the check only for hard tasks or with `#check`; one run each. The calculator has 8 hidden tests; when one crashes the program, `result.txt` counts only 7
+
+| Sample | Way | Hidden | Time | Remark |
+|---|---|---|---|---|
+| bug hunt | normal | 6/8 | 1 min | no check |
+| bug hunt with `#check` | sorted as hard | **8/8** | 13 min | plan + check |
+| new feature | hard | **9/9** | 13 min | plan + check |
+| new feature with `#check` (1.7.2) | sorted as hard | **9/9** | 17 min | plan + check |
+| calculator | normal | 6/8 | **17 min** | shortened once instead of 32 times, 58,000 tokens read anew; very deep nesting crashes it, a value test fails |
 
 ## 4. Multi-user
 
@@ -618,7 +628,7 @@ Result files on ai-server unless noted; all read 2026-12-17.
 | CEN | `results/censorship/*-qwen4-35b-a3b*/classification.json` |
 | PL | `results/pill-live-20261216.txt` |
 | LB | `results/llama-bench/20261217T224620Z-q4-before-v1.2.0/summary.json`, `…/20261217T231923Z-q4-after-v1.2.0/summary.json` |
-| SA | `results/samples/r1/`, `results/samples/r2/` (`result.txt`, `*/cline.jsonl`, `*/grade.log`) |
+| SA | `results/samples/r1/` … `r4/` (`result.txt`, `*/cline.jsonl`, `*/grade.log`) |
 | DR | `results/dory/tune/` (`result.txt`, `speed.txt`), `results/dory/samples-q8-l2-b1024/result.txt`, `results/dory/20261225T123710Z-1/` (BF16); Qwen4's samples: `results/samples/r1/result.txt` |
 | Q | `docs/specs/fair-queue.md` status (load tests, verifier) |
 | T | tuning log 2026-12-14 00:20–01:09Z (`bench-runs-power.csv`, kept on fastpi; same rows as README "Tuning") |

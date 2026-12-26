@@ -24,7 +24,8 @@ fi
 bash /home/ai/bench/aider/isolation.sh up >/dev/null
 awake=0
 [ -e /etc/ai-keep-awake ] || { awake=1; sudo touch /etc/ai-keep-awake /etc/ai-status/benchmark; }
-trap '[ $awake = 1 ] && sudo rm -f /etc/ai-keep-awake /etc/ai-status/benchmark' EXIT
+# the proxy container alone would keep the machine from switching itself off
+trap '[ $awake = 1 ] && { sudo rm -f /etc/ai-keep-awake /etc/ai-status/benchmark; bash /home/ai/bench/aider/isolation.sh down; }' EXIT
 K=$(head -n1 "$here/../../../Docker/Llama-Cpp/secrets/api-keys"); export K
 
 grade() { # <project> <hidden dir>
