@@ -12,7 +12,7 @@ Setup for OpenCode and VS Code (Cline, Continue) against the local model. Built 
 | `finish` skill | Format, Lint, Test, done-list, commit | fmt/clippy passed only where run explicitly |
 
 ## `coding-auto`
-One model name for every client: the queue sorts the task and takes ⚡ or 🎯 by itself, spec [coding-auto](../docs/specs/coding-auto.md). `#hard` / `#normal` in the message overrules it. Tested with Cline 3.0.77 (`scripts/bench/coding-auto/cline.sh`).
+One model name for every client: the queue sorts the task and takes ⚡ or 🎯 by itself, spec [coding-auto](../docs/specs/coding-auto.md). `#hard` / `#normal` in the message overrules it; hard tasks are checked once at the end, others with `#check`. Tested with Cline 3.0.77 (`scripts/bench/coding-auto/cline.sh`).
 
 ## Two modes by hand
 | Mode | How | Models |

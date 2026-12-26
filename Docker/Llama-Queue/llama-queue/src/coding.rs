@@ -58,7 +58,7 @@ pub struct Config {
     /// Longest wait for the card and longest planning.
     pub turn: Duration,
     pub plan: Duration,
-    /// How often finished work is checked with fresh eyes before the end is passed on; 0 = never.
+    /// How often finished work of a hard task, or with #check, is checked with fresh eyes before the end is passed on; 0 = never.
     pub rounds: u8,
     /// A task is forgotten after this long without a request.
     pub keep_s: f64,
@@ -151,12 +151,16 @@ fn tokens(body: &Value) -> usize {
     (long(body.get("messages")) + long(body.get("tools"))) / 3
 }
 
-/// Without this a client that does not know the model's limit stops in the middle of its work (Cline 3.0.77, 65,762 of 65,536 tokens). Old results and written texts are left out, oldest first; what was asked, thought and called stays. `cut` = messages already shortened: it moves rarely and far, because every move costs the model its prompt cache.
+/// Without this a client that does not know the model's limit stops in the middle of its work (Cline 3.0.77, 65,762 of 65,536 tokens). Old results, thoughts and written texts are left out, oldest first; what was asked, said and called stays. `cut` = messages already shortened: it moves rarely and far, because every move costs the model its prompt cache.
 fn fitted(body: &Value, cut: &mut usize) -> Value {
     let mut v = body.clone();
     let size = messages(body).len();
     *cut = (*cut).min(size.saturating_sub(KEEP_LAST));
     let shorten = |m: &mut Value| {
+        if let Some(m) = m.as_object_mut() {
+            m.remove("reasoning_content");
+            m.remove("reasoning");
+        }
         if is_role(m, "tool") && text_of(&m["content"]).len() > LEFT_OUT.len() + 200 {
             m["content"] = json!(LEFT_OUT);
         }
@@ -210,15 +214,22 @@ fn starts(body: &Value, hash: impl Fn(&str) -> u64) -> Vec<u64> {
 
 /// `#hard` or `#normal` as a word of its own, written by a person: not in a long message full of file text.
 fn tag(text: &str) -> Option<bool> {
-    let head = text.split("<environment_details>").next().unwrap_or(text);
-    if head.chars().count() > 6000 {
-        return None;
-    }
-    head.split_whitespace().rev().find_map(|w| match w.trim_end_matches(['.', ',', '!', ':', ';']).trim_end_matches("</task>") {
+    words(text).rev().find_map(|w| match w {
         "#hard" => Some(true),
         "#normal" => Some(false),
         _ => None,
     })
+}
+
+/// `#check`: look at the finished work once more, also for a normal task.
+fn wants_check(text: &str) -> bool {
+    words(text).any(|w| w == "#check")
+}
+
+fn words(text: &str) -> impl DoubleEndedIterator<Item = &str> {
+    let head = text.split("<environment_details>").next().unwrap_or(text);
+    let head = if head.chars().count() > 6000 { "" } else { head };
+    head.split_whitespace().map(|w| w.trim_end_matches(['.', ',', '!', ':', ';']).trim_end_matches("</task>"))
 }
 
 /// The level in the sorting's answer; the word may also stand in its description of the parts.
@@ -468,7 +479,7 @@ impl Job {
 
     /// Without a usable answer a task counts as normal: that disturbs nobody.
     async fn is_hard(&self) -> bool {
-        let v = json!({"model": self.cfg.builder, "messages": [{"role": "system", "content": SORT}, {"role": "user", "content": shortened(&last_user(&self.body), SORT_CHARS)}], "max_tokens": SORT_TOKENS, "temperature": 0, "chat_template_kwargs": {"enable_thinking": false}}); // leak-check: ok
+        let v = json!({"model": self.cfg.builder, "messages": [{"role": "system", "content": SORT}, {"role": "user", "content": shortened(last_user(&self.body).replace("#check", "").trim(), SORT_CHARS)}], "max_tokens": SORT_TOKENS, "temperature": 0, "chat_template_kwargs": {"enable_thinking": false}}); // leak-check: ok
         self.text(&self.cfg.builder, &v, self.class).await.is_some_and(|t| hard_level(&t))
     }
 
@@ -511,7 +522,8 @@ impl Job {
 
     /// May the end still be held back for a check?
     fn watches(&self, now: &Now) -> bool {
-        now.task.checks < self.cfg.rounds && self.body.get("tools").and_then(Value::as_array).is_some_and(|t| !t.is_empty()) && changed(&self.body)
+        let wanted = now.task.way != Way::Alone { hard: false } || messages(&self.body).iter().rfind(|m| by_person(m)).is_some_and(|m| wants_check(&text_of(&m["content"])));
+        wanted && now.task.checks < self.cfg.rounds && self.body.get("tools").and_then(Value::as_array).is_some_and(|t| !t.is_empty()) && changed(&self.body)
     }
 
     async fn build(&self, now: &mut Now) -> Option<Response<Body>> {
@@ -750,6 +762,8 @@ mod tests {
         assert_eq!(tag("#hard</task>"), Some(true));
         assert_eq!(tag("the css class #hardware and a#hard"), None);
         assert_eq!(tag(&format!("{} #hard", "x ".repeat(4000))), None);
+        assert!(wants_check("fix it, #check.") && wants_check("#check</task>") && !wants_check("a #checkbox") && !wants_check("check it"));
+        assert_eq!(tag("#normal #check"), Some(false));
     }
 
     #[test]
@@ -824,6 +838,21 @@ data: [DONE]"#));
             before = cut;
         }
         assert!((1..=22).contains(&moved), "the model's prompt cache survives most steps: {moved}");
+    }
+
+    #[test]
+    fn old_thoughts_go_too_so_that_shortening_stays_rare() {
+        let step = |i: usize| [json!({"role": "assistant", "content": "", "reasoning_content": format!("idea {i} {}", "x".repeat(2_400)), "tool_calls": [{"id": "1", "type": "function", "function": {"name": "run_commands", "arguments": "{}"}}]}), json!({"role": "tool", "tool_call_id": "1", "content": format!("result {i} {}", "y".repeat(3_000))})];
+        let (mut cut, mut moved) = (0, 0);
+        for n in 1..=90 {
+            let mut all = vec![json!({"role": "user", "content": "THE TASK"})];
+            all.extend((0..n).flat_map(step));
+            let before = cut;
+            let v = fitted(&json!({"messages": all}), &mut cut);
+            assert!(tokens(&v) <= MEMORY && v["messages"].to_string().contains(&format!("idea {} x", n - 1)));
+            moved += usize::from(cut != before);
+        }
+        assert!((1..=7).contains(&moved), "{moved}");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 Fair queue in front of the llama.cpp router (spec `docs/specs/fair-queue.md`). Rust, on network `ai` at llama's old address and on a loopback port on the host; llama itself is only on the internal network `llama` (`172.30.11.10`), so nothing reaches it past the queue.
 
-Version 1.7.0 (2026-12-25; `coding-auto`, below; the picture rules are a private folder, read again for every picture) also holds the image gate for ComfyUI (`src/gate.rs`, `src/imageblock.rs`; [Docker/ComfyUI](../ComfyUI/README.md), spec `docs/specs/image-generation.md`): an image job is the model `image` (a switch like any other: running answers finish), llama is unloaded before it, and after ComfyUI's `/free` the card goes back only once ComfyUI holds < 1 GiB (`/system_stats`, at most 60 s; 1.3.0, the fixed 1.5 s wait gave an OOM on llama's reload). Reads that name a model (`/metrics?model=`, …) never load it (`autoload=false` added). The fair-queue rules below are unchanged.
+Version 1.7.2 (2026-12-26; `coding-auto`, below; the picture rules are a private folder, read again for every picture) also holds the image gate for ComfyUI (`src/gate.rs`, `src/imageblock.rs`; [Docker/ComfyUI](../ComfyUI/README.md), spec `docs/specs/image-generation.md`): an image job is the model `image` (a switch like any other: running answers finish), llama is unloaded before it, and after ComfyUI's `/free` the card goes back only once ComfyUI holds < 1 GiB (`/system_stats`, at most 60 s; 1.3.0, the fixed 1.5 s wait gave an OOM on llama's reload). Reads that name a model (`/metrics?model=`, …) never load it (`autoload=false` added). The fair-queue rules below are unchanged.
 
 ## Rules
 | What | Rule |
@@ -22,8 +22,8 @@ One model name for coding clients (`src/coding.rs`, spec `docs/specs/coding-auto
 | Hard, no tools (Aider) | plan first, then Qwen4 |
 | Hard, somebody else used the AI in the last 10 min (`CODING_QUIET_S`) or the planner fails | Qwen4 alone, thinks longer |
 | `#hard` or `#normal` in the message | overrules the sorting |
-| Files were changed and the client reports the end | held back once (`CODING_ROUNDS`): Qwen4 checks with fresh eyes, it sees only the task, the report and the project |
-| The conversation gets longer than about 48k tokens | the oldest results and written texts are left out, the task, the plan and the latest steps stay |
+| Hard task or `#check` in the message, files were changed and the client reports the end | held back once (`CODING_ROUNDS`): Qwen4 checks with fresh eyes, it sees only the task, the report and the project |
+| The conversation gets longer than about 48k tokens | the oldest results, thoughts and written texts are left out, the task, the plan and the latest steps stay |
 | Client with the tool `editor` (Cline) | is told that one change may hold at most 6,000 characters |
 
 The first answer says which way was taken. Tasks and plans only in RAM, 12 h; the log (`docker logs llama-queue | grep coding`) holds the way and seconds, no text. While Flash-Next plans, everybody else waits.

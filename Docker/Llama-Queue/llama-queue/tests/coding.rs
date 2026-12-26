@@ -231,7 +231,7 @@ async fn streaming_says_the_way_first_and_passes_the_answer_on() {
 
 /// A task in which a file was changed and which now waits for the next step.
 fn changed(more: &[Value]) -> Value {
-    let mut m = vec![json!({"role": "system", "content": "SYS"}), json!({"role": "user", "content": "THE TASK"}), json!({"role": "assistant", "content": "OLD THOUGHTS", "tool_calls": [{"id": "1", "type": "function", "function": {"name": "editor", "arguments": "{}"}}]}), json!({"role": "tool", "tool_call_id": "1", "content": "ok"})];
+    let mut m = vec![json!({"role": "system", "content": "SYS"}), json!({"role": "user", "content": "THE TASK #check"}), json!({"role": "assistant", "content": "OLD THOUGHTS", "tool_calls": [{"id": "1", "type": "function", "function": {"name": "editor", "arguments": "{}"}}]}), json!({"role": "tool", "tool_call_id": "1", "content": "ok"})];
     m.extend_from_slice(more);
     json!(m)
 }
@@ -287,12 +287,52 @@ async fn the_second_end_is_let_through() {
 }
 
 #[tokio::test]
+async fn unasked_only_hard_tasks_are_checked() {
+    for (level, note) in [("normal", false), ("hard", true)] {
+        let (a, f) = start(level).await;
+        // somebody else is active: a hard task goes to the builder at once
+        call(a, "POST", "/v1/chat/completions", "somebody", r#"{"model":"builder","messages":[]}"#).await;
+        f.lock().unwrap().ends = Some("submit_and_exit");
+        let mut v = task(changed(&[]), true);
+        v["messages"][1]["content"] = json!("THE TASK");
+        let out = ask(a, v).await;
+        assert_eq!((out.contains("CHECKING"), out.contains("submit_and_exit")), (note, !note), "{level}: {out}");
+    }
+}
+
+#[tokio::test]
+async fn the_word_check_does_not_change_the_sorting() {
+    let (a, f) = start("normal").await;
+    ask(a, task(json!([{"role": "user", "content": "THE TASK #check"}]), true)).await;
+    let g = f.lock().unwrap();
+    assert_eq!(g.asked[0]["max_tokens"], coding::SORT_TOKENS);
+    assert_eq!(g.asked[0]["messages"][1]["content"], "THE TASK");
+}
+
+#[tokio::test]
+async fn a_later_message_can_ask_for_the_check() {
+    let (a, f) = start("normal").await;
+    let mut v = task(changed(&[]), true);
+    v["messages"][1]["content"] = json!("THE TASK");
+    ask(a, v.clone()).await;
+    f.lock().unwrap().ends = Some("submit_and_exit");
+    let edit = v["messages"][2].clone();
+    let result = v["messages"][3].clone();
+    let m = v["messages"].as_array_mut().unwrap();
+    m.extend([json!({"role": "assistant", "content": "finished"}), json!({"role": "user", "content": "now the other file #check"})]);
+    ask(a, v.clone()).await;
+    v["messages"].as_array_mut().unwrap().extend([edit, result]);
+    let out = ask(a, v).await;
+    assert!(out.contains("CHECKING"), "{out}");
+}
+
+#[tokio::test]
 async fn nothing_to_check_without_a_change_or_when_it_asks_back() {
     let (a, f) = start("normal").await;
     f.lock().unwrap().ends = Some("");
-    let out = ask(a, task(json!([{"role": "user", "content": "what does this do"}]), true)).await;
+    let out = ask(a, task(json!([{"role": "user", "content": "what does this do #check"}]), true)).await;
     assert!(out.contains("ALL DONE") && !out.contains("CHECKING"), "{out}");
-    let out = ask(a, task(json!([{"role": "user", "content": "no tools here"}]), false)).await;
+    let out = ask(a, task(json!([{"role": "user", "content": "no tools here #check"}]), false)).await;
     assert!(out.contains("ALL DONE") && !out.contains("CHECKING"), "{out}");
 }
 

@@ -21,7 +21,9 @@ So there are two useful ways: Qwen4 alone, and Flash-Next as planner. Not measur
 3. Normal: Qwen4 does it.
 4. Hard: Qwen4 first only reads the code. Its first attempt to change a file is held back; Flash-Next writes the plan from the task and everything read, then Qwen4 is loaded again and builds along it. The plan is added to every later request of the task: one switch there, one back. Clients without tools (Aider) get the plan at once.
 5. The first answer starts with one line: which way was taken. `#normal` or `#hard` in the message overrules the choice.
-6. Others active, or the planner fails: Qwen4 alone, with more thinking (measured better than Qwen4 planning for itself: 42 % against 38 %).
+6. A hard task, or any task with `#check` in the last message: when the work is reported as done, Qwen4 checks it once with fresh eyes (it sees the task, the report and the project) and fixes what it finds.
+7. A conversation above about 48k tokens loses its oldest results, thoughts and written texts, down to about 26k; the task, the plan and the latest steps stay.
+8. Others active, or the planner fails: Qwen4 alone, with more thinking (measured better than Qwen4 planning for itself: 42 % against 38 %).
 
 ## The catch
 Only one of the two models fits on the card. While Flash-Next plans (about 5 min with the switch, measured once), nobody gets an answer in the chat. See question 1.
@@ -68,3 +70,4 @@ Found with the real client: Cline puts a reminder behind the task (only the remi
 
 ## Decisions
 - 2026-12-24, owner: Flash-Next only when nobody else used the AI in the last 10 minutes; Cline first.
+- 2026-12-26, owner: the check only for hard tasks or with `#check` (it cost 6 to 20 minutes each time); shorten long conversations less often.

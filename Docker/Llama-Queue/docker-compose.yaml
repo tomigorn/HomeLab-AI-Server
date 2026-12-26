@@ -9,7 +9,7 @@ services:
     # Fair queue in front of the llama router (spec docs/specs/fair-queue.md): holds llama's old address, so every client goes through it; llama itself is only on the internal network "llama"
     build:
       context: ./llama-queue
-    image: llama-queue:1.7.0
+    image: llama-queue:1.7.2
     container_name: llama-queue
     restart: unless-stopped
     environment:
@@ -23,7 +23,7 @@ services:
       CODING_BUILDER: qwen4-35b-a3b
       CODING_PLANNER: qwen3.8-flash-next
       CODING_QUIET_S: 600
-      # how often finished work is checked with fresh eyes before the end is passed on (0 = never)
+      # how often finished work of a hard task, or with #check in the message, is checked with fresh eyes before the end is passed on (0 = never)
       CODING_ROUNDS: 1
       WEBUI_PEER: 172.30.10.11
       INTERACTIVE_PEERS: 172.30.10.11,172.30.10.30
